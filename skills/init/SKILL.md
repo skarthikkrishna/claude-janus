@@ -34,6 +34,18 @@ sh "${CLAUDE_PLUGIN_ROOT}/skills/init/scripts/init-state.sh" <feature-slug> <pre
 If it reports the repo is already initialized, show the operator the current
 feature/stage and ask before re-running with `--force`.
 
+Then check enforcement mechanically — as a **separate, later Bash call**
+(never chained onto the init command; the check reads this session's own hook
+activity, which only exists after `.janus/` does):
+
+```
+sh "${CLAUDE_PLUGIN_ROOT}/skills/init/scripts/env-check.sh" . --stanza
+```
+
+If it prints `DEGRADED`, it has already appended a short advisory stanza to
+the project CLAUDE.md; tell the operator plainly that hooks are not running
+here and enforcement is advisory-only. Never pretend hooks are active.
+
 After success, offer (don't just do it) to append this stanza to the project's
 CLAUDE.md — the only prose footprint janus leaves:
 

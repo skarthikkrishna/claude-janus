@@ -76,6 +76,31 @@ janus_stage_index() { # $1 = stage; prints 0..4, empty if unknown
   esac
 }
 
+# --- enforcement liveness ----------------------------------------------------
+# Hooks are the only writers of .janus/.hooks-observed; its freshness is the
+# mechanical proof that enforcement is active. Skills never write it — in an
+# environment where hooks don't run, the stamp goes stale and status/init
+# report degraded mode. Never decided by model memory.
+
+JANUS_HOOKS_TTL=${JANUS_HOOKS_TTL:-600}   # seconds; a live session re-stamps on every prompt/tool call
+
+janus_stamp_hooks() { # $1 = project dir; no-op unless .janus/ exists
+  [ -d "$1/.janus" ] || return 0
+  printf '%s %s\n' "$(date +%s)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    > "$1/.janus/.hooks-observed" 2>/dev/null || true
+}
+
+# Exit 0 iff a janus hook stamped within the TTL; prints the ISO timestamp.
+janus_hooks_observed() { # $1 = project dir
+  _hb="$1/.janus/.hooks-observed"
+  [ -f "$_hb" ] || return 1
+  read -r _ep _iso < "$_hb" 2>/dev/null || return 1
+  case "$_ep" in '' | *[!0-9]*) return 1 ;; esac
+  _now=$(date +%s)
+  [ $((_now - _ep)) -le "$JANUS_HOOKS_TTL" ] || return 1
+  printf '%s\n' "${_iso:-$_ep}"
+}
+
 # Append one timestamped line to the feature's log.md (traceability).
 janus_log_line() { # $1 = project dir, $2 = feature, $3 = message
   mkdir -p "$1/.janus/$2"

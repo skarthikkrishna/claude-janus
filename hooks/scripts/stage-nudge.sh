@@ -15,6 +15,7 @@ janus_have_jq || exit 0
 [ "$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false')" = "true" ] && exit 0
 
 DIR=${CLAUDE_PROJECT_DIR:-$(printf '%s' "$INPUT" | jq -r '.cwd // "."')}
+janus_stamp_hooks "$DIR"   # liveness proof for degraded-mode detection
 SF=$(janus_state_file "$DIR")
 [ -f "$SF" ] || exit 0
 janus_state_valid "$SF" || exit 0

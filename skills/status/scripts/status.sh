@@ -39,6 +39,27 @@ for s in requirements design verify ship; do
   printf '%-14s %-9s %s\n' "$s" "$(janus_gate_policy "$SF" "$s")" "$at"
 done
 
+# Enforcement mode — decided mechanically from the hook-written liveness
+# stamp, never from model memory. Hooks stamp .janus/.hooks-observed on every
+# prompt/tool call; if the stamp is missing or stale, hooks are not running.
+printf '\n'
+if OBS=$(janus_hooks_observed "$DIR"); then
+  printf 'enforcement: hooks active (last observed %s)\n' "$OBS"
+else
+  cat <<'EOF'
+!!==========================================================================!!
+!!  ENFORCEMENT: ADVISORY ONLY IN THIS ENVIRONMENT                          !!
+!!                                                                          !!
+!!  No janus hook has run recently in this project (.janus/.hooks-observed  !!
+!!  is missing or stale). Gates are NOT mechanically enforced here: parked  !!
+!!  stages and operator-only sign-offs rely entirely on the model choosing  !!
+!!  to honor them. Do not treat gate state as guaranteed.                   !!
+!!  To restore enforcement: run bootstrap.sh from the plugin repo, then     !!
+!!  start a new session from the project root.                              !!
+!!==========================================================================!!
+EOF
+fi
+
 GATE=$(janus_gate_policy "$SF" "$STAGE")
 AT=$(janus_signoff_at "$SF" "$STAGE")
 printf '\n'

@@ -17,6 +17,7 @@ if ! janus_have_jq; then
 fi
 
 DIR=${CLAUDE_PROJECT_DIR:-$(printf '%s' "$INPUT" | jq -r '.cwd // "."')}
+janus_stamp_hooks "$DIR"   # liveness proof for degraded-mode detection
 SF=$(janus_state_file "$DIR")
 [ -f "$SF" ] || exit 0
 if ! janus_state_valid "$SF"; then

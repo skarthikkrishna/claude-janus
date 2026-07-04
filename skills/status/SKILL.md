@@ -30,7 +30,8 @@ table, and the next action), then append this capability index:
 Commands not yet installed in this version of the plugin: say so plainly
 rather than inventing behavior.
 
-Also state the enforcement mode: if the janus hooks are active, say
-"enforcement: hooks active"; if you cannot confirm they are (e.g. this plugin's
-hooks are not loaded in this environment), say "ENFORCEMENT: advisory only in
-this environment" — never pretend hooks are active when they aren't.
+The script decides the enforcement mode mechanically (from the hook-written
+liveness stamp `.janus/.hooks-observed`) and prints either
+"enforcement: hooks active" or a loud ADVISORY-ONLY warning block. Relay that
+block verbatim — never soften, summarize, or omit it, and never claim hooks
+are active when the script says otherwise.
