@@ -4,7 +4,7 @@
   "description": "Stage-gated SDLC harness: deterministic hook-enforced gates, operator-only sign-offs, and a legible per-feature record of requirements, design decisions, and verification evidence.",
   "version": "0.1.0",
   "author": {
-    "name": "Krishna"
+    "name": "Janus"
   },
   "license": "MIT"
 }

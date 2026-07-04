@@ -107,7 +107,12 @@ case "$CMD" in
       [ "$RC" -le 1 ] || { printf '[janus] keywordRegex does not compile: %s\n' "$KW_RE" >&2; exit 1; }
     fi
     mkdir -p "$DIR/.janus/cards"
-    printf '%s\t%s\t%s\n' "$CARD" "$PATH_RE" "$KW_RE" >> "$DIR/.janus/cards/triggers.tsv"
+    PT="$DIR/.janus/cards/triggers.tsv"
+    # Ensure the table ends in a newline before appending: a prior unterminated
+    # row (e.g. a permitted raw Bash write) would otherwise fuse with this pin,
+    # corrupting both rows silently.
+    if [ -s "$PT" ] && [ -n "$(tail -c1 "$PT")" ]; then printf '\n' >> "$PT"; fi
+    printf '%s\t%s\t%s\n' "$CARD" "$PATH_RE" "$KW_RE" >> "$PT"
     janus_audit_line "$DIR" "$FEATURE" "$(date -u +%Y-%m-%dT%H:%M:%SZ) state-tool .janus/cards/triggers.tsv trigger-change pin:$CARD"
     printf '[janus] pin added: %s ← path /%s/%s\n' "$CARD" "$PATH_RE" "${KW_RE:+ kw /$KW_RE/}"
     printf '[janus] append one log.md line saying why this pin exists — verify fails any trigger-change without a justification.\n'
@@ -122,7 +127,7 @@ case "$CMD" in
     else
       FILES=$(cd "$DIR" && find . -type f 2>/dev/null | sed 's|^\./||')
     fi
-    while IFS="$(printf '\t')" read -r CARD PATH_RE KW_RE; do
+    while IFS="$(printf '\t')" read -r CARD PATH_RE KW_RE || [ -n "$CARD" ]; do
       case "$CARD" in ''|'#'*) continue ;; esac
       MARK=''
       printf '%s\n' "$FILES" | grep -qE -- "$PATH_RE" 2>/dev/null \

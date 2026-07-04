@@ -35,10 +35,30 @@ fi
 deny() { printf '[janus] deny: %s\n' "$1" >&2; exit 2; }
 
 # Make a tool path project-relative for parkAllow matching and audit lines.
+# Lexically normalize FIRST (resolve `.`/`..`, collapse `//`) so a traversal
+# path like `src/../.janus/state.json` or `$DIR//.janus/state.json` cannot slip
+# past the Rule-2 literal case-match — both resolve to `.janus/state.json`, and
+# the OS would write there regardless. No filesystem access: the target may not
+# exist yet (Write creates it), so this is a pure lexical resolution.
 rel_path() {
-  case "$1" in
-    "$DIR"/*) printf '%s\n' "${1#"$DIR"/}" ;;
-    *)        printf '%s\n' "$1" ;;
+  _p=$1
+  case "$_p" in /*) ;; *) _p="$DIR/$_p" ;; esac
+  _out=""
+  _rest=$_p
+  while [ -n "$_rest" ]; do
+    _seg=${_rest%%/*}
+    case "$_rest" in */*) _rest=${_rest#*/} ;; *) _rest="" ;; esac
+    case "$_seg" in
+      ''|.) ;;
+      ..)   _out=${_out%/*} ;;
+      *)    _out="$_out/$_seg" ;;
+    esac
+  done
+  [ -n "$_out" ] || _out=/
+  case "$_out" in
+    "$DIR"/*) printf '%s\n' "${_out#"$DIR"/}" ;;
+    "$DIR")   printf '.\n' ;;
+    *)        printf '%s\n' "$_out" ;;
   esac
 }
 
@@ -83,12 +103,16 @@ case "$TOOL" in
     CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_input.new_string // .tool_input.content // .tool_input.new_source // ""')
     for TRIGGERS in "${CLAUDE_PLUGIN_ROOT:-$(dirname "$0")/../..}/cards/triggers.tsv" "$DIR/.janus/cards/triggers.tsv"; do
       [ -f "$TRIGGERS" ] || continue
-      while IFS="$(printf '\t')" read -r CARD PATH_RE KW_RE; do
+      while IFS="$(printf '\t')" read -r CARD PATH_RE KW_RE || [ -n "$CARD" ]; do
         case "$CARD" in ''|'#'*) continue ;; esac
         case " $LINE " in *" domain:$CARD "*) continue ;; esac
-        if printf '%s' "$REL" | grep -qE "$PATH_RE" 2>/dev/null; then
+        # `--` is mandatory: a pathRegex/keywordRegex beginning with `-` would
+        # otherwise be parsed by grep as options (ugrep reads `-v…` as invert),
+        # silently inverting every match. Validation in state-tool.sh uses `--`
+        # too, so a leading-dash pin must be interpreted identically here.
+        if printf '%s' "$REL" | grep -qE -- "$PATH_RE" 2>/dev/null; then
           LINE="$LINE domain:$CARD"
-        elif [ -n "${KW_RE:-}" ] && printf '%s' "$CONTENT" | grep -qE "$KW_RE" 2>/dev/null; then
+        elif [ -n "${KW_RE:-}" ] && printf '%s' "$CONTENT" | grep -qE -- "$KW_RE" 2>/dev/null; then
           LINE="$LINE domain:$CARD"
         fi
       done < "$TRIGGERS"
