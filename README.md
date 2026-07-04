@@ -34,8 +34,13 @@ mode automatically:
   ```
 
 - **copy** (fallback for environments without plugin install): copies the
-  plugin into `<project>/.claude/skills/janus/`, where Claude Code loads it —
-  skills and hooks — for sessions started at the project root.
+  plugin into `<project>/.claude/skills/janus/`. Claude Code loads it — skills
+  and hooks — only in a **trusted** workspace: accept the trust dialog at the
+  project root, then run `/reload-plugins` (or restart) once, since plugins
+  are scanned before trust is granted. Sessions in a never-trusted workspace
+  (e.g. a fresh headless `claude -p`) skip project plugins silently; for
+  those, load it per session with `claude --plugin-dir /path/to/this/repo`.
+  Verify either way with `claude plugin list` (shows `janus@skills-dir`).
 
 Then, in a fresh Claude Code session at your project root:
 
@@ -43,9 +48,9 @@ Then, in a fresh Claude Code session at your project root:
 /janus:init my-feature standard
 ```
 
-Answer the two questions (feature slug, preset) and you are at the
-requirements stage. `/janus:status` at any time shows where you are and what
-is gated.
+Confirm the slug and preset — janus asks only for whatever you did not pass
+as arguments — and you are at the requirements stage. `/janus:status` at any
+time shows where you are and what is gated.
 
 ## Commands
 
@@ -98,8 +103,9 @@ All enforcement is deterministic shell (`hooks/hooks.json`), keyed off
 `.janus/state.json`, which only hooks may write:
 
 - **PreToolUse** (`gate-check.sh`): denies writes outside safe paths while a
-  `park`/`confirm` gate is unsatisfied; denies edits to `state.json` and
-  `audit.log` by any route (including shell redirection); blocks
+  `park`/`confirm` gate is unsatisfied; denies `Edit`/`Write` to `state.json`
+  and `audit.log`, plus best-effort matching of shell write routes to them
+  (redirection, `sed -i`, `mv`/`cp`/`rm`); blocks
   `git commit/push/merge/tag` under a parked gate; appends an unforgeable
   audit line per write, tagged with matched domains and test-assertion changes.
 - **UserPromptSubmit** (`prompt-banner.sh`): injects a one-line stage banner

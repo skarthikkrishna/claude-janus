@@ -46,18 +46,7 @@ printf '\n'
 if OBS=$(janus_hooks_observed "$DIR"); then
   printf 'enforcement: hooks active (last observed %s)\n' "$OBS"
 else
-  cat <<'EOF'
-!!==========================================================================!!
-!!  ENFORCEMENT: ADVISORY ONLY IN THIS ENVIRONMENT                          !!
-!!                                                                          !!
-!!  No janus hook has run recently in this project (.janus/.hooks-observed  !!
-!!  is missing or stale). Gates are NOT mechanically enforced here: parked  !!
-!!  stages and operator-only sign-offs rely entirely on the model choosing  !!
-!!  to honor them. Do not treat gate state as guaranteed.                   !!
-!!  To restore enforcement: run bootstrap.sh from the plugin repo, then     !!
-!!  start a new session from the project root.                              !!
-!!==========================================================================!!
-EOF
+  janus_advisory_box
 fi
 
 GATE=$(janus_gate_policy "$SF" "$STAGE")

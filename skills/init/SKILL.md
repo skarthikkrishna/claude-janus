@@ -43,8 +43,9 @@ sh "${CLAUDE_PLUGIN_ROOT}/skills/init/scripts/env-check.sh" . --stanza
 ```
 
 If it prints `DEGRADED`, it has already appended a short advisory stanza to
-the project CLAUDE.md; tell the operator plainly that hooks are not running
-here and enforcement is advisory-only. Never pretend hooks are active.
+the project CLAUDE.md. Relay its ADVISORY-ONLY warning block to the operator
+verbatim — never soften, summarize, or omit it, and never pretend hooks are
+active.
 
 After success, offer (don't just do it) to append this stanza to the project's
 CLAUDE.md — the only prose footprint janus leaves:

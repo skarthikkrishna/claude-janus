@@ -37,6 +37,7 @@ if OBS=$(janus_hooks_observed "$DIR"); then
 fi
 
 printf 'DEGRADED: no janus hook observed in this project — enforcement is advisory-only in this environment.\n'
+janus_advisory_box
 
 if [ "$STANZA" = "yes" ]; then
   CM="$DIR/CLAUDE.md"

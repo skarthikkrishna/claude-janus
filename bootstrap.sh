@@ -17,10 +17,12 @@
 #           plugin "janus" at user scope (official mechanism:
 #           `claude plugin marketplace add` + `claude plugin install`).
 #           Available in every project after a session restart.
-#   copy    Copies the plugin into <target>/.claude/skills/janus/, where
-#           Claude Code auto-loads it as janus@skills-dir — skills AND hooks —
-#           for sessions started at the project root (workspace trust applies).
-#           Use for foreign environments without plugin-install support.
+#   copy    Copies the plugin into <target>/.claude/skills/janus/. Claude Code
+#           loads it as janus@skills-dir — skills AND hooks — only in a
+#           TRUSTED workspace: accept the trust dialog, then /reload-plugins
+#           (or restart) once. Sessions in a never-trusted workspace (e.g.
+#           fresh headless `claude -p`) skip project plugins silently; for
+#           those, `claude --plugin-dir <this-repo>` loads it per session.
 #
 # If hooks still cannot run in the environment (e.g. web sandboxes), janus
 # detects it mechanically at init/status time and drops to advisory-only
@@ -43,7 +45,7 @@ while [ $# -gt 0 ]; do
     --mode) MODE=${2:?--mode requires auto|plugin|copy}; shift ;;
     --mode=*) MODE=${1#--mode=} ;;
     -y|--yes) ASSUME_YES=yes ;;
-    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option: $1 (see --help)" ;;
     *) [ -z "$TARGET" ] || die "unexpected extra argument: $1"; TARGET=$1 ;;
   esac
@@ -83,7 +85,7 @@ marketplace_registered() {
   claude plugin marketplace list --json 2>/dev/null \
     | jq -e --arg m "$MP_NAME" 'if type == "array" then . else (.marketplaces // []) end
         | any(.name == $m)' >/dev/null 2>&1 \
-  || claude plugin marketplace list 2>/dev/null | grep -q "^  . ${MP_NAME}\$"
+  || claude plugin marketplace list 2>/dev/null | grep -qE "[[:space:]]${MP_NAME}([[:space:]]|\$)"
 }
 
 do_plugin_mode() {
@@ -115,7 +117,7 @@ do_copy_mode() {
   [ "$TARGET" != "$REPO_ROOT" ] || die \
     "copy mode needs a target project: ./bootstrap.sh /path/to/your/project (run from your project, or pass its path)"
   DEST="$TARGET/.claude/skills/$PLUGIN"
-  say "install mechanism: project copy → $DEST (auto-loads as ${PLUGIN}@skills-dir, hooks included)"
+  say "install mechanism: project copy → $DEST (loads as ${PLUGIN}@skills-dir, hooks included, in a trusted workspace)"
 
   case "$DEST" in
     */.claude/skills/$PLUGIN) ;;
@@ -130,10 +132,16 @@ do_copy_mode() {
   find "$DEST" -name '*.sh' -exec chmod +x {} +
 
   say "MODE CHOSEN: project copy — wrote only inside $TARGET/.claude/"
-  say "Start a Claude Code session at the project root (accept the workspace trust prompt);"
-  say "the plugin loads as ${PLUGIN}@skills-dir with skills and hooks. Then run /janus:init."
-  say "If this environment does not load skills-dir plugins/hooks, /janus:init and"
-  say "/janus:status detect it mechanically and warn that enforcement is advisory-only."
+  say "The plugin loads (skills AND hooks) only in a TRUSTED workspace:"
+  say "  1. Start a Claude Code session at the project root; accept the trust dialog."
+  say "  2. First session only: run /reload-plugins (or restart the session) —"
+  say "     plugins are scanned before trust is granted, so the first scan skips them."
+  say "  3. Verify: 'claude plugin list' shows ${PLUGIN}@skills-dir as loaded. Then run /janus:init."
+  say "Sessions in a never-trusted workspace (e.g. fresh headless 'claude -p') skip"
+  say "project plugins SILENTLY — /janus:init will not exist there. For those, load"
+  say "the plugin per session with: claude --plugin-dir \"$REPO_ROOT\""
+  say "If hooks still cannot run, /janus:init and /janus:status detect it mechanically"
+  say "and warn that enforcement is advisory-only."
 }
 
 case "$MODE" in

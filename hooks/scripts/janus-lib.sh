@@ -16,6 +16,23 @@ janus_warn_degraded() { # $1 = reason
   printf '[janus] WARNING: %s — gate enforcement is INACTIVE for this action.\n' "$1" >&2
 }
 
+# The loud, boxed advisory-only warning for degraded mode (no hooks running).
+# Shared by /janus:status and the init-time env check so the two never drift.
+janus_advisory_box() {
+  cat <<'EOF'
+!!==========================================================================!!
+!!  ENFORCEMENT: ADVISORY ONLY IN THIS ENVIRONMENT                          !!
+!!                                                                          !!
+!!  No janus hook has run recently in this project (.janus/.hooks-observed  !!
+!!  is missing or stale). Gates are NOT mechanically enforced here: parked  !!
+!!  stages and operator-only sign-offs rely entirely on the model choosing  !!
+!!  to honor them. Do not treat gate state as guaranteed.                   !!
+!!  To restore enforcement: run bootstrap.sh from the plugin repo, then     !!
+!!  start a new session from the project root.                              !!
+!!==========================================================================!!
+EOF
+}
+
 janus_state_file() { # $1 = project dir
   printf '%s/.janus/state.json' "${1:?project dir required}"
 }
