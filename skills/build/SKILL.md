@@ -1,0 +1,115 @@
+---
+name: build
+description: Implement the current feature one ledger task at a time against design.md, with done-when evidence per task. Use when the user wants to start or continue implementation, says "build", "implement", or "next task".
+argument-hint: "[task number]"
+---
+
+Implement against `design.md`, one ledger task at a time. The ledger
+(`.janus/<feature>/tasks.md`) is the work queue; the design is the contract.
+
+## Entering the stage
+
+Check the banner (it names the stage). If the stage is `design`, run:
+
+```
+sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" advance
+```
+
+If it refuses, surface its message verbatim and stop — do not work around the
+gate. If already in `build`, continue below.
+
+## Read discipline (hard rule)
+
+Per task, read exactly three things and nothing else:
+
+1. The prompt banner (already injected — do not re-read state.json for it).
+2. The current task's line in `tasks.md` (the next unchecked box).
+3. Only the `design.md` section that task references — not the whole file,
+   not requirements.md, not log.md, not audit.log.
+
+Never read the full artifact set "for context". If the task line doesn't say
+enough to act, that's a ledger defect — see Blocked below.
+
+## The per-task protocol
+
+1. **Pick** the next unchecked task in `tasks.md`. Never start task N+1 while
+   task N's checkbox is unticked — no batching, no "while I'm here".
+2. **Implement** it, touching only the files the task names (plus tests).
+3. **Run its done-when check** and paste the actual command output into your
+   response. "Should pass" or a paraphrase is not evidence; only real output is.
+   If the check fails, debug the code — never rewrite the check to pass.
+4. **Tick** the checkbox in `tasks.md` (`- [ ]` → `- [x]`).
+5. **Log divergence:** if anything differed from the design (different file,
+   different approach, extra helper), append one line to `log.md`:
+   `<date> task N: <what diverged and why>`. Divergence is fine; silent
+   divergence is not. No divergence → no entry.
+
+Repeat, or stop at a cluster boundary (below).
+
+## Reuse before create
+
+Before creating any new file, module, or helper: check the design's reuse
+survey first, then search the codebase (Grep/Glob) for an existing one serving
+the purpose. Creating a near-duplicate anyway requires a `log.md` line naming
+the closest existing candidate and why it doesn't fit. No line, no new module.
+
+## New tests carry intent
+
+Every new test opens with a 1–2 line comment: the FR/NFR number (from
+requirements.md) it guards, and what real flow breaks when it fails. Example
+shapes — a UI app: `// FR-2: checkout total; breaks: user charged wrong amount`;
+a pipeline: `# NFR-1: at-least-once delivery; breaks: dropped events on retry`;
+a data system: `-- FR-1: query returns only caller's rows; breaks: tenant leak`.
+A test without a written reason to exist is not done.
+
+Never weaken or delete an existing assertion to make a check pass. If an
+assertion is genuinely wrong, the `log.md` entry must engage with why the
+test's written intent no longer holds — the hook-written audit trail records
+every assertion change, and verify reconciles it.
+
+## `[P]` fanout (parallel tasks)
+
+Tasks marked `[P]` may run as parallel subagents. Subagents start with fresh
+context — no drift, but no knowledge either — so each subagent prompt must
+carry exactly its slice, verbatim:
+
+- its ledger line (goal / files / done-when),
+- the `design.md` section it implements (the text, not a pointer),
+- the reuse-survey rows it may consume,
+- the impact-map rows it touches.
+
+Constraints on every subagent: it never creates a shared component (shared
+components are their own serialized tasks, already sequenced earlier in the
+ledger — if one is missing, that's Blocked, not a thing to improvise); it never
+spawns subagents; it reports its done-when output back. You (the parent) run
+steps 3–5 of the protocol on each result before ticking.
+
+Non-`[P]` tasks run inline. Do not fan out serial work.
+
+## Blocked means blocked
+
+A task that can't proceed as designed — missing decision, contradictory
+requirement, absent shared component — stops the pipeline. Name the blocker,
+append one `log.md` line, and surface it to the operator. Never silently work
+around it, stub it "for now", or reorder past it without saying so. Rework of
+an earlier stage goes through
+`sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" set-stage <stage>`.
+
+## Code style
+
+Match the surrounding repo's conventions — naming, structure, test framework,
+formatting. Comments only for constraints the code can't express (why, not
+what). No headers, banners, or attribution.
+
+## Cluster boundaries
+
+At a natural task-cluster boundary (a shared component landed and its
+consumers are done; or several tasks ticked in one session), suggest
+`/janus:handoff` followed by an operator `/clear` — short sessions don't
+drift, and the ledger makes resuming cheap.
+
+## Ending every response
+
+End by naming the next concrete action: the next ledger task ("next: task 4 —
+<goal>"), `/janus:handoff` + `/clear` at a cluster boundary, or — when every
+box is ticked — `/janus:verify`.

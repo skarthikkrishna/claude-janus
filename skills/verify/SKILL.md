@@ -1,0 +1,99 @@
+---
+name: verify
+description: Verify the built feature against requirements.md with real evidence — runs tests plus the built-in /verify, reconciles the design impact map, and cross-checks test edits against the audit log. Use when the build ledger is complete, the user asks to verify/validate the feature, or before shipping.
+---
+
+Produce evidence, not claims. Every "pass" in this stage is backed by pasted
+command output. Never summarize failures as successes — a partial pass is
+reported as the failures it contains.
+
+## 0. Enter the stage
+
+Read `.janus/state.json` with jq (never edit it). If `stage` is `build`, run:
+
+```
+sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" advance
+```
+
+If it refuses, surface its message verbatim and stop — do not work around it.
+If `stage` is already `verify`, continue. If earlier than `build`, stop and
+name the correct stage command.
+
+## 1. Gather inputs — these and nothing more
+
+- `.janus/<feature>/requirements.md` — the FR list (top-3) and committed NFRs.
+- `.janus/<feature>/design.md` — the **impact map section only**.
+- `git diff` of test files (paths matching `*test*`/`*spec*`) since the feature
+  branch/work began.
+- `.janus/<feature>/audit.log` — **grep only, never read wholesale** (it is an
+  index, not literature):
+  - `grep 'assertion-change' .janus/<feature>/audit.log`
+  - `grep -o 'domain:[a-z-]*' .janus/<feature>/audit.log | sort -u`
+- For each distinct `domain:<card>` tag found, read exactly
+  `${CLAUDE_PLUGIN_ROOT}/cards/<card>.md` (fall back to `.janus/cards/<card>.md`)
+  and apply its checks during §2. Load no card whose tag is absent.
+
+Do not read tasks.md, log.md wholesale, or any other artifact; consult log.md
+only via targeted grep when §3 demands a justification.
+
+## 2. Exercise the system
+
+1. Run the project's test suite (the repo's real command). Paste actual output.
+2. Run the built-in `/verify` skill — end-to-end behavior, not just typecheck:
+   drive the affected flow and observe it (start the service and hit the
+   endpoint; feed the pipeline a sample event batch and inspect the sink; run
+   the query path against seeded data — whatever the system's shape demands).
+3. Exercise each surface the impact map marks `affected`. If the diff touches
+   shared code, spot-check at least one `not affected` claim the same way.
+4. Apply each loaded domain card's checks to the code and behavior it flags.
+
+## 3. Test-integrity protocol — operator-locked, never soften
+
+Cross-check the test-file `git diff` against the hook-written audit.log. For
+**every** `assertion-change` entry there must be a matching `log.md`
+justification explaining why the test's WRITTEN INTENT — the FR/NFR comment it
+carries — no longer holds. "Test was failing" is not a justification; the
+justification must engage with why the test existed. An assertion change with
+no justification, or a hollow one, is itself a verify **FAILURE** and goes in
+the evidence block like any other. A diffed test edit absent from audit.log is
+reported too (it evaded the hook — say so). Never edit an assertion, delete a
+test, or write a justification yourself to make this section pass.
+
+## 4. Evidence block
+
+Present exactly this, then stop:
+
+```
+## Verify evidence — <feature>
+### Exercised
+- <what was run/driven, one line each>
+### Command output
+<ACTUAL pasted output — never "should pass" or paraphrase>
+### Requirements
+| Req | Check performed | Result |
+| FR1..FR3, each committed NFR | <command/observation> | PASS/FAIL |
+### Impact-map reconciliation
+| Surface | design.md claim | Evidence exercised / spot-check | Result |
+### Test integrity
+| assertion-change entry | log.md justification | Verdict (justified/FAILURE) |
+(or: "audit.log shows no assertion-change entries; test diff agrees")
+### Domain cards applied
+<card: findings, or "none triggered">
+### Verdict
+PASS | FAIL — <every failure listed, none absorbed into a summary>
+```
+
+NFRs are judged against their quantified statements (e.g. "<500ms" is timed,
+not eyeballed). Under `prototype`, depth scales down — fewer NFRs exist to
+check — but nothing here becomes optional: output is still pasted, integrity
+is still checked.
+
+## 5. Exit
+
+- **FAIL:** do not advance. For build defects, fix within verify only if
+  trivial and re-run §2; otherwise
+  `sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" set-stage build`
+  and name the failing item as the next ledger task. End by naming that action.
+- **PASS:** the gate decides. Never claim, simulate, or record approval — only
+  the operator typing `approve verify` satisfies a park/confirm gate. End with:
+  `approve verify` (if the gate awaits sign-off) or `/janus:ship`.

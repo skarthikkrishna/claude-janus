@@ -1,0 +1,108 @@
+---
+name: requirements
+description: Run the janus requirements stage — structured elicitation of functional requirements, NFRs, entities, and API contract into requirements.md, gated by operator confirmation. Use when the pipeline is at the requirements stage, or the user wants to define, scope, or pin down what a feature must do.
+---
+
+## Preconditions
+
+Read state (never edit it directly — a hook denies that):
+
+```
+jq -r '{feature, stage, preset}' .janus/state.json
+```
+
+If `stage` is not `requirements`, say so, do nothing else, and point to
+`/janus:status`. If the file is missing, point to `/janus:init`.
+
+## Ground rules
+
+- **Inputs:** operator answers + `state.json`. Read nothing else — no codebase
+  scans, no other artifacts. Requirements come from the operator, not the repo.
+- **Write incrementally** to `.janus/<feature>/requirements.md`: append each
+  section as soon as its conversation settles, never in one dump at the end.
+- **Never skip a section silently.** An omitted section is written as
+  `N/A: <reason>`.
+- **Depth scales with preset.** `prototype`: ~10 lines total — top-3 FRs, 1–2
+  quantified NFRs, entity list; sections 3/5/6 usually `N/A`. `standard`/`strict`:
+  full structure below. Ceiling for everyone: 120 lines. Below the floor is
+  undocumented slop; above the ceiling is bureaucracy.
+- Ask targeted questions, a few at a time — not a form to fill. Never re-ask
+  what the operator already answered.
+
+## Elicitation — this exact order
+
+### 1. Functional requirements
+"Users/clients should be able to …" statements. Interview like a product owner:
+"does the system need to do X?", "what happens when Y?", "who besides the end
+user touches this?". Then **force prioritization to the top 3 core features** —
+a long undifferentiated list is an anti-pattern. Everything else goes under a
+`Below the line` heading: parked, one line each, explicitly out of scope for
+this feature. Number the FRs (FR1…) — later stages reference them.
+
+### 2. Non-functional requirements
+"The system should be …" statements — **quantified and in-context** ("search
+p95 <500ms", not "low latency"; "survives loss of one node", not "reliable").
+Walk this checklist with the operator and commit to the **3–5 that matter for
+this system** (note the rest as not driving the design): CAP posture
+(consistency vs availability), environment constraints, scalability shape
+(bursty? read- vs write-heavy?), latency on the paths that matter, durability,
+security, fault tolerance, compliance. Number them (NFR1…).
+
+### 3. Capacity estimation
+Default: `N/A: no quantity here changes the architecture.` Do the math **only**
+when a number picks between designs — e.g. does the click-event stream fit one
+aggregator node or must it shard; does the dataset fit in memory. If you do it,
+show the arithmetic and the decision it settles, nothing more.
+
+### 4. Core entities
+The nouns the API exchanges and the system persists — a first-draft list with
+one line each, **not a schema**; fields come later in design.
+
+### 5. API / system interface
+The contract that satisfies the FRs — check each FR is reachable through it.
+Default REST; deviate (GraphQL/RPC/WebSockets/queue contract) only with a
+stated reason written next to the choice. Endpoints derive from the entities.
+**Identity comes from auth (token/session), never from request bodies** — no
+`userId` parameters the client asserts about itself.
+
+### 6. Data flow
+Only for pipeline-shaped systems (ingest → transform → sink): list the stages
+and what moves between them, one line per hop. Otherwise `N/A: not
+pipeline-shaped.`
+
+## Artifact shape
+
+```markdown
+# Requirements — <feature>
+## Functional requirements   (FR1…, then "Below the line")
+## Non-functional requirements   (NFR1…, quantified)
+## Capacity estimation
+## Core entities
+## API / system interface
+## Data flow
+```
+
+## Exit — the confirm conversation
+
+When all six sections are written:
+
+1. Present `requirements.md` to the operator in full and invite challenges —
+   walk the top-3 FRs and each committed NFR, asking "is this the cut line?".
+   Amend the file as the conversation moves.
+2. The gate is satisfied **only** by the operator literally typing
+   `approve requirements`. Never claim, simulate, record, or infer approval —
+   a hook captures the operator's keystrokes; you cannot. Wait indefinitely;
+   silence is never consent. While waiting you may refine the file on request.
+3. Once the banner shows the sign-off, run:
+
+   ```
+   sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" advance
+   ```
+
+   If it refuses, surface its message verbatim and stop — never work around it.
+
+Downstream stages treat this file as the source of truth; `verify` checks
+against it.
+
+End every response by naming the next concrete action: the next unanswered
+question, `approve requirements`, or `/janus:design` after a successful advance.
