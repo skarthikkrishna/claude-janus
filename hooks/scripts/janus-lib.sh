@@ -1,0 +1,132 @@
+# janus-lib.sh — shared state helpers for janus hooks and skill scripts.
+# POSIX sh + jq. Source this; do not execute.
+#
+# Fail-open policy: if jq is missing or state.json is unreadable, callers must
+# print a LOUD warning to stderr and exit 0 — a broken hook must never brick a
+# session, and a disabled guardrail must never be silent.
+
+JANUS_STAGES="requirements design build verify ship"
+JANUS_GATED_STAGES="requirements design verify ship"
+JANUS_POLICIES="off remind park confirm"
+JANUS_PRESETS="prototype standard strict"
+
+janus_have_jq() { command -v jq >/dev/null 2>&1; }
+
+janus_warn_degraded() { # $1 = reason
+  printf '[janus] WARNING: %s — gate enforcement is INACTIVE for this action.\n' "$1" >&2
+}
+
+janus_state_file() { # $1 = project dir
+  printf '%s/.janus/state.json' "${1:?project dir required}"
+}
+
+# Structural validation of state.json. Exits 0 iff valid (includes the D3
+# floor: gates.requirements must be "confirm").
+janus_state_valid() { # $1 = state file
+  jq -e '
+    .version == 1
+    and (.feature | type == "string" and length > 0)
+    and (.stage | IN("requirements","design","build","verify","ship"))
+    and (.preset | IN("prototype","standard","strict"))
+    and (.gates | type == "object")
+    and ([.gates.requirements, .gates.design, .gates.verify, .gates.ship]
+         | all(IN("off","remind","park","confirm")))
+    and (.gates.requirements == "confirm")
+    and (.signoffs | type == "object")
+    and ([.signoffs.requirements, .signoffs.design, .signoffs.verify, .signoffs.ship]
+         | all(. == null or (type == "object" and (.at | type == "string"))))
+    and (.parkAllow | type == "array" and all(type == "string"))
+  ' "$1" >/dev/null 2>&1
+}
+
+janus_get() { # $1 = state file, $2 = jq filter; prints raw result
+  jq -r "$2" "$1"
+}
+
+janus_stage() { janus_get "$1" '.stage'; }
+janus_feature() { janus_get "$1" '.feature'; }
+janus_preset() { janus_get "$1" '.preset'; }
+
+janus_gate_policy() { # $1 = state file, $2 = stage; prints policy or "off"
+  jq -r --arg s "$2" '.gates[$s] // "off"' "$1"
+}
+
+# Prints the sign-off timestamp for a stage, or "null" if not signed off.
+janus_signoff_at() { # $1 = state file, $2 = stage
+  jq -r --arg s "$2" '.signoffs[$s].at // "null"' "$1"
+}
+
+janus_next_stage() { # $1 = current stage; prints next stage or nothing
+  case "$1" in
+    requirements) printf 'design\n' ;;
+    design)       printf 'build\n' ;;
+    build)        printf 'verify\n' ;;
+    verify)       printf 'ship\n' ;;
+    ship)         ;;
+  esac
+}
+
+# Atomic state.json rewrite: $1 = state file, rest = jq args ending in filter.
+# Usage: janus_state_update "$sf" --arg s design '.stage = $s'
+janus_state_update() {
+  _sf=$1; shift
+  _tmp="${_sf}.tmp.$$"
+  if jq "$@" "$_sf" > "$_tmp" 2>/dev/null && jq -e . "$_tmp" >/dev/null 2>&1; then
+    mv "$_tmp" "$_sf"
+  else
+    rm -f "$_tmp"
+    return 1
+  fi
+}
+
+# Record an operator sign-off. ONLY the operator-keystroke hook path may call
+# this (§4.5) — never expose it to the model.
+janus_write_signoff() { # $1 = state file, $2 = stage, $3 = optional note
+  _now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  janus_state_update "$1" --arg s "$2" --arg at "$_now" --arg note "${3:-}" \
+    '.signoffs[$s] = (if $note == "" then {at: $at} else {at: $at, note: $note} end)'
+}
+
+# Change a gate policy. Refuses to lower gates.requirements below confirm (D3).
+janus_set_gate() { # $1 = state file, $2 = stage, $3 = policy
+  case " $JANUS_POLICIES " in *" $3 "*) ;; *) return 1 ;; esac
+  case " $JANUS_GATED_STAGES " in *" $2 "*) ;; *) return 1 ;; esac
+  if [ "$2" = "requirements" ] && [ "$3" != "confirm" ]; then
+    printf '[janus] refused: the requirements gate is always confirm (hard floor).\n' >&2
+    return 1
+  fi
+  janus_state_update "$1" --arg s "$2" --arg p "$3" '.gates[$s] = $p'
+}
+
+# Glob matching is done in jq, not shell `case`: case-pattern semantics differ
+# between sh and zsh (zsh does not glob-expand unquoted variables in patterns),
+# and this lib gets sourced by both. Standard glob semantics: `*`/`?` do not
+# cross `/`, `**` does, a leading `**/` also matches zero directories.
+JANUS_GLOB2RE='def glob2re:
+  gsub("(?<c>[.+^$(){}\\[\\]|\\\\])"; "\\" + .c)
+  | gsub("\\*\\*/"; "\u0001") | gsub("\\*\\*"; "\u0002")
+  | gsub("\\*"; "[^/]*") | gsub("\\?"; "[^/]")
+  | gsub("\u0001"; "(.*/)?") | gsub("\u0002"; ".*");'
+
+janus_glob_match() { # $1 = pattern, $2 = path
+  jq -ne --arg g "$1" --arg p "$2" \
+    "$JANUS_GLOB2RE"' $p | test("^" + ($g | glob2re) + "$")' >/dev/null
+}
+
+# Exit 0 iff $2 (project-relative path) matches any parkAllow pattern.
+janus_park_allows() { # $1 = state file, $2 = path
+  jq -e --arg p "$2" \
+    "$JANUS_GLOB2RE"' [.parkAllow[]? | "^" + glob2re + "$"]
+     | any(. as $re | $p | test($re))' "$1" >/dev/null
+}
+
+# Seed a gates object for a preset (JSON on stdout). Requirements is confirm
+# in every preset (D3).
+janus_preset_gates() { # $1 = preset
+  case "$1" in
+    prototype) printf '{"requirements":"confirm","design":"remind","verify":"remind","ship":"park"}\n' ;;
+    standard)  printf '{"requirements":"confirm","design":"park","verify":"park","ship":"park"}\n' ;;
+    strict)    printf '{"requirements":"confirm","design":"confirm","verify":"confirm","ship":"confirm"}\n' ;;
+    *) return 1 ;;
+  esac
+}
