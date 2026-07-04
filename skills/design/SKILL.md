@@ -1,10 +1,10 @@
 ---
 name: design
-description: Design stage of the janus pipeline — reuse survey, architecture with decision log, impact map, and the task ledger (design.md + tasks.md). Use after requirements are approved, when the user says "design", "architect this", or asks to plan the implementation.
+description: Produce design.md (reuse survey, decisions, impact map) and the tasks.md ledger from approved requirements. Use for "design", "architect", or planning the implementation.
 ---
 
 Design stage. Consumes an approved `requirements.md`; produces `design.md` and
-`tasks.md`. Read `.janus/state.json` with `jq` first (never edit it directly).
+`tasks.md`. Read `.janus/state.json` with `jq` first.
 
 ## 0. Enter the stage
 
@@ -35,10 +35,25 @@ job, a CLI plus scheduled report. One surface per line.
 
 ## 2. Domain cards
 
-Match the patterns in `${CLAUDE_PLUGIN_ROOT}/cards/triggers.tsv` against the
-requirements' entities, API, and (later) the impact map. Read **only** the
-matched cards from `${CLAUDE_PLUGIN_ROOT}/cards/` (and `.janus/cards/` if
-present) and apply them while designing. No matches → read no cards.
+Match the patterns in `${CLAUDE_PLUGIN_ROOT}/cards/triggers.tsv` — plus
+`.janus/cards/triggers.tsv` if present (repo pins; a same-name row *extends*
+the plugin row's patterns, never replaces them) — against the requirements'
+entities, API, and (later) the impact map. Read **only** the matched cards
+from `${CLAUDE_PLUGIN_ROOT}/cards/` (and `.janus/cards/` if present) and apply
+them while designing. No matches → read no cards.
+
+**Pin deceptively-located code.** When exploration finds domain-critical code
+living where no trigger pattern would catch it (e.g. token handling in a
+`utils/` helper), offer the operator a repo pin:
+
+```
+sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" pin <card> <pathRegex> [keywordRegex]
+```
+
+Scope is the pathRegex only (no card directory hierarchy). If accepted, append
+one `log.md` line saying why the pin exists — verify fails any pin-table
+change without a justification. Pin only what a design-time search could not
+reconstruct next time.
 
 ## 3. Reuse survey — before proposing anything
 
@@ -98,7 +113,6 @@ Coordination conventions (these replace runtime locks):
 Present design.md and tasks.md. Then run `state-tool.sh advance`. If the gate
 blocks (park/confirm), surface its message verbatim and wait — the operator
 types `approve design`; never claim, simulate, or record approval yourself.
-While parked you may only touch `parkAllow` paths.
 
 End every response by naming the next concrete action: `approve design`,
 `/janus:build`, or the specific open question blocking the design.

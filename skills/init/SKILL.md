@@ -1,6 +1,6 @@
 ---
 name: init
-description: Initialize the janus stage-gated pipeline in the current repo — creates .janus/state.json for a new feature. Use when the user wants to start a gated feature or says "init janus".
+description: Start the janus pipeline for a feature — creates .janus/state.json. Use for "init janus" or starting a gated feature.
 argument-hint: "[feature-slug] [preset]"
 ---
 
@@ -11,7 +11,8 @@ Ask the operator **exactly two things**, and only the ones not already given as
 arguments — never ask anything else:
 
 1. **Feature slug** — short kebab-case name for the feature (e.g. `rate-limiter`).
-2. **Preset** — show this table and let them pick:
+2. **Preset** — show this table (the canonical preset table — `gates` refers
+   here) and let them pick:
 
    | Stage        | prototype | standard | strict  |
    |--------------|-----------|----------|---------|

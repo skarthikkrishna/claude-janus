@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Snapshot session context into the feature's handoff file so /clear, model swaps, and machine moves are cheap. Use before the operator clears context, when a session is getting long or drifting, at task-cluster or stage boundaries, or when the user says "handoff", "wrap up", or "I'm switching machines/models".
+description: Snapshot session context into handoff.md so /clear and model swaps are cheap. Use for "handoff", "wrap up", or at session boundaries.
 ---
 
 Write a session snapshot a **fresh session can act on with zero memory of this
@@ -63,9 +63,8 @@ commands, symptoms.
 
 ## Integrity
 
-- Never write to state.json, never claim or record approval — sign-offs come
-  only from the operator typing `approve <stage>`.
-- Report gate state as-is; a handoff changes nothing about the pipeline.
+Never claim or record approval; report gate state as-is — a handoff changes
+nothing about the pipeline.
 
 ## Then
 

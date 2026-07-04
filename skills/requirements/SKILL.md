@@ -1,11 +1,11 @@
 ---
 name: requirements
-description: Run the janus requirements stage — structured elicitation of functional requirements, NFRs, entities, and API contract into requirements.md, gated by operator confirmation. Use when the pipeline is at the requirements stage, or the user wants to define, scope, or pin down what a feature must do.
+description: Elicit FRs, NFRs, entities, and the API contract into requirements.md. Use at the requirements stage, or to define/scope what a feature must do.
 ---
 
 ## Preconditions
 
-Read state (never edit it directly — a hook denies that):
+Read state:
 
 ```
 jq -r '{feature, stage, preset}' .janus/state.json
@@ -90,9 +90,9 @@ When all six sections are written:
    walk the top-3 FRs and each committed NFR, asking "is this the cut line?".
    Amend the file as the conversation moves.
 2. The gate is satisfied **only** by the operator literally typing
-   `approve requirements`. Never claim, simulate, record, or infer approval —
-   a hook captures the operator's keystrokes; you cannot. Wait indefinitely;
-   silence is never consent. While waiting you may refine the file on request.
+   `approve requirements`. Never claim, simulate, record, or infer approval.
+   Wait indefinitely; silence is never consent. While waiting you may refine
+   the file on request.
 3. Once the banner shows the sign-off, run:
 
    ```

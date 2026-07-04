@@ -1,10 +1,10 @@
 ---
 name: ship
-description: Ship checkpoint — pre-flight a commit/PR/deploy with a diff summary, log-vs-design reconciliation, and optional code/security review, then commit and push only after the ship gate is satisfied. Use when verify is done, or when the user asks to commit, push, open a PR, ship, release, or deploy.
+description: Gate-checked pre-flight, then commit/PR/deploy. Use for "commit", "push", "PR", "ship", "release", "deploy".
 argument-hint: "[commit | pr | deploy]"
 ---
 
-Read `.janus/state.json` with `jq` first (never edit it). If `stage` is `verify`, run:
+Read `.janus/state.json` with `jq` first. If `stage` is `verify`, run:
 
 ```
 sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" advance
@@ -46,12 +46,10 @@ Read the ship gate: `jq -r '.gates.ship, .signoffs.ship.at' .janus/state.json`.
 
 - **`park` or `confirm`, not signed off:** present the pre-flight evidence
   block, then stop at: `Next: approve ship`. Wait indefinitely — silence is
-  never consent. Never claim, simulate, or record the approval yourself; the
-  sign-off exists only when the operator literally types `approve ship`. Under
+  never consent; never claim, simulate, or record the approval yourself. Under
   `confirm`, walk the operator through the evidence and answer questions; under
-  `park`, present once and wait without nagging. While parked you may do safe
-  prep only (draft the commit message, the PR description) — no push, no PR,
-  no deploy, no working around a denied write.
+  `park`, present once and wait without nagging. While parked, safe prep only
+  (draft the commit message, the PR description) — no push, PR, or deploy.
 - **`remind`, not signed off:** append one line to `log.md`
   ("ship gate=remind not signed off — proceeded") and continue.
 - **`off`, or signed off:** continue.

@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Verify the built feature against requirements.md with real evidence — runs tests plus the built-in /verify, reconciles the design impact map, and cross-checks test edits against the audit log. Use when the build ledger is complete, the user asks to verify/validate the feature, or before shipping.
+description: Evidence-based verification against requirements.md, reconciling impact map and audit log. Use for "verify"/"validate" or when the ledger is done.
 ---
 
 Produce evidence, not claims. Every "pass" in this stage is backed by pasted
@@ -9,7 +9,7 @@ reported as the failures it contains.
 
 ## 0. Enter the stage
 
-Read `.janus/state.json` with jq (never edit it). If `stage` is `build`, run:
+Read `.janus/state.json` with jq. If `stage` is `build`, run:
 
 ```
 sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" advance
@@ -28,13 +28,20 @@ name the correct stage command.
 - `.janus/<feature>/audit.log` — **grep only, never read wholesale** (it is an
   index, not literature):
   - `grep 'assertion-change' .janus/<feature>/audit.log`
-  - `grep -o 'domain:[a-z-]*' .janus/<feature>/audit.log | sort -u`
+  - `grep 'trigger-change' .janus/<feature>/audit.log`
+  - `grep -o 'domain:[a-z-]*' .janus/<feature>/audit.log | sort -u` — this is
+    already the union over both trigger tables (plugin + repo pins): the hook
+    tags from both, so the tag set needs no re-derivation here.
+  - `cut -d' ' -f3 .janus/<feature>/audit.log | grep -v '^\.janus/' | sort -u`
+    — the write-path set for §3b.
+- `grep 'files:' .janus/<feature>/tasks.md` — the declared-files union for §3b.
+  Nothing else from tasks.md.
 - For each distinct `domain:<card>` tag found, read exactly
   `${CLAUDE_PLUGIN_ROOT}/cards/<card>.md` (fall back to `.janus/cards/<card>.md`)
   and apply its checks during §2. Load no card whose tag is absent.
 
-Do not read tasks.md, log.md wholesale, or any other artifact; consult log.md
-only via targeted grep when §3 demands a justification.
+Do not read log.md wholesale or any other artifact; consult log.md only via
+targeted grep when §3 demands a justification.
 
 ## 2. Exercise the system
 
@@ -47,7 +54,9 @@ only via targeted grep when §3 demands a justification.
    shared code, spot-check at least one `not affected` claim the same way.
 4. Apply each loaded domain card's checks to the code and behavior it flags.
 
-## 3. Test-integrity protocol — operator-locked, never soften
+## 3. Integrity protocols — operator-locked, never soften
+
+### 3a. Test integrity
 
 Cross-check the test-file `git diff` against the hook-written audit.log. For
 **every** `assertion-change` entry there must be a matching `log.md`
@@ -58,6 +67,25 @@ no justification, or a hollow one, is itself a verify **FAILURE** and goes in
 the evidence block like any other. A diffed test edit absent from audit.log is
 reported too (it evaded the hook — say so). Never edit an assertion, delete a
 test, or write a justification yourself to make this section pass.
+
+### 3b. Write reconciliation
+
+Compare the audit.log write-path set (§1) against the union of `files:` lines
+declared across tasks.md. For **every** written path that no task declared
+(ignore `.janus/` paths — pipeline mechanics) there must be a matching
+`log.md` justification for the divergence. An undeclared write with no
+justification is a verify **FAILURE** — this is the deterministic catch for
+code landing somewhere the design never placed it. Never write a justification
+yourself to make this section pass.
+
+### 3c. Trigger integrity
+
+For **every** `trigger-change` entry (§1) there must be a matching `log.md`
+justification for the pin-table change; for an edited or removed pin the
+justification must engage with why the pin existed — "pattern was noisy" alone
+is not a justification. A trigger-change with no justification, or a hollow
+one, is a verify **FAILURE**. Never write a justification yourself to make
+this section pass.
 
 ## 4. Evidence block
 
@@ -77,6 +105,12 @@ Present exactly this, then stop:
 ### Test integrity
 | assertion-change entry | log.md justification | Verdict (justified/FAILURE) |
 (or: "audit.log shows no assertion-change entries; test diff agrees")
+### Write reconciliation
+| undeclared write path | log.md justification | Verdict (justified/FAILURE) |
+(or: "every audit.log write path is declared in tasks.md")
+### Trigger integrity
+| trigger-change entry | log.md justification | Verdict (justified/FAILURE) |
+(or: "no trigger-change entries")
 ### Domain cards applied
 <card: findings, or "none triggered">
 ### Verdict

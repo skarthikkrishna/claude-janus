@@ -1,6 +1,6 @@
 ---
 name: status
-description: Show the current janus pipeline state — feature, stage, gate policies, pending sign-offs — plus everything this harness can do. Use when the user asks where they are in the pipeline or what janus can do.
+description: Show janus state — feature, stage, gates, sign-offs, repo pins — and the command index. Use for "status", "where are we", or what janus can do.
 ---
 
 Read-only. No arguments, no side effects, no questions.
@@ -12,7 +12,8 @@ sh "${CLAUDE_PLUGIN_ROOT}/skills/status/scripts/status.sh"
 ```
 
 Show its output verbatim (it prints feature, stage, the gate/policy/sign-off
-table, and the next action), then append this capability index:
+table, active repo pins, and the next action), then append this capability
+index:
 
 | Command | What it does |
 |---------|--------------|

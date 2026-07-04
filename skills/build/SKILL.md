@@ -1,6 +1,6 @@
 ---
 name: build
-description: Implement the current feature one ledger task at a time against design.md, with done-when evidence per task. Use when the user wants to start or continue implementation, says "build", "implement", or "next task".
+description: Implement ledger tasks one at a time against design.md, with done-when evidence. Use for "build", "implement", "next task".
 argument-hint: "[task number]"
 ---
 
@@ -64,8 +64,8 @@ A test without a written reason to exist is not done.
 
 Never weaken or delete an existing assertion to make a check pass. If an
 assertion is genuinely wrong, the `log.md` entry must engage with why the
-test's written intent no longer holds — the hook-written audit trail records
-every assertion change, and verify reconciles it.
+test's written intent no longer holds — verify reconciles every assertion
+change against log.md.
 
 ## `[P]` fanout (parallel tasks)
 

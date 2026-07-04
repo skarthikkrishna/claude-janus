@@ -73,18 +73,26 @@ case "$TOOL" in
         LINE="$LINE assertion-change"
       fi
     fi
-    TRIGGERS="${CLAUDE_PLUGIN_ROOT:-$(dirname "$0")/../..}/cards/triggers.tsv"
-    if [ -f "$TRIGGERS" ]; then
-      CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_input.new_string // .tool_input.content // .tool_input.new_source // ""')
+    # Tamper flag: editing the repo pin table is permitted but always audited;
+    # verify demands a log.md justification for every trigger-change entry.
+    case "$REL" in .janus/cards/triggers.tsv) LINE="$LINE trigger-change" ;; esac
+    # Domain tags come from the plugin table PLUS the repo-local pin table
+    # (.janus/cards/triggers.tsv). Extend semantics: a repo row with a card
+    # name that also exists in the plugin table adds patterns, never replaces
+    # them — a path is tagged if it matches EITHER row (tag emitted once).
+    CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_input.new_string // .tool_input.content // .tool_input.new_source // ""')
+    for TRIGGERS in "${CLAUDE_PLUGIN_ROOT:-$(dirname "$0")/../..}/cards/triggers.tsv" "$DIR/.janus/cards/triggers.tsv"; do
+      [ -f "$TRIGGERS" ] || continue
       while IFS="$(printf '\t')" read -r CARD PATH_RE KW_RE; do
         case "$CARD" in ''|'#'*) continue ;; esac
+        case " $LINE " in *" domain:$CARD "*) continue ;; esac
         if printf '%s' "$REL" | grep -qE "$PATH_RE" 2>/dev/null; then
           LINE="$LINE domain:$CARD"
         elif [ -n "${KW_RE:-}" ] && printf '%s' "$CONTENT" | grep -qE "$KW_RE" 2>/dev/null; then
           LINE="$LINE domain:$CARD"
         fi
       done < "$TRIGGERS"
-    fi
+    done
     janus_audit_line "$DIR" "$FEATURE" "$LINE"
     ;;
 
@@ -105,6 +113,12 @@ case "$TOOL" in
     fi
     if printf '%s' "$CMD" | grep -qE '\brm[[:space:]][^;|&]*\.janus\b'; then
       deny "refusing to delete .janus state"
+    fi
+
+    # Tamper flag (best-effort for shell): a write-shaped command aimed at the
+    # repo pin table is permitted but audited as trigger-change (§5.8 protocol).
+    if printf '%s' "$CMD" | grep -qE '(>|>>|tee([[:space:]]+-a)?[[:space:]]|sed[[:space:]]+-i)[^;|&]*triggers\.tsv'; then
+      janus_audit_line "$DIR" "$FEATURE" "$(date -u +%Y-%m-%dT%H:%M:%SZ) Bash .janus/cards/triggers.tsv trigger-change"
     fi
 
     # Rule 3 (best-effort): while a gate blocks, deny shell writes to

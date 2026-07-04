@@ -39,6 +39,12 @@ for s in requirements design verify ship; do
   printf '%-14s %-9s %s\n' "$s" "$(janus_gate_policy "$SF" "$s")" "$at"
 done
 
+if [ -f "$DIR/.janus/cards/triggers.tsv" ]; then
+  printf '\nrepo pins (.janus/cards/triggers.tsv — extend the plugin trigger table):\n'
+  JANUS_PROJECT_DIR="$DIR" sh "$(dirname "$0")/../../../hooks/scripts/state-tool.sh" pins 2>/dev/null \
+    || printf '(could not list pins)\n'
+fi
+
 GATE=$(janus_gate_policy "$SF" "$STAGE")
 AT=$(janus_signoff_at "$SF" "$STAGE")
 printf '\n'

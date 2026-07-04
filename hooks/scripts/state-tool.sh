@@ -7,13 +7,15 @@
 #   state-tool.sh advance                    # move to the next stage, gate permitting
 #   state-tool.sh set-stage <stage>          # move BACKWARD only (rework); forward = advance
 #   state-tool.sh set-gate <stage> <policy>  # TIGHTEN only; loosening is operator-only
+#   state-tool.sh pin <card> <pathRegex> [keywordRegex]  # add a repo-local trigger row
+#   state-tool.sh pins                       # list repo pins, flag STALE ones
 set -eu
 
 . "$(dirname "$0")/janus-lib.sh"
 
 DIR=${JANUS_PROJECT_DIR:-.}
 SF=$(janus_state_file "$DIR")
-CMD=${1:?usage: state-tool.sh advance | set-stage <stage> | set-gate <stage> <policy>}
+CMD=${1:?usage: state-tool.sh advance | set-stage <stage> | set-gate <stage> <policy> | pin <card> <pathRegex> [keywordRegex] | pins}
 
 if ! janus_have_jq; then
   printf '[janus] state-tool requires jq (not found on PATH).\n' >&2
@@ -78,6 +80,55 @@ case "$CMD" in
     janus_set_gate "$SF" "$GS" "$GP" || exit 1
     janus_log_line "$DIR" "$FEATURE" "gate tightened: $GS $CUR → $GP"
     printf '[janus] gate %s: %s → %s.\n' "$GS" "$CUR" "$GP"
+    ;;
+
+  pin)
+    # Repo-local trigger row (.janus/cards/triggers.tsv). Extend semantics:
+    # a row whose card name exists in the plugin table ADDS patterns to it,
+    # never replaces it. Scope is expressed via pathRegex only — no card
+    # directory hierarchy.
+    CARD=${2:?usage: state-tool.sh pin <card> <pathRegex> [keywordRegex]}
+    PATH_RE=${3:?usage: state-tool.sh pin <card> <pathRegex> [keywordRegex]}
+    KW_RE=${4:-}
+    case "$CARD" in
+      ''|*[!a-z0-9-]*) printf '[janus] card name must be kebab-case ([a-z0-9-]).\n' >&2; exit 1 ;;
+    esac
+    [ -n "$PATH_RE" ] || { printf '[janus] pathRegex must be non-empty.\n' >&2; exit 1; }
+    TAB=$(printf '\t')
+    case "$PATH_RE$KW_RE" in *"$TAB"*)
+      printf '[janus] regexes must not contain literal tabs (TSV field separator).\n' >&2; exit 1 ;;
+    esac
+    # Reject a regex that does not compile — a broken row would silently never
+    # match in gate-check. grep exits 0/1 on valid patterns, 2 on a bad one.
+    RC=0; printf '' | grep -qE -- "$PATH_RE" 2>/dev/null || RC=$?
+    [ "$RC" -le 1 ] || { printf '[janus] pathRegex does not compile: %s\n' "$PATH_RE" >&2; exit 1; }
+    if [ -n "$KW_RE" ]; then
+      RC=0; printf '' | grep -qE -- "$KW_RE" 2>/dev/null || RC=$?
+      [ "$RC" -le 1 ] || { printf '[janus] keywordRegex does not compile: %s\n' "$KW_RE" >&2; exit 1; }
+    fi
+    mkdir -p "$DIR/.janus/cards"
+    printf '%s\t%s\t%s\n' "$CARD" "$PATH_RE" "$KW_RE" >> "$DIR/.janus/cards/triggers.tsv"
+    janus_audit_line "$DIR" "$FEATURE" "$(date -u +%Y-%m-%dT%H:%M:%SZ) state-tool .janus/cards/triggers.tsv trigger-change pin:$CARD"
+    printf '[janus] pin added: %s ← path /%s/%s\n' "$CARD" "$PATH_RE" "${KW_RE:+ kw /$KW_RE/}"
+    printf '[janus] append one log.md line saying why this pin exists — verify fails any trigger-change without a justification.\n'
+    ;;
+
+  pins)
+    PT="$DIR/.janus/cards/triggers.tsv"
+    [ -f "$PT" ] || { printf '[janus] no repo pins (.janus/cards/triggers.tsv absent).\n'; exit 0; }
+    # STALE = pathRegex matches zero files currently in the repo.
+    if git -C "$DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      FILES=$( { git -C "$DIR" ls-files; git -C "$DIR" ls-files --others --exclude-standard; } 2>/dev/null)
+    else
+      FILES=$(cd "$DIR" && find . -type f 2>/dev/null | sed 's|^\./||')
+    fi
+    while IFS="$(printf '\t')" read -r CARD PATH_RE KW_RE; do
+      case "$CARD" in ''|'#'*) continue ;; esac
+      MARK=''
+      printf '%s\n' "$FILES" | grep -qE -- "$PATH_RE" 2>/dev/null \
+        || MARK=' [STALE: pathRegex matches no file in the repo]'
+      printf '%s\tpath /%s/%s%s\n' "$CARD" "$PATH_RE" "${KW_RE:+ kw /$KW_RE/}" "$MARK"
+    done < "$PT"
     ;;
 
   *)
