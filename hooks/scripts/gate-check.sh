@@ -1,0 +1,129 @@
+#!/bin/sh
+# gate-check.sh — PreToolUse enforcement core (§4.4).
+# Exit 2 denies the tool call (harness-enforced, works even in dangerous mode).
+# Fail-open policy: any breakage here must warn loudly and exit 0, never brick.
+set -u
+
+. "$(dirname "$0")/janus-lib.sh"
+
+INPUT=$(cat 2>/dev/null || true)
+
+if ! janus_have_jq; then
+  janus_warn_degraded "jq not found on PATH"
+  exit 0
+fi
+
+DIR=${CLAUDE_PROJECT_DIR:-$(printf '%s' "$INPUT" | jq -r '.cwd // "."')}
+SF=$(janus_state_file "$DIR")
+[ -f "$SF" ] || exit 0
+if ! janus_state_valid "$SF"; then
+  janus_warn_degraded ".janus/state.json failed validation"
+  exit 0
+fi
+
+TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // ""')
+FEATURE=$(janus_feature "$SF")
+STAGE=$(janus_stage "$SF")
+POLICY=$(janus_gate_policy "$SF" "$STAGE")
+SIGNED=$(janus_signoff_at "$SF" "$STAGE")
+
+BLOCKING=no
+if [ "$SIGNED" = "null" ] && { [ "$POLICY" = "park" ] || [ "$POLICY" = "confirm" ]; }; then
+  BLOCKING=yes
+fi
+
+deny() { printf '[janus] deny: %s\n' "$1" >&2; exit 2; }
+
+# Make a tool path project-relative for parkAllow matching and audit lines.
+rel_path() {
+  case "$1" in
+    "$DIR"/*) printf '%s\n' "${1#"$DIR"/}" ;;
+    *)        printf '%s\n' "$1" ;;
+  esac
+}
+
+case "$TOOL" in
+  Edit|Write|NotebookEdit)
+    FP=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.notebook_path // ""')
+    [ -n "$FP" ] || exit 0
+    REL=$(rel_path "$FP")
+
+    # Rule 2: state.json and audit.log are hook-managed — the model never
+    # writes them. This is what makes sign-offs and the audit trail unforgeable.
+    case "$REL" in
+      .janus/state.json)
+        deny "sign-offs and gates are operator-only. The operator types \"approve <stage>\" or \"gates <stage>=<policy>\". Stage transitions: sh \"\$CLAUDE_PLUGIN_ROOT/hooks/scripts/state-tool.sh\" advance" ;;
+      .janus/*/audit.log)
+        deny "audit.log is hook-written and append-only — it is the tamper-proof record verify checks against" ;;
+    esac
+
+    # Rule 3: unsatisfied park/confirm gate blocks writes outside parkAllow.
+    if [ "$BLOCKING" = "yes" ] && ! janus_park_allows "$SF" "$REL"; then
+      deny "gate ${STAGE}=${POLICY} is not signed off — \"$REL\" is outside parkAllow (safe prep: docs, tests, .janus files). The operator approves with: approve ${STAGE}"
+    fi
+
+    # Rule 4: append the unforgeable audit line.
+    TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    LINE="$TS $TOOL $REL"
+    IS_TEST=no
+    case "$REL" in *test*|*spec*) IS_TEST=yes; LINE="$LINE test-file" ;; esac
+    if [ "$TOOL" = "Edit" ] && [ "$IS_TEST" = "yes" ]; then
+      OLD=$(printf '%s' "$INPUT" | jq -r '.tool_input.old_string // ""')
+      if [ -n "$OLD" ] && printf '%s' "$OLD" | grep -qE 'assert|expect\(|toBe|toEqual|should\.|XCTAssert'; then
+        LINE="$LINE assertion-change"
+      fi
+    fi
+    TRIGGERS="${CLAUDE_PLUGIN_ROOT:-$(dirname "$0")/../..}/cards/triggers.tsv"
+    if [ -f "$TRIGGERS" ]; then
+      CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_input.new_string // .tool_input.content // .tool_input.new_source // ""')
+      while IFS="$(printf '\t')" read -r CARD PATH_RE KW_RE; do
+        case "$CARD" in ''|'#'*) continue ;; esac
+        if printf '%s' "$REL" | grep -qE "$PATH_RE" 2>/dev/null; then
+          LINE="$LINE domain:$CARD"
+        elif [ -n "${KW_RE:-}" ] && printf '%s' "$CONTENT" | grep -qE "$KW_RE" 2>/dev/null; then
+          LINE="$LINE domain:$CARD"
+        fi
+      done < "$TRIGGERS"
+    fi
+    janus_audit_line "$DIR" "$FEATURE" "$LINE"
+    ;;
+
+  Bash)
+    CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // ""')
+    [ -n "$CMD" ] || exit 0
+
+    # Rule 2 (best-effort for shell): block obvious attempts to rewrite the
+    # hook-managed files or to call the lib's state-mutating functions.
+    if printf '%s' "$CMD" | grep -qE '(>|>>)[[:space:]]*"?[^ ;|&]*state\.json|(sed[[:space:]]+-i|mv|cp|rm)[[:space:]][^;|&]*state\.json'; then
+      deny "state.json is hook-managed — use \"\$CLAUDE_PLUGIN_ROOT/hooks/scripts/state-tool.sh\"; sign-offs are operator-only (approve <stage>)"
+    fi
+    if printf '%s' "$CMD" | grep -qE '(>|>>)[[:space:]]*"?[^ ;|&]*audit\.log|(sed[[:space:]]+-i|mv|cp|rm)[[:space:]][^;|&]*audit\.log'; then
+      deny "audit.log is hook-written and append-only"
+    fi
+    if printf '%s' "$CMD" | grep -qE 'janus_write_signoff|janus_state_update|janus_set_gate|janus_preset_gates'; then
+      deny "janus state-mutating functions are hook-only — sign-offs come from the operator typing \"approve <stage>\""
+    fi
+    if printf '%s' "$CMD" | grep -qE '\brm[[:space:]][^;|&]*\.janus\b'; then
+      deny "refusing to delete .janus state"
+    fi
+
+    # Rule 3 (best-effort): while a gate blocks, deny shell writes to
+    # non-parkAllow targets and history-publishing git commands.
+    if [ "$BLOCKING" = "yes" ]; then
+      if printf '%s' "$CMD" | grep -qE '\bgit[[:space:]]+(commit|push|merge|tag)\b'; then
+        deny "gate ${STAGE}=${POLICY} is not signed off — no commits/pushes while a gate is parked. The operator approves with: approve ${STAGE}"
+      fi
+      TARGETS=$(printf '%s' "$CMD" | grep -oE '(>|>>)[[:space:]]*"?[^ ;|&"]+|tee([[:space:]]+-a)?[[:space:]]+"?[^ ;|&"]+|sed[[:space:]]+-i[^;|&]*[[:space:]]"?[^ ;|&"]+$' \
+        | sed -E 's/^(>>?|tee([[:space:]]+-a)?|sed[[:space:]]+-i[^ ]*)[[:space:]]*"?//; s/"$//' \
+        | grep -vE '^(/dev/null|&[0-9]|/tmp/|/private/tmp/)' || true)
+      for T in $TARGETS; do
+        RT=$(rel_path "$T")
+        if ! janus_park_allows "$SF" "$RT"; then
+          deny "gate ${STAGE}=${POLICY} is not signed off — shell write to \"$RT\" is outside parkAllow. The operator approves with: approve ${STAGE}"
+        fi
+      done
+    fi
+    ;;
+esac
+
+exit 0

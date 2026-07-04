@@ -66,6 +66,28 @@ janus_next_stage() { # $1 = current stage; prints next stage or nothing
   esac
 }
 
+janus_stage_index() { # $1 = stage; prints 0..4, empty if unknown
+  case "$1" in
+    requirements) printf '0\n' ;;
+    design)       printf '1\n' ;;
+    build)        printf '2\n' ;;
+    verify)       printf '3\n' ;;
+    ship)         printf '4\n' ;;
+  esac
+}
+
+# Append one timestamped line to the feature's log.md (traceability).
+janus_log_line() { # $1 = project dir, $2 = feature, $3 = message
+  mkdir -p "$1/.janus/$2"
+  printf -- '- %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$3" >> "$1/.janus/$2/log.md"
+}
+
+# Append one line to the feature's hook-written audit.log (§4.4).
+janus_audit_line() { # $1 = project dir, $2 = feature, $3 = line (already formatted)
+  mkdir -p "$1/.janus/$2"
+  printf '%s\n' "$3" >> "$1/.janus/$2/audit.log"
+}
+
 # Atomic state.json rewrite: $1 = state file, rest = jq args ending in filter.
 # Usage: janus_state_update "$sf" --arg s design '.stage = $s'
 janus_state_update() {

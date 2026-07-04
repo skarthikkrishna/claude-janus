@@ -10,8 +10,13 @@ LIB="$(dirname "$0")/../../../hooks/scripts/janus-lib.sh"
 
 SLUG=${1:?usage: init-state.sh <feature-slug> <preset> [project-dir] [--force]}
 PRESET=${2:?preset required: prototype | standard | strict}
-DIR=${3:-.}
-FORCE=${4:-}
+if [ "${3:-}" = "--force" ]; then
+  DIR=.
+  FORCE=--force
+else
+  DIR=${3:-.}
+  FORCE=${4:-}
+fi
 
 if ! janus_have_jq; then
   printf '[janus] init requires jq (not found on PATH).\n' >&2
