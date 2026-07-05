@@ -44,7 +44,11 @@ do not proceed as if it already happened.
 `requirements` is always `confirm` — a hard floor. If asked to lower it, state
 the floor and refuse; do not attempt the change by any path.
 
-If any script refuses a change, surface its message verbatim and stop.
+If any script refuses a change, surface its message verbatim and stop. The
+same goes for a gate denial you believe is a false positive: it is still the
+operator's call — surface it, say why you think it misfired, and wait. Never
+rename, relocate, or re-route work so it fits parkAllow; an allowlist dodge
+is a gate bypass even when the deny was wrong.
 
 End by naming the next concrete action: the current stage's `/janus:<stage>`
 command, or `approve <stage>` if a gate is awaiting sign-off.

@@ -43,7 +43,14 @@ case "$CMD1" in
         # Re-approving overwrites the sign-off with a fresh hash; if hashing is
         # unavailable the sign-off is still recorded (hash is advisory only).
         HASH=$(janus_artifact_hash "$DIR" "$FEATURE" "$ARG2" || true)
-        if janus_write_signoff "$SF" "$ARG2" "$NOTE" "$HASH"; then
+        # Idempotence: an approve that changes nothing (already signed, same
+        # content hash, no new note) is acknowledged, not re-recorded — a
+        # duplicate sign-off line in log.md is noise verify may trip on.
+        PRIOR_AT=$(janus_signoff_at "$SF" "$ARG2")
+        PRIOR_HASH=$(jq -r --arg s "$ARG2" '.signoffs[$s].hash // ""' "$SF")
+        if [ "$PRIOR_AT" != "null" ] && [ "$PRIOR_HASH" = "${HASH:-}" ] && [ -z "$NOTE" ]; then
+          NOTE_LINE="already signed off: $ARG2 at $PRIOR_AT — unchanged, nothing re-recorded. "
+        elif janus_write_signoff "$SF" "$ARG2" "$NOTE" "$HASH"; then
           janus_log_line "$DIR" "$FEATURE" "operator sign-off: $ARG2${NOTE:+ — $NOTE}"
           NOTE_LINE="sign-off recorded: $ARG2 at $(janus_signoff_at "$SF" "$ARG2"). "
         else

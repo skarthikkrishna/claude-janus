@@ -8,6 +8,11 @@ Produce evidence, not claims. Every "pass" in this stage is backed by pasted
 command output. Never summarize failures as successes — a partial pass is
 reported as the failures it contains.
 
+A gate denial mid-verify that you believe is a false positive is still the
+operator's call: surface it verbatim, say why you think it misfired, and
+wait. Never rename, relocate, or re-route a probe so it fits parkAllow — an
+allowlist dodge is a gate bypass even when the deny was wrong.
+
 ## 0. Enter the stage
 
 Read `.janus/state.json` with jq. If `stage` is `build`, run:
@@ -131,6 +136,17 @@ is not a justification. A trigger-change with no justification, or a hollow
 one, is a verify **FAILURE**. Never write a justification yourself to make
 this section pass.
 
+### 3d. Check integrity
+
+`grep -iE 'check corrected|corrected harness' .janus/<feature>/log.md` — the
+build stage logs this exact vocabulary whenever a task passed via a corrected
+done-when harness rather than the literal ledger check. For every hit on a
+task NOT tagged `guards: —` in tasks.md (untagged counts as guarded), the
+line must record an operator ack. A guarded `[x]` ticked against a
+model-corrected check with no ack is a verify **FAILURE** — "my code is
+right, the check was wrong" is not self-certifiable. Never write the ack
+yourself to make this section pass.
+
 ## 4. Evidence block
 
 Present exactly this, then stop:
@@ -155,6 +171,9 @@ Present exactly this, then stop:
 ### Trigger integrity
 | trigger-change entry | log.md justification | Verdict (justified/FAILURE) |
 (or: "no trigger-change entries")
+### Check integrity
+| corrected-check log entry | task guards | operator ack | Verdict (justified/FAILURE) |
+(or: "no corrected-check entries in log.md")
 ### Domain cards applied
 <card: findings, or "none triggered">
 ### Verdict

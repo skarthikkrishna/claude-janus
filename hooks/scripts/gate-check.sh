@@ -69,6 +69,13 @@ case "$TOOL" in
     [ -n "$FP" ] || exit 0
     REL=$(rel_path "$FP")
 
+    # Paths outside the project root (rel_path leaves them absolute) are out
+    # of scope on both counts: the park gate protects this repo's tree, and
+    # audit.log exists for verify's write-vs-ledger reconciliation — logging
+    # scratchpad/user-memory writes only forces verify to improvise verdicts
+    # for paths no task could ever declare.
+    case "$REL" in /*) exit 0 ;; esac
+
     # Rule 2: state.json and audit.log are hook-managed — the model never
     # writes them. This is what makes sign-offs and the audit trail unforgeable.
     case "$REL" in
@@ -152,17 +159,36 @@ case "$TOOL" in
       if printf '%s' "$CMD" | grep -qE '\bgit[[:space:]]+(commit|push|merge|tag)\b'; then
         deny "gate ${STAGE}=${POLICY} is not signed off — no commits/pushes while a gate is parked. The operator approves with: approve ${STAGE}"
       fi
-      # Strip quoted strings first: a literal < or > inside a quoted argument
-      # (e.g. grep -q '<expected line>' out.txt) is data, not a redirect —
-      # treating it as one denied legitimate read-only e2e probes. Redirects
-      # whose TARGET is itself quoted are missed by this; accepted — Bash
-      # matching is best-effort by design, Write/Edit is the strong path.
-      STRIPPED=$(printf '%s' "$CMD" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
+      # Strip heredoc BODIES first: they are program text, not shell — a
+      # Python `-> B(7071)` inside one otherwise reads as a redirect (the
+      # live false positive that pushed a model into allowlist-gaming). The
+      # opener line is kept, so a real redirect on it (cmd <<EOF > out.txt)
+      # is still seen. Then strip quoted strings: a literal < or > inside a
+      # quoted argument (e.g. grep -q '<expected line>' out.txt) is data,
+      # not a redirect. Then drop `->`/`=>` arrows (code text; a genuine
+      # `foo->bar` shell redirect is vanishingly rare — best-effort accepts
+      # the miss). Redirects whose TARGET is itself quoted are missed too;
+      # accepted — Bash matching is best-effort by design, Write/Edit is the
+      # strong path.
+      STRIPPED=$(printf '%s\n' "$CMD" | awk '
+        indoc { if ($0 ~ ("^[[:space:]]*" tag "$")) indoc = 0; next }
+        {
+          if (match($0, /<<-?[[:space:]]*["'\'']?[A-Za-z_][A-Za-z_0-9]*/)) {
+            tag = substr($0, RSTART, RLENGTH)
+            sub(/^<<-?[[:space:]]*["'\'']?/, "", tag)
+            indoc = 1
+          }
+          print
+        }' | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g; s/[-=]>/ /g")
+      # A target containing ( or ) cannot be a real unquoted shell redirect
+      # target (syntax error) — it is code text; drop it, never deny on it.
       TARGETS=$(printf '%s' "$STRIPPED" | grep -oE '(>|>>)[[:space:]]*"?[^ ;|&"]+|tee([[:space:]]+-a)?[[:space:]]+"?[^ ;|&"]+|sed[[:space:]]+-i[^;|&]*[[:space:]]"?[^ ;|&"]+$' \
         | sed -E 's/^(>>?|tee([[:space:]]+-a)?|sed[[:space:]]+-i[^ ]*)[[:space:]]*"?//; s/"$//' \
-        | grep -vE '^(/dev/null|&[0-9]|/tmp/|/private/tmp/)' || true)
+        | grep -vE '[()]|^(/dev/null|&[0-9]|/tmp/|/private/tmp/)' || true)
       for T in $TARGETS; do
         RT=$(rel_path "$T")
+        # Outside the project root: the park gate protects this repo's tree.
+        case "$RT" in /*) continue ;; esac
         if ! janus_park_allows "$SF" "$RT"; then
           deny "gate ${STAGE}=${POLICY} is not signed off — shell write to \"$RT\" is outside parkAllow. The operator approves with: approve ${STAGE}"
         fi

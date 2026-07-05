@@ -37,7 +37,9 @@ enough to act, that's a ledger defect — see Blocked below.
 2. **Implement** it, touching only the files the task names (plus tests).
 3. **Run its done-when check** and paste the actual command output into your
    response. "Should pass" or a paraphrase is not evidence; only real output is.
-   If the check fails, debug the code — never rewrite the check to pass.
+   If the check fails, debug the code — never rewrite the check to pass. If
+   you believe the CHECK is what's broken, that call is not yours alone —
+   see "When the check itself is defective" below.
 4. **Tick** the checkbox in `tasks.md` (`- [ ]` → `- [x]`).
 5. **Log divergence:** if anything differed from the design (different file,
    different approach, extra helper), append one line to `log.md`:
@@ -45,6 +47,27 @@ enough to act, that's a ledger defect — see Blocked below.
    divergence is not. No divergence → no entry.
 
 Repeat, or stop at a cluster boundary (below).
+
+## When the check itself is defective
+
+Sometimes the literal done-when cannot pass as written — the harness is wrong
+(wrong file grepped, a probe client that disconnects early), not the code.
+"My code is right, the check is wrong" is exactly the self-serving judgment
+the no-rewrite rule exists to gate, so adjudicating it is shared:
+
+- Task tagged `guards: —` (plumbing, no requirement riding on it): correct
+  the harness yourself, paste BOTH outputs (literal check failing, corrected
+  check passing), tick, and log one line:
+  `task N: check corrected — <what/why> — passed via corrected harness`.
+- Any other task — tagged with an FR/NFR, or carrying no `guards:` tag at
+  all: the task is **Blocked**. Present the literal check's output and the
+  corrected check you propose, then wait. Tick only after the operator's go,
+  and the log.md line must record it:
+  `task N: check corrected — <what/why> — operator ack <timestamp>`.
+  Verify fails any guarded `[x]` whose correction line lacks an ack.
+
+Either way the done-when text in `tasks.md` is never edited in place — the
+ledger records what was planned; log.md records what was actually run.
 
 ## Reuse before create
 
@@ -94,6 +117,11 @@ append one `log.md` line, and surface it to the operator. Never silently work
 around it, stub it "for now", or reorder past it without saying so. Rework of
 an earlier stage goes through
 `sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" set-stage <stage>`.
+
+The same applies to a gate denial you believe is a false positive: surface
+the denial verbatim, say why you think it misfired, and wait for the
+operator. Never rename, relocate, or re-route the work so it fits parkAllow
+— an allowlist dodge is a gate bypass even when the deny was wrong.
 
 ## Scope arrives mid-build
 
