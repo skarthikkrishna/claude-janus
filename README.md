@@ -37,7 +37,7 @@ Then, in a fresh Claude Code session at your project root:
 
 Confirm the slug and preset — janus asks only for whatever you did not pass as arguments — and you are at the requirements stage. `/janus:status` at any time shows where you are and what is gated.
 
-## Your first feature, step by step
+## First feature run
 
 <img src="assets/pipeline.svg" alt="The pipeline: requirements held at its gate until you type approve requirements; design held until approve design; build exits when the ledger is done; verify and ship each held until you approve; then commit / PR." width="720">
 
