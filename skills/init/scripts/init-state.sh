@@ -52,7 +52,7 @@ jq -n --arg feature "$SLUG" --arg preset "$PRESET" --argjson gates "$GATES" \
   startedAt: $started,
   gates: $gates,
   signoffs: { requirements: null, design: null, verify: null, ship: null },
-  parkAllow: [".janus/**", "**/*.md", "**/*test*", "**/*spec*"]
+  parkAllow: [".janus/**", "**/*.md", "**/*test*", "**/*spec*", "scripts/checks/**"]
 }' > "$SF"
 
 janus_state_valid "$SF" || {

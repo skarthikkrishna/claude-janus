@@ -30,16 +30,31 @@ Per task, read exactly three things and nothing else:
 Never read the full artifact set "for context". If the task line doesn't say
 enough to act, that's a ledger defect — see Blocked below.
 
+Two blessed exceptions, observed to be what good runs actually need:
+- **Session entry (once, not per task):** after a `/clear` or cold start, an
+  orientation pass — repo tree, build files, toolchain — is allowed before
+  the first task; book it once, never re-book it against later tasks.
+- **Reading "only the section":** locate it with a header grep
+  (`grep -n '^##' design.md`), then read just that offset range. Never a
+  whole-file read.
+
 ## The per-task protocol
 
 1. **Pick** the next unchecked task in `tasks.md`. Never start task N+1 while
    task N's checkbox is unticked — no batching, no "while I'm here".
 2. **Implement** it, touching only the files the task names (plus tests).
-3. **Run its done-when check** and paste the actual command output into your
-   response. "Should pass" or a paraphrase is not evidence; only real output is.
-   If the check fails, debug the code — never rewrite the check to pass. If
-   you believe the CHECK is what's broken, that call is not yours alone —
-   see "When the check itself is defective" below.
+3. **Run its done-when check.** Strict-tier tasks (tagged `guards: FRn/NFRn`)
+   run their `scripts/checks/t<N>.sh` file as-is; inline checks are wrapped
+   so each assertion prints an explicit line —
+   `grep -q X out && echo "PASS: X" || echo "FAIL: X missing"` — output that
+   grades itself. Quote the `PASS:`/`FAIL:` lines verbatim in a small fenced
+   block in your response: that block is the evidence later readers (verify,
+   handoff, the operator scrolling back) see. "Should pass" or a paraphrase
+   is never evidence. A done-when containing `...` or a placeholder is a
+   ledger defect — Blocked, not improvised around. If the check fails, debug
+   the code — never rewrite the check to pass. If you believe the CHECK is
+   what's broken, that call is not yours alone — see "When the check itself
+   is defective" below.
 4. **Tick** the checkbox in `tasks.md` (`- [ ]` → `- [x]`).
 5. **Log divergence:** if anything differed from the design (different file,
    different approach, extra helper), append one line to `log.md`:
@@ -99,7 +114,9 @@ the no-rewrite rule exists to gate, so adjudicating it is shared:
   Verify fails any guarded `[x]` whose correction line lacks an ack.
 
 Either way the done-when text in `tasks.md` is never edited in place — the
-ledger records what was planned; log.md records what was actually run.
+ledger records what was planned; log.md records what was actually run. A
+strict-tier fix is an edit to `scripts/checks/t<N>.sh` — a reviewable diff,
+made only after the ack.
 
 ## Reuse before create
 
@@ -128,7 +145,7 @@ Tasks marked `[P]` may run as parallel subagents. Subagents start with fresh
 context — no drift, but no knowledge either — so each subagent prompt must
 carry exactly its slice, verbatim:
 
-- its ledger line (goal / files / done-when),
+- its ledger line (goal / guards / files / done-when),
 - the `design.md` section it implements (the text, not a pointer),
 - the reuse-survey rows it may consume,
 - the impact-map rows it touches.
@@ -172,13 +189,40 @@ Then resume the per-task protocol; the in-flight task finishes as designed.
 
 ## Deferring a task
 
-Only on an explicit operator decision — never propose-and-self-approve. Mark
-the task `- [~]` (keep its line), add one indented line
+Only on an explicit operator decision — never propose-and-self-approve. When
+the operator signals time pressure, present 2–3 concrete cut lines as a
+structured question, each option naming what degrades; the chosen cut is a
+scope answer, and the cadence rule applies — record it, then stop.
+
+Mark the deferred task `- [~]` (keep its line), add one indented line
 `deferred: <why> — follow-up: <where it is tracked>`, flip its requirement's
 design.md coverage line to `deferred: <pointer>`, and append one `log.md`
 line. `[~]` drops out of the banner's task count; verify reports the
 requirement as deferred and ship's review treats recorded deferrals as
-accepted risk, so the vocabulary must be exact.
+accepted risk, so the vocabulary must be exact. Two footnotes:
+
+- Flipping the coverage line stales the design sign-off. Say so IMMEDIATELY
+  and name the keystroke (`approve design` to re-sign the bookkeeping edit)
+  — never leave it for the banner to surface later.
+- A deferral covering only the VERIFICATION of a built capability uses
+  `deferred-verification: <why> — evidence pending: <pointer>` and leaves
+  the coverage line as-built — deferring the evidence is not cutting the
+  capability.
+
+## Runtime prereqs and operator co-testing
+
+When a boot/toolchain prereq surfaces (an env var, a service start command,
+a log-noise filter), append one line to `.janus/env.md` — repo-level, create
+if absent, ≤10 lines — the durable, repo-portable home. Session memory does
+not travel with the repo; handoff references this file instead of copying it.
+
+When the operator is driving the running instance alongside you: keep it
+running at tick boundaries, say what works after each task, and ANNOUNCE
+before any restart or state flush that would kill their sessions — never
+yank a server they are using. An operator-reported failure is first
+reconciled against the design's stated contract (show them the contract
+line and their own output); open rework only when behavior contradicts the
+DESIGN, not the operator's expectation.
 
 ## Code style
 

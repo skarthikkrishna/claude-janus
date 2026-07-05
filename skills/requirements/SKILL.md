@@ -20,8 +20,16 @@ If `stage` is not `requirements`, say so, do nothing else, and point to
   scans, no other artifacts. Requirements come from the operator, not the repo.
 - **Write incrementally** to `.janus/<feature>/requirements.md`: append each
   section as soon as its conversation settles, never in one dump at the end.
+  Teeth: the first Write may contain only sections whose conversation has
+  actually happened; sections 4–6 (entities, API, data flow) are each SHOWN
+  in the chat before they land in the file. A six-section first Write is the
+  fait-accompli this rule exists to prevent.
 - **Never skip a section silently.** An omitted section is written as
   `N/A: <reason>`.
+- **Unresolved state lives in the artifact, not the conversation.** A section
+  blocked on an operator disposition is written with an explicit
+  `⚠ OPEN: <question>` marker and updated when decided — it must survive a
+  `/clear`.
 - **Depth scales with preset.** `prototype`: ~10 lines total — core FRs, 1–2
   quantified NFRs, entity list; sections 3/5/6 usually `N/A`. `standard`/`strict`:
   full structure below. Ceiling for everyone: 120 lines + 10 per core FR (150
@@ -33,8 +41,11 @@ If `stage` is not `requirements`, say so, do nothing else, and point to
   answer — never resolve your own scope question, however obvious the answer
   looks. Ask, then wait. This covers FR-level cuts exactly as much as big
   calls like language or stack.
-- Ask targeted questions, a few at a time — not a form to fill. Never re-ask
-  what the operator already answered.
+- Open by inviting a free-text brief ("paste anything you already have — a
+  spec, notes, test cases"); an operator with a prepared brief should never
+  be funneled through multiple-choice. Then ask targeted questions for the
+  gaps, a few at a time — not a form to fill. Never re-ask what the operator
+  already answered.
 
 ## Elicitation — this exact order
 
@@ -61,7 +72,9 @@ security, fault tolerance, compliance. Number them (NFR1…).
 Default: `N/A: no quantity here changes the architecture.` Do the math **only**
 when a number picks between designs — e.g. does the click-event stream fit one
 aggregator node or must it shard; does the dataset fit in memory. If you do it,
-show the arithmetic and the decision it settles, nothing more.
+show the arithmetic and the decision it settles, nothing more. If the
+operator's answer changes the numbers without resolving the contradiction,
+redo the arithmetic and ask again — a reshaped envelope is not a disposition.
 
 ### 4. Core entities
 The nouns the API exchanges and the system persists — a first-draft list with
@@ -98,11 +111,16 @@ When all six sections are written:
 1. Present `requirements.md` to the operator in full and invite challenges —
    walk the core FRs and each committed NFR, asking "is this the cut line?".
    Amend the file as the conversation moves.
-2. The gate is satisfied **only** by the operator literally typing
+2. State plainly which committed NFRs `verify` will and will not be able to
+   prove in this environment (functional behavior: yes; a 5M-connection or
+   partition-tolerance claim on a laptop: no) — the operator signs knowing
+   what the evidence can cover.
+3. The gate is satisfied **only** by the operator literally typing
    `approve requirements`. Never claim, simulate, record, or infer approval.
    Wait indefinitely; silence is never consent. While waiting you may refine
    the file on request.
-3. Once the banner shows the sign-off, run:
+4. Once the banner shows the sign-off (the banner is the record — never
+   announce "sign-off recorded" yourself), run:
 
    ```
    sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" advance

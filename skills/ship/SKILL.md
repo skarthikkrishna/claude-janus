@@ -22,6 +22,9 @@ Inputs: the git diff, `.janus/<feature>/log.md`, and the decision entries of
 1. **Diff summary.** `git status` + `git diff --stat` (include staged). Summarize
    in a few lines: files touched, nature of change, anything unexpected (files
    outside the feature's scope, generated artifacts, secrets-shaped strings).
+   **No git repo?** Say so — there is no diff to pre-flight and nothing to
+   commit; offer `git init` (history starts now) and stop until the operator
+   decides.
 2. **Reconcile log.md against design.md.** Every divergence recorded in `log.md`
    must correspond to what was actually built, and every decision in `design.md`
    must match the diff. A mismatch found here is handled by direction:

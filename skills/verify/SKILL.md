@@ -42,7 +42,11 @@ unresolved.
 - `.janus/surfaces.md` (≤15 lines) — to cross-check surface claims against
   deferrals in §2.
 - `git diff` of test files (paths matching `*test*`/`*spec*`) since the feature
-  branch/work began.
+  branch/work began. **No git repo?** Say so explicitly in the evidence block
+  and substitute the audit.log write-path set as the test-change signal —
+  §3a then runs against that, minus its evaded-the-hook catch, which you
+  must name as degraded. Never silently claim "unchanged" from an input you
+  didn't have.
 - `.janus/<feature>/audit.log` — **grep only, never read wholesale** (it is an
   index, not literature):
   - `grep 'assertion-change' .janus/<feature>/audit.log`
@@ -64,10 +68,13 @@ targeted grep when §3 demands a justification.
 ## 2. Exercise the system
 
 1. Run the project's test suite (the repo's real command). Paste actual output.
-2. Run the built-in `/verify` skill — end-to-end behavior, not just typecheck:
-   drive the affected flow and observe it (start the service and hit the
-   endpoint; feed the pipeline a sample event batch and inspect the sink; run
-   the query path against seeded data — whatever the system's shape demands).
+2. Run the built-in `/verify` skill — or an equivalent self-driven
+   end-to-end exercise with scripted sessions and captured transcripts,
+   stated as such: behavior, not just typecheck (start the service and hit
+   the endpoint; feed the pipeline a sample event batch and inspect the
+   sink; run the query path against seeded data — whatever the system's
+   shape demands). Strict-tier ledger tasks re-run their
+   `scripts/checks/t<N>.sh` files verbatim.
 3. Exercise each surface the impact map marks `affected`. If the diff touches
    shared code, spot-check at least one `not affected` claim the same way.
    Interactive or long-lived-session behavior is exercised via scripted
@@ -76,8 +83,19 @@ targeted grep when §3 demands a justification.
 4. Cross-check `surfaces.md` against deferrals: a surface line promising
    behavior that a `deferred:` requirement (or `[~]` ledger task) was supposed
    to deliver is stale — report it as `stale-surface` in the §4 impact-map
-   table, never silently accept it.
+   table, never silently accept it. (`stale-surface` is a report, not by
+   itself a FAIL — the operator decides whether surfaces.md or the deferral
+   gives.)
 5. Apply each loaded domain card's checks to the code and behavior it flags.
+6. **Deferral honesty:** for each `deferred:` requirement and `[~]` task,
+   probe that the behavior is genuinely ABSENT (clean error or no-op) — not
+   silently half-shipped. Half-built behavior the operator believes is
+   deferred is a defect; report it.
+7. **Rule out the harness before reporting a FAIL:** if a probe failure
+   might be the probe (a client that FIN-closes early, a regex missing a
+   prefix), re-run with the corrected harness and report BOTH results —
+   `P3 [HARNESS ARTIFACT]` alongside `P3-fixed` — never just the flattering
+   one, never just the damning one.
 
 ## 2a. Demo mode — operator-first, for time-boxed sessions
 
@@ -193,6 +211,13 @@ not eyeballed). Under `prototype`, depth scales down — fewer NFRs exist to
 check — but nothing here becomes optional: output is still pasted, integrity
 is still checked.
 
+Requirements-table hygiene: a compound requirement ("CP nick / AP delivery")
+splits into one row per independently exercisable claim; a component nothing
+exercised is UNVERIFIED — never a parenthetical caveat inside a PASS. A
+`deferred-verification:` task's requirement is judged as BUILT (exercise it
+normally); only its recorded evidence expectation is deferred — report
+`built, evidence deferred: <pointer>` rather than skipping the row.
+
 ## 5. Exit
 
 - **FAIL:** do not advance. For build defects, fix within verify only if
@@ -202,3 +227,8 @@ is still checked.
 - **PASS:** the gate decides. Never claim, simulate, or record approval — only
   the operator typing `approve verify` satisfies a park/confirm gate. End with:
   `approve verify` (if the gate awaits sign-off) or `/janus:ship`.
+- **Either way, restore the operator's runtime before exiting:** kill every
+  process you started (extra nodes, background suites); leave running what
+  they were using. And if the gate parks and a `/clear` may come before the
+  sign-off, offer `/janus:handoff` — the evidence block and its prior-PASS
+  timestamps (§2b) live only in this session otherwise.

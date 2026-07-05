@@ -36,9 +36,13 @@ Exactly these four sections:
 - Task: <current ledger task line, verbatim from tasks.md>
 - State: <what's implemented vs not; failing/passing checks with the command>
 - Gate: <pending gate + policy, if parked/awaiting sign-off>
+- Gotchas: <harness/probe quirks that will bite re-running checks — e.g. "a
+  bare `printf | nc` FIN-closes on EOF; hold the receiver open" — omit if none>
 
 ## Next
 - <the single next concrete action, then any queued follow-ups>
+- Prereqs: see `.janus/env.md` <if it exists — boot commands, env vars; never
+  copy its contents here>
 
 ## Open questions
 - <unresolved decisions or blockers awaiting the operator; "none" if none>
