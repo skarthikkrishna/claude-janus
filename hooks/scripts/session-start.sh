@@ -15,6 +15,11 @@ SF=$(janus_state_file "$DIR")
 [ -f "$SF" ] || exit 0
 janus_state_valid "$SF" || { janus_warn_degraded ".janus/state.json failed validation"; exit 0; }
 
+# A fresh session IS the restart the handoff-pending marker was waiting for.
+if [ "$(jq -r '.handoffPending // false' "$SF")" = "true" ]; then
+  janus_state_update "$SF" '.handoffPending = false' || true
+fi
+
 FEATURE=$(janus_feature "$SF")
 STAGE=$(janus_stage "$SF")
 PRESET=$(janus_preset "$SF")
@@ -30,6 +35,16 @@ else
   GATE_LINE="pipeline complete"
 fi
 
+# Mid-build, "next" is the next LEDGER TASK, not the next stage — a fresh
+# session reading "next: /janus:verify" at task 1/9 starts verify early.
+if [ "$STAGE" = "build" ] && [ -f "$DIR/.janus/$FEATURE/tasks.md" ]; then
+  TOTAL=$(grep -cE '^[-*] \[[ xX]\]' "$DIR/.janus/$FEATURE/tasks.md" 2>/dev/null || true)
+  DONE=$(grep -cE '^[-*] \[[xX]\]' "$DIR/.janus/$FEATURE/tasks.md" 2>/dev/null || true)
+  if [ "${TOTAL:-0}" -gt 0 ] && [ "$DONE" -lt "$TOTAL" ]; then
+    GATE_LINE="next: /janus:build (task $((DONE + 1))/$TOTAL)"
+  fi
+fi
+
 CTX="[janus] pipeline active: feature \"$FEATURE\", stage $STAGE, preset $PRESET. $GATE_LINE. State: .janus/. Details: /janus:status. Stage transitions only via state-tool.sh advance; sign-offs are operator-only."
 
 SNAP="$DIR/.janus/$FEATURE/handoff.md"
@@ -38,6 +53,26 @@ if [ -s "$SNAP" ]; then
 
 [janus] handoff snapshot:
 $(head -40 "$SNAP")"
+
+  # Freshness cross-check: the header timestamp is model-written prose and
+  # was observed fabricated (~30 min future) in live testing. The mtime is
+  # mechanical; when they disagree by >5 min, tell the reader which to trust.
+  HDR_TS=$(head -1 "$SNAP" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' || true)
+  MT=$(stat -f %m "$SNAP" 2>/dev/null || stat -c %Y "$SNAP" 2>/dev/null || echo "")
+  if [ -n "$HDR_TS" ] && [ -n "$MT" ]; then
+    HE=$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$HDR_TS" +%s 2>/dev/null \
+      || date -u -d "$HDR_TS" +%s 2>/dev/null || echo "")
+    if [ -n "$HE" ]; then
+      D=$((HE - MT)); [ "$D" -lt 0 ] && D=$((-D))
+      if [ "$D" -gt 300 ]; then
+        MT_ISO=$(date -u -r "$MT" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
+          || date -u -d "@$MT" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "$MT")
+        CTX="$CTX
+
+[janus] WARNING: handoff header timestamp ($HDR_TS) disagrees with the file's mtime ($MT_ISO) by >5 min — the header was likely composed, not read from a clock. Trust the mtime."
+      fi
+    fi
+  fi
 fi
 
 jq -n --arg ctx "$CTX" '{

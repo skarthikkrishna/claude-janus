@@ -46,7 +46,39 @@ enough to act, that's a ledger defect — see Blocked below.
    `<date> task N: <what diverged and why>`. Divergence is fine; silent
    divergence is not. No divergence → no entry.
 
-Repeat, or stop at a cluster boundary (below).
+Repeat only per the cadence rule below, or stop at a cluster boundary.
+
+## Cadence — who starts the next task
+
+Under `standard` and `strict`: after step 5, END YOUR TURN — name the next
+task ("next: task 4 — <goal>") and stop. The operator starts each task; a go
+is never assumed. The operator may grant a batch ("run through T8"): honor
+it without stopping between those tasks, but ANY scope change, deferral, or
+handoff during the batch re-arms the per-task stop — a scope decision is an
+answer about what is in and out, never a work order to build it all now.
+Under `prototype` the loop is autonomous.
+
+While the banner shows `⏸ handoff written — awaiting /clear`: hold. Answer
+questions and record decisions (deferrals, amendments) as usual, but start
+no new ledger task. The operator either types `/clear` or explicitly says to
+continue in-session — then run
+`sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" handoff-pending clear`
+and resume the cadence. After recording a scope change while this marker is
+up, say plainly that the snapshot no longer matches the plan and offer to
+refresh `handoff.md` before the `/clear`.
+
+## Surprising failure = collaboration checkpoint
+
+Under `standard` and `strict`: the FIRST time a done-when (or any check you
+expected green) fails in a way you did not predict, stop before fixing. In
+one message: surface the raw observable evidence — the failing output plus
+the relevant server/app logs, what the system says rather than what you
+infer — list your hypotheses AS hypotheses with a confidence on each, and
+invite the operator in; they may know the gotcha cold. Then pursue the
+agreed line of attack; further iterations on the same failure need no new
+checkpoint unless the diagnosis changes. Under `prototype`, debug
+heads-down. Either way, a confidently narrated unverified root cause is a
+claim — the ban on claims-without-evidence applies to diagnoses too.
 
 ## When the check itself is defective
 

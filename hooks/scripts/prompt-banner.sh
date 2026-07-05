@@ -98,6 +98,13 @@ else
   BANNER="$FEATURE ▸ $UPPER — pipeline complete"
 fi
 
+# Mid-boundary marker: handoff snapshot written, /clear pending. Build holds
+# new ledger tasks while this shows (skill rule); the operator clears it by
+# /clear (SessionStart) or by telling the model to continue in-session.
+if [ "$(jq -r '.handoffPending // false' "$SF")" = "true" ]; then
+  BANNER="$BANNER ⏸ handoff written — awaiting /clear (no new ledger tasks; operator may say continue)"
+fi
+
 # Advisory stale markers (requirements/design only): a signed stage whose
 # artifact hash no longer matches its sign-off. Display-only — no gate change.
 for S in requirements design; do

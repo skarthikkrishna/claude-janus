@@ -46,6 +46,18 @@ fi
 
 [ -n "$REASON" ] || exit 0
 
+# Name EVERY pending keystroke: a stale document sign-off pending re-sign is
+# part of the same reminder — otherwise the nudge and the banner pull in
+# different directions (live run: nudge said "approve verify" while the
+# banner showed design stale, and the operator typed only one of the two).
+STALE=""
+for S in requirements design; do
+  janus_signoff_stale "$DIR" "$SF" "$S" && STALE="$STALE $S"
+done
+if [ -n "$STALE" ]; then
+  REASON="$REASON Also pending: stale sign-off re-approval —$STALE (operator re-signs with \"approve <stage>\")."
+fi
+
 # Dedupe: one nudge per stage.
 MARK=$(jq -r '.nudged // ""' "$SF")
 [ "$MARK" = "$STAGE" ] && exit 0

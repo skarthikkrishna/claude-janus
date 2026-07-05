@@ -9,6 +9,7 @@
 #   state-tool.sh set-gate <stage> <policy>  # TIGHTEN only; loosening is operator-only
 #   state-tool.sh pin <card> <pathRegex> [keywordRegex]  # add a repo-local trigger row
 #   state-tool.sh pins                       # list repo pins, flag STALE ones
+#   state-tool.sh handoff-pending [clear]    # mark/unmark "snapshot written, /clear pending"
 set -eu
 
 . "$(dirname "$0")/janus-lib.sh"
@@ -49,14 +50,17 @@ case "$CMD" in
           printf '[janus] note: %s not signed off — proceeding (remind policy); skip recorded in log.md.\n' "$STAGE"
         fi ;;
     esac
-    # Advisory: warn (never block) when advancing past a stage whose artifact
-    # was amended after its sign-off — gate semantics are unchanged.
-    case "$STAGE" in requirements|design)
-      if janus_signoff_stale "$DIR" "$SF" "$STAGE"; then
+    # Advisory: warn (never block) when ANY document sign-off no longer
+    # matches its artifact — not just the stage being left. A stale design
+    # sign-off rode silently through build→verify in live testing, leaving
+    # the verify verdict conditional on an amendment the operator had not
+    # re-signed. Gate semantics are unchanged.
+    for S in requirements design; do
+      if janus_signoff_stale "$DIR" "$SF" "$S"; then
         printf '[janus] warning: %s was amended after its sign-off — advancing anyway (operator may re-approve: approve %s).\n' \
-          "$STAGE" "$STAGE" >&2
-      fi ;;
-    esac
+          "$S" "$S" >&2
+      fi
+    done
     janus_state_update "$SF" --arg s "$NEXT" '.stage = $s'
     printf '[janus] stage: %s → %s. Next: /janus:%s\n' "$STAGE" "$NEXT" "$NEXT"
     ;;
@@ -159,6 +163,23 @@ case "$CMD" in
         || MARK=' [STALE: pathRegex matches no file in the repo]'
       printf '%s\tpath /%s/%s%s\n' "$CARD" "$PATH_RE" "${KW_RE:+ kw /$KW_RE/}" "$MARK"
     done < "$PT"
+    ;;
+
+  handoff-pending)
+    # Mid-boundary marker (§5 bulldoze fix): set by the handoff skill right
+    # after writing the snapshot; cleared automatically by SessionStart (the
+    # /clear happened) or explicitly here when the operator chooses to stay
+    # in-session. Advisory, not a gate: the banner shows it and the build
+    # skill holds new ledger tasks on it — it never blocks a tool call.
+    if [ "${2:-set}" = "clear" ]; then
+      janus_state_update "$SF" '.handoffPending = false'
+      janus_log_line "$DIR" "$FEATURE" "handoff-pending cleared — continuing in-session (operator direction)"
+      printf '[janus] handoff-pending cleared — continuing in-session.\n'
+    else
+      janus_state_update "$SF" '.handoffPending = true'
+      janus_log_line "$DIR" "$FEATURE" "handoff written — restart pending (/clear)"
+      printf '[janus] handoff-pending set — operator: /clear when ready (SessionStart re-orients automatically).\n'
+    fi
     ;;
 
   *)

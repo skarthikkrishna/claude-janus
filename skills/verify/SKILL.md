@@ -25,6 +25,14 @@ If it refuses, surface its message verbatim and stop — do not work around it.
 If `stage` is already `verify`, continue. If earlier than `build`, stop and
 name the correct stage command.
 
+If the banner or the advance output flags a stale requirements/design
+sign-off, name it to the operator BEFORE running §2: the verdict will be
+conditional on the amendment standing, so say which version you are
+verifying against and name the pending keystroke (`approve <stage>` to
+re-sign, or revert). Don't wait for the answer to start §2 — but the
+evidence block's Verdict line must repeat the condition if it is still
+unresolved.
+
 ## 1. Gather inputs — these and nothing more
 
 - `.janus/<feature>/requirements.md` — the core FR list and committed NFRs.

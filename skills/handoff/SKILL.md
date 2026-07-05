@@ -44,6 +44,11 @@ Exactly these four sections:
 - <unresolved decisions or blockers awaiting the operator; "none" if none>
 ```
 
+The header timestamp is READ, never composed: run
+`date -u +%Y-%m-%dT%H:%M:%SZ` and paste its output. SessionStart cross-checks
+the header against the file's mtime and warns the next session when they
+disagree by more than 5 minutes — a composed timestamp gets flagged.
+
 ## Self-containment rule (the point of the file)
 
 Convert every relative reference into a statement that stands alone — the
@@ -66,10 +71,24 @@ commands, symptoms.
 Never claim or record approval; report gate state as-is — a handoff changes
 nothing about the pipeline.
 
+No unqualified victory claims: if log.md carries corrected-check or VERIFY
+notes for any task, "all done-when checks passed" is banned — write
+"passed (see log.md notes for T<n>…)" so the next session inherits the
+caveat, not the gloss.
+
 ## Then
+
+Mark the boundary (the banner will show `⏸ awaiting /clear`, and build holds
+new ledger tasks until `/clear` or an explicit operator "continue"):
+
+```
+sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" handoff-pending
+```
 
 Tell the operator: **snapshot written — type `/clear` when ready; the
 SessionStart hook re-orients the fresh session automatically.** (Same snapshot
 serves a model swap or a machine move — anything that reads the repo picks it
 up.) End by naming the next action: `/clear`, or if they're staying in-session,
-the next ledger task or pending `approve <stage>`.
+the next ledger task or pending `approve <stage>`. A substantive prompt
+arriving before the `/clear` does not resume the build loop — see the build
+skill's cadence rule; answer it, then point back at the boundary.
