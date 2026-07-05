@@ -30,6 +30,21 @@ flowchart LR
 \* gate policy set by your preset (see [Presets](#presets)); the
 `requirements` gate is always `confirm`.
 
+## Who decides what
+
+The runtime contract. Every "you" row is held by a hook or a hard skill
+stop — never by the model remembering to ask:
+
+| Decision | Whose | Held by |
+|----------|-------|---------|
+| Stage sign-offs | **You** — `approve <stage>` | hook applies your literal keystroke; model writes to sign-offs are denied |
+| Scope: add, cut, defer | **You** | skills stop and ask; deferrals use a fixed ledger vocabulary downstream stages parse |
+| "The check is wrong, not my code" | **You**, for any task guarding a requirement | task blocks until your ack; verify fails an un-acked check correction |
+| Loosening a gate | **You** — `gates <stage>=<policy>` | the model may tighten freely; loosening only off your keystroke |
+| What the system's surfaces are | **You** | design shows `surfaces.md` and ends its turn before designing against it |
+| Starting the next build task (`standard`/`strict`) | **You** | build ends its turn after each ticked task |
+| Everything else — code, plumbing harness fixes, divergence from plan | The model | every write audited, every divergence logged, verify reconciles |
+
 ## Quickstart (90 seconds)
 
 ```sh
@@ -86,12 +101,17 @@ working as designed, not stuck.
 4. `/janus:design` — produces `design.md` (architecture, decisions, a
    *requirements coverage* list saying how each requirement is addressed, and
    an impact map) plus `tasks.md`, an ordered checklist where every task has a
-   `done-when`: a command whose output proves the task works.
+   `done-when`: a command whose output proves the task works. Each task is
+   tagged with the requirement it `guards:` — and a task guarding a core
+   requirement gets its check as a small script in `scripts/checks/`, a
+   reviewable file rather than prose.
 5. Under `standard`, design now **parks**: the model can still edit docs and
    tests but source writes are denied until you type `approve design`. If it
    seems idle, look at the banner — it names the gate it is waiting on.
 6. `/janus:build` — one task at a time: implement, run the done-when check,
-   paste real output, tick the box. Repeat.
+   show the real PASS/FAIL output, tick the box. Under `standard` the model
+   then stops and you start the next task — task by task, or grant a batch
+   ("run through T8").
 7. `/janus:verify` — runs the tests and produces an evidence block: actual
    command output against each requirement, never "should pass".
 8. `approve verify`, `/janus:ship`, `approve ship` — done.
@@ -107,29 +127,35 @@ Changed your mind after a sign-off? Edit the artifact — the next banner shows
 ├── state.json          # machine state — hooks write it, models are denied
 ├── .gitignore          # written at init: keeps per-checkout state out of merges
 ├── surfaces.md         # ≤15 lines: your system's user-facing surfaces
+├── env.md              # boot prereqs (env vars, service commands) — travels with the repo
 └── my-feature/
     ├── requirements.md # what to build (you approved it)
     ├── design.md       # how + why, decisions, requirements coverage
-    ├── tasks.md        # the ledger: ordered tasks with done-when checks
+    ├── tasks.md        # the ledger: ordered tasks, each tagged guards: FRn/NFRn/—
     ├── log.md          # one-line notes whenever reality diverged from plan
     ├── handoff.md      # session snapshot for cheap /clear + restart
     └── audit.log       # hook-written record of every write — not editable
 ```
 
+Plus `scripts/checks/tN.sh` in your repo: the done-when checks of tasks that
+guard a core requirement, written at design time (parkAllow covers them).
+
 ### Reading the banner
 
 Every prompt carries a one-line state banner — it is how you (and the model)
-always know where the pipeline is without asking. Three you'll actually see:
+always know where the pipeline is without asking. Four you'll actually see:
 
 ```
 [janus] my-feature ▸ BUILD (task 7/12) — one ledger task at a time · ⏱ 47m
 [janus] my-feature ▸ DESIGN ⏸ park (awaiting sign-off) — operator: approve design · ⏱ 12m
 [janus] my-feature ▸ BUILD (task 3/9) ⚠ design amended since sign-off — operator: approve design (re-sign) or revert · ⏱ 33m
+[janus] my-feature ▸ BUILD (tasks 9/9 done) ⏸ handoff written — awaiting /clear (no new ledger tasks; operator may say continue) · ⏱ 58m
 ```
 
-Healthy and working; paused waiting for your keystroke; and something changed
-after you approved it. The trailing `⏱` is wall-clock since `init`. When the
-banner asks for something, it always names the exact thing to type.
+Healthy and working; paused waiting for your keystroke; something changed
+after you approved it; and a session boundary in progress — snapshot written,
+waiting for your `/clear`. The trailing `⏱` is wall-clock since `init`. When
+the banner asks for something, it always names the exact thing to type.
 
 ## Commands
 
@@ -200,7 +226,7 @@ with the model remembering to mention it:
 
 | Sign-off | It approves | Goes stale when | What happens |
 |----------|-------------|-----------------|--------------|
-| `requirements`, `design` | a **document** (content hash stored at approval) | the artifact is edited afterward (checkbox ticks exempt) | banner shows `⚠ amended` until you re-approve or revert |
+| `requirements`, `design` | a **document** (content hash stored at approval) | the artifact is edited afterward (checkbox ticks exempt) | banner, status, the end-of-turn nudge, and every later stage `advance` all name it until you re-approve or revert |
 | `verify`, `ship` | **evidence** of behavior (nothing meaningful to hash) | rework — `set-stage` moves back to-or-past the stage | sign-off nulled mechanically; re-earned through re-verify |
 
 **Deferring scope has a fixed vocabulary** so downstream stages parse it
@@ -210,7 +236,9 @@ requirement's coverage line in `design.md` flips to `deferred:`. Verify then
 reports the requirement as deferred (never "failed"), and ship's review pass
 is handed the recorded deferrals up front so it reports them as accepted
 risk instead of re-litigating scope you already settled. Only the operator
-defers.
+defers. Deferring just the *verification* of something already built uses
+`deferred-verification:` instead — verify reports *built, evidence deferred*
+rather than treating the capability as cut.
 
 ## Presets
 
@@ -224,6 +252,24 @@ defers.
 Presets are per feature: a throwaway UI spike can run `prototype` while the
 payment path in the same repo runs `strict`. Artifact depth scales with the
 preset too — `prototype` requirements are ~10 lines, not a spec document.
+
+## How build stays in sync with you
+
+Under `standard`/`strict`, three behaviors keep the model paced to your
+attention instead of ahead of it (`prototype` runs autonomously):
+
+- **You start each task.** After a task is ticked, the model ends its turn
+  and names the next one. Grant a batch ("run through T8") and it runs —
+  but any scope change, deferral, or handoff re-arms the per-task stop: a
+  scope decision is never a work order.
+- **Surprising failures pause for you.** The first check failure the model
+  didn't predict stops the solo debug loop: it shows the raw output and
+  logs, lists hypotheses with a confidence on each, and invites you in —
+  you may know the gotcha cold.
+- **Session boundaries are marked.** `/janus:handoff` sets a mechanical
+  "awaiting `/clear`" flag: the banner shows it and no new ledger task
+  starts until you `/clear` or explicitly say continue — a question you ask
+  in between gets answered, not treated as a green light to resume.
 
 ## Time-boxed sessions
 
@@ -251,25 +297,20 @@ Two observations from testing drive the support for them:
 
 ## Parallel features: one worktree each
 
-Run parallel features as one git worktree per feature, one pipeline per
-checkout — there is deliberately no multi-feature state schema. Hooks
-resolve state from the working directory, so each worktree gets its own
-`state.json`, banner, and audit trail; a parked gate in one worktree never
-blocks writes in another. The merge back is clean because `init` writes a
-`.janus/.gitignore` for the two files that must never merge: `state.json`
-(per-checkout pipeline state) and `.hooks-observed` (a liveness stamp
-rewritten on every prompt). Feature artifact directories merge trivially —
-disjoint paths — and `.janus/surfaces.md` stays tracked on purpose: two
-branches disagreeing about what the system's surfaces are is a real
-conflict a human should resolve, not noise to suppress.
+**One pipeline per checkout — there is deliberately no multi-feature state
+schema.** Hooks resolve state from the working directory, so each git
+worktree gets its own `state.json`, banner, and audit trail; a parked gate
+in one worktree never blocks writes in another.
 
-Because state is untracked, it never arrives via git either: a fresh
-worktree starts with its own `/janus:init` (a few seconds), and merging a
-finished feature back can never overwrite the receiving checkout's pipeline
-state. `state.json` lives at `.janus/` root — not inside the feature
-directory — because it answers a per-*checkout* question ("which feature is
-this checkout running, at which stage, with which gates"), not a
-per-feature one.
+**Merging back is clean by construction.** `init` writes a
+`.janus/.gitignore` for the two files that must never merge — `state.json`
+(per-checkout, answers "which feature, what stage, which gates" for *this*
+checkout) and the `.hooks-observed` liveness stamp. Feature artifact
+directories are disjoint paths; `surfaces.md` stays tracked on purpose,
+because two branches disagreeing about the system's surfaces is a real
+conflict a human should resolve. Since state is untracked it never arrives
+via git either: a fresh worktree starts with its own `/janus:init` (a few
+seconds), and a merge can never overwrite the receiving checkout's state.
 
 ## What the hooks do
 
@@ -285,16 +326,19 @@ All enforcement is deterministic shell (`hooks/hooks.json`), keyed off
 - **UserPromptSubmit** (`prompt-banner.sh`): injects a one-line stage banner
   into every prompt — feature, stage, ledger position, elapsed wall-clock
   since init, plus advisory flags (stale sign-off, requirements over its
-  ceiling) — and applies operator keystrokes (`approve <stage>`,
-  `gates <stage>=<policy>`) before the model runs — sign-offs cannot be forged
-  by the model, which never triggers this event. Sign-offs carry a content
-  hash of the approved artifacts; the banner flags any post-approval
-  amendment (see [Amending after sign-off](#amending-after-sign-off)).
+  ceiling, a pending `/clear` after handoff) — and applies operator
+  keystrokes (`approve <stage>`, `gates <stage>=<policy>`) before the model
+  runs — sign-offs cannot be forged by the model, which never triggers this
+  event. Sign-offs carry a content hash of the approved artifacts; a
+  duplicate approve is acknowledged, not re-recorded.
 - **Stop** (`stage-nudge.sh`): end-of-turn nudge when the stage's exit
-  condition is pending.
+  condition is pending — naming *every* waiting keystroke, stale re-signs
+  included, exactly once.
 - **SessionStart** (`session-start.sh`): re-orients a fresh session from the
   feature's `handoff.md`, so `/clear` costs one keystroke, not an hour of
-  context rebuilding.
+  context rebuilding; clears the handoff boundary marker; cross-checks the
+  snapshot's header timestamp against the file's mtime and flags a composed
+  one.
 
 Hooks **fail open, loudly**: if a dependency (e.g. `jq`) is missing, the hook
 prints a prominent stderr warning and steps aside rather than bricking your
@@ -307,49 +351,39 @@ Skill bodies, injected banners, and every artifact the model reads all consume
 the same context window the actual work needs. So the design optimizes
 loaded-bytes-per-session, not completeness-on-disk:
 
-- **Trigger routing beats nesting everything into always-loaded docs.** The
-  domain knowledge lives in eight standalone cards (`cards/*.md`: auth,
-  secrets, db-migrations, api-contracts, concurrency, caching, data-pipelines,
-  observability), routed by a regex trigger table (`cards/triggers.tsv`). A
-  session that edits a chart component never pays for the migration
-  checklist; a session touching `alembic/versions/` pays for exactly one
-  card. Folding all eight into a CLAUDE.md would tax every session with all
-  of them, forever — and diluted context degrades the model's use of the
-  parts that do matter.
-- **Hook enforcement is what lets the prose stay short.** Every SKILL.md is
-  under 200 lines because it does not have to argue. A document-only harness
-  must spend words anticipating every rationalization ("do not skip the gate,
-  even if…"); here the gate is a `PreToolUse` denial, so the skill can say
-  "if the script refuses, stop" in one line. Deterministic denial is cheaper
-  than persuasive prose, and it works on a model having a bad day.
-- **Three layers of scope, three different mechanisms.** The **task ledger**
-  (`tasks.md`) is *prioritization*: what to do next, one task loaded at a
-  time. **Trigger-routed domain cards** are *write-time awareness*: the
-  checks that must be in view while the code is being written, loaded only
-  when a path or diff matches. **Search-then-pin** is *recall*: the design
-  stage's reuse survey is re-derived by searching the codebase every time —
-  never maintained as a standing inventory that goes stale — and only what a
-  search cannot reliably reconstruct gets pinned (the ≤15-line
-  `.janus/surfaces.md` naming the system's user-facing surfaces, e.g. "the
-  operator dashboard plus a public API plus the nightly backfill job").
-  Anything a grep can rediscover is not worth a permanent context tax.
-- **Mechanical signals beat self-assessment.** Anywhere the harness needs a
-  judgment call it can compute, it computes it: staleness is a content hash,
-  not the model recalling what changed; enforcement liveness is a stamp file,
-  not the model asserting hooks are active; line counts and elapsed time are
-  banner arithmetic, not estimates. Under test, the same model that pasted
-  honest failing output in verify also confidently claimed a file was "within
-  the ceiling" while 40 lines over — free-prose self-reports fail exactly
-  when convenient, so nothing rides on them.
-- **Recovery paths never bypass gates.** Every "get back on track" mechanism
-  reuses the same primitives instead of adding a privileged escape hatch.
-  `/clear` recovery is a SessionStart re-orientation from `handoff.md` —
-  there is deliberately no `resume` command, because a command that cleared
-  a stale-sign-off flag to smooth the restart would be a sign-off forged by
-  another name. Rework is `set-stage` backward, which *invalidates* the
-  downstream evidence sign-offs rather than trusting them. And a parked gate
-  reminds exactly once, then waits silently: blocking is decoupled from
-  interrupting, and silence is never consent.
+- **Trigger routing beats nesting everything into always-loaded docs.**
+  Domain knowledge lives in eight standalone cards (`cards/*.md`), routed by
+  a regex trigger table. A session editing a chart component never pays for
+  the migration checklist; one touching `alembic/versions/` pays for exactly
+  one card. Folding all eight into a CLAUDE.md would tax every session with
+  all of them, forever.
+- **Hook enforcement is what lets the prose stay short.** A document-only
+  harness must spend words anticipating every rationalization ("do not skip
+  the gate, even if…"); here the gate is a `PreToolUse` denial, so a skill
+  says "if the script refuses, stop" in one line. Deterministic denial is
+  cheaper than persuasive prose, and it works on a model having a bad day.
+- **Three layers of scope, three mechanisms.** The **task ledger** is
+  *prioritization* — one task loaded at a time. **Trigger-routed cards** are
+  *write-time awareness* — loaded only when a path or diff matches.
+  **Search-then-pin** is *recall* — the reuse survey is re-derived by
+  searching every time, and only what a search cannot reconstruct gets
+  pinned (the ≤15-line `surfaces.md`). Anything a grep can rediscover is
+  not worth a permanent context tax.
+- **Mechanical signals beat self-assessment.** Staleness is a content hash,
+  liveness is a stamp file, line counts and elapsed time are banner
+  arithmetic, tick authority and check tiers ride a grep-able `guards:`
+  tag, and even the handoff snapshot's timestamp is cross-checked against
+  the file's mtime. Under test, the same model that pasted honest failing
+  output also claimed a file was "within the ceiling" while 40 lines over,
+  and stamped a handoff 30 minutes into the future — free-prose
+  self-reports fail exactly when convenient, so nothing rides on them.
+- **Recovery paths never bypass gates.** `/clear` recovery is a SessionStart
+  re-orientation from `handoff.md` — deliberately no `resume` command,
+  because a command that cleared a stale-sign-off flag to smooth a restart
+  would be a sign-off forged by another name. Rework is `set-stage`
+  backward, which *invalidates* downstream evidence sign-offs rather than
+  trusting them. A parked gate reminds exactly once, then waits: blocking
+  is decoupled from interrupting, and silence is never consent.
 
 ## Known limit: trigger matching is diff-scoped
 
@@ -383,22 +417,18 @@ struct) and no card loads for that write. Three compensations bound the miss:
 
 ## Degraded mode (no hooks)
 
-Some environments cannot run hooks. Janus detects this **mechanically**, never
-from model self-report: every hook re-stamps a liveness file
-(`.janus/.hooks-observed`) on each prompt and tool call, so a missing or stale
-(>10 min) stamp means hooks are not running. `/janus:status` and the init-time
-env check then print a loud, boxed **ADVISORY-ONLY** warning that the model is
-required to relay verbatim.
+**Detection is mechanical, never model self-report:** every hook re-stamps a
+liveness file on each prompt and tool call; a missing or stale (>10 min)
+stamp means hooks are not running, and `/janus:status` prints a loud, boxed
+**ADVISORY-ONLY** warning the model must relay verbatim.
 
-What still works without hooks: the full pipeline, all skills, all artifacts —
-requirements, design, ledger-driven build, verification evidence, handoff
-snapshots. What you lose: mechanical enforcement. Parked stages, the
-requirements floor, and operator-only sign-offs become conventions the model
-is instructed to honor rather than denials it cannot bypass, and the audit log
-loses its unforgeable property. The env check can append a short advisory
-stanza to the project's CLAUDE.md (idempotent, marker-guarded) so every future
-session in that environment knows enforcement is advisory. To restore
-enforcement, run `bootstrap.sh` and start a new session from the project root.
+**Everything still works except the guarantees.** The full pipeline, skills,
+and artifacts function without hooks — but parked stages, the requirements
+floor, and operator-only sign-offs become conventions the model is asked to
+honor rather than denials it cannot bypass, and the audit log loses its
+unforgeable property. The env check can stamp a short advisory into the
+project's CLAUDE.md so future sessions know. To restore enforcement, run
+`bootstrap.sh` and start a new session from the project root.
 
 ## Troubleshooting
 
@@ -412,11 +442,18 @@ enforcement, run `bootstrap.sh` and start a new session from the project root.
 | `[janus] WARNING: jq not found` | Install `jq`. Until then enforcement is inactive (loudly — never silently). |
 | I need to undo a stage | Rework is built in: `state-tool.sh set-stage <earlier-stage>` (backward only). Moving back to-or-past `verify` invalidates the verify/ship sign-offs — the evidence must be re-earned. Forward movement always goes through the gates. |
 | Where's the resume command? | Deliberately absent. After `/clear`, SessionStart re-orients from `handoff.md` automatically, and routine build bookkeeping (ticking checkboxes) doesn't stale the design sign-off — so the happy-path restart costs zero keystrokes. If the banner *does* show `⚠ amended` after a restart, something real changed; the re-approve is the guardrail working, and no command will ever clear it for you. |
+| The model stops after every build task | The `standard`/`strict` cadence — you start each task. Grant a batch ("run through T8") to let it run; any scope change re-arms the stop. |
+| Banner shows `⏸ handoff written — awaiting /clear` | A snapshot was taken and the session boundary is open. Type `/clear`, or tell the model to continue in-session (it clears the marker, logged). |
+| The model says a done-when check itself is broken | By design it must stop and show you the failing literal check plus its proposed fix — you ack before it ticks (plumbing tasks tagged `guards: —` it may fix solo, logged). |
+| My project isn't a git repo | init warns at setup: verify's test-diff check degrades to an audit-log substitute and ship can't diff or commit. `git init` fixes all three. |
 
 ## Requirements
 
 - Claude Code with plugin support (or copy mode, above)
 - POSIX `sh` and `jq` (hooks warn loudly and fail open without `jq`)
+
+Hacking on janus itself? `tests/` holds the mechanical baseline — run
+`sh tests/rehearsal.sh` after touching anything in `hooks/scripts/`.
 
 ## License
 
