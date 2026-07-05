@@ -209,20 +209,37 @@ accepted risk, so the vocabulary must be exact. Two footnotes:
   the coverage line as-built — deferring the evidence is not cutting the
   capability.
 
-## Runtime prereqs and operator co-testing
+## The running instance
 
-When a boot/toolchain prereq surfaces (an env var, a service start command,
-a log-noise filter), append one line to `.janus/env.md` — repo-level, create
-if absent, ≤10 lines — the durable, repo-portable home. Session memory does
-not travel with the repo; handoff references this file instead of copying it.
+The operator evaluates against a live instance throughout the build — a
+first-class artifact, not a side effect. Every guarantee here degrades
+gracefully to "the operator gets the command."
 
-When the operator is driving the running instance alongside you: keep it
-running at tick boundaries, say what works after each task, and ANNOUNCE
-before any restart or state flush that would kill their sessions — never
-yank a server they are using. An operator-reported failure is first
-reconciled against the design's stated contract (show them the contract
-line and their own output); open rework only when behavior contradicts the
-DESIGN, not the operator's expectation.
+- **Boot it early.** T1 is the walking skeleton (design's convention);
+  `scripts/checks/t1.sh` is the one idempotent boot/refresh command
+  (kill port → rebuild → boot). Prereqs it needs (env vars, service start
+  commands, log-noise filters) go in `.janus/env.md` — repo-level, create
+  if absent, ≤10 lines; session memory doesn't travel with the repo, and
+  handoff references this file instead of copying it.
+- **Eval card per tick.** After ticking, one line for the operator: what
+  landed → what's now testable → the exact probe command. At a cluster
+  boundary, the fuller version: announce the rebuild/reboot and list
+  everything that works now.
+- **Current before testable.** Never invite testing of X against a process
+  that predates X. Refresh the instance first, or hand over the refresh
+  command — and say plainly whether the running instance includes the
+  change yet.
+- **No in-flight leak.** Run the operator-facing instance WITHOUT
+  auto-reload (nodemon/vite/debug servers redeploy on save — half-written
+  code would reach the operator mid-task); promote by restarting at task
+  completion. If reload can't be disabled, say so: their instance then
+  tracks saves, not ticked tasks.
+- **Their sessions are theirs.** ANNOUNCE before any restart or state
+  flush that would kill live operator sessions — never yank a server they
+  are using.
+- **Reported failures reconcile against the design first.** Show them the
+  contract line and their own output; open rework only when behavior
+  contradicts the DESIGN, not the operator's expectation.
 
 ## Code style
 

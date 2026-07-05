@@ -117,6 +117,19 @@ task is one line-group:
 
 Sizing: one task fits one focused session stretch. `prototype` may be 3 tasks.
 
+**T1 is a walking skeleton** — the thinnest slice that builds and runs
+end-to-end; its done-when IS the re-runnable boot/exercise command.
+Shape-neutral: a server answers one request on a port; a CLI runs a smoke
+invocation; a pipeline pushes one sample batch to a local sink; a library
+runs one test through the public entry point; infra runs `plan` green.
+T1's check is always file-resident — `scripts/checks/t1.sh`, whatever its
+`guards:` tag — because it doubles as the idempotent refresh command
+(kill port → rebuild → boot) that build, verify demo mode, and the
+operator all reuse. Brownfield: idempotent, "if not exists" — the reuse
+survey says what already boots. Keep it thin: boots plus one trivial
+surface, never a feature. In a time-box, toolchain plumbing failing at
+minute 5 instead of minute 40 is the skeleton doing its job.
+
 **Check tiers — decided by the `guards:` tag, never by judgment.** Derive
 each task's tag from the requirements-coverage list (§4.4); a task no
 requirement rides on is `guards: —`. Then:

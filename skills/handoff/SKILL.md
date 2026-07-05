@@ -38,6 +38,9 @@ Exactly these four sections:
 - Gate: <pending gate + policy, if parked/awaiting sign-off>
 - Gotchas: <harness/probe quirks that will bite re-running checks — e.g. "a
   bare `printf | nc` FIN-closes on EOF; hold the receiver open" — omit if none>
+- Instance: <operator's running instance, if one is live — where it listens,
+  which ticked task it includes, refresh: <command, usually
+  sh scripts/checks/t1.sh> — omit if none>
 
 ## Next
 - <the single next concrete action, then any queued follow-ups>

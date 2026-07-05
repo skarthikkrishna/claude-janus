@@ -102,11 +102,12 @@ targeted grep when §3 demands a justification.
 Only when the operator asks (`/janus:verify demo`). This reorders §2 around
 the operator — it does not shrink coverage; §1 and §3 run in full.
 
-1. **First, before any suite runs:** boot the system for real (paste the
-   startup output) and print ONE screen — a checklist table, one row per
-   core FR and per probe-able committed NFR: `req → copy-paste probe
-   command → expected output`. The operator starts probing immediately;
-   never make them wait on your suite.
+1. **First, before any suite runs:** boot the system for real — the walking
+   skeleton's `scripts/checks/t1.sh` is the boot command, so this step never
+   improvises — paste the startup output, and print ONE screen: a checklist
+   table, one row per core FR and per probe-able committed NFR:
+   `req → copy-paste probe command → expected output`. The operator starts
+   probing immediately; never make them wait on your suite.
 2. **While the operator drives,** run §2's own checks concurrently in the
    background (test suite, affected-surface drives, domain-card checks) and
    collect their real output as usual.
