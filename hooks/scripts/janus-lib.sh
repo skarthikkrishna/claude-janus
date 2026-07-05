@@ -16,6 +16,23 @@ janus_warn_degraded() { # $1 = reason
   printf '[janus] WARNING: %s — gate enforcement is INACTIVE for this action.\n' "$1" >&2
 }
 
+# The loud, boxed advisory-only warning for degraded mode (no hooks running).
+# Shared by /janus:status and the init-time env check so the two never drift.
+janus_advisory_box() {
+  cat <<'EOF'
+!!==========================================================================!!
+!!  ENFORCEMENT: ADVISORY ONLY IN THIS ENVIRONMENT                          !!
+!!                                                                          !!
+!!  No janus hook has run recently in this project (.janus/.hooks-observed  !!
+!!  is missing or stale). Gates are NOT mechanically enforced here: parked  !!
+!!  stages and operator-only sign-offs rely entirely on the model choosing  !!
+!!  to honor them. Do not treat gate state as guaranteed.                   !!
+!!  To restore enforcement: run bootstrap.sh from the plugin repo, then     !!
+!!  start a new session from the project root.                              !!
+!!==========================================================================!!
+EOF
+}
+
 janus_state_file() { # $1 = project dir
   printf '%s/.janus/state.json' "${1:?project dir required}"
 }
@@ -74,6 +91,31 @@ janus_stage_index() { # $1 = stage; prints 0..4, empty if unknown
     verify)       printf '3\n' ;;
     ship)         printf '4\n' ;;
   esac
+}
+
+# --- enforcement liveness ----------------------------------------------------
+# Hooks are the only writers of .janus/.hooks-observed; its freshness is the
+# mechanical proof that enforcement is active. Skills never write it — in an
+# environment where hooks don't run, the stamp goes stale and status/init
+# report degraded mode. Never decided by model memory.
+
+JANUS_HOOKS_TTL=${JANUS_HOOKS_TTL:-600}   # seconds; a live session re-stamps on every prompt/tool call
+
+janus_stamp_hooks() { # $1 = project dir; no-op unless .janus/ exists
+  [ -d "$1/.janus" ] || return 0
+  printf '%s %s\n' "$(date +%s)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    > "$1/.janus/.hooks-observed" 2>/dev/null || true
+}
+
+# Exit 0 iff a janus hook stamped within the TTL; prints the ISO timestamp.
+janus_hooks_observed() { # $1 = project dir
+  _hb="$1/.janus/.hooks-observed"
+  [ -f "$_hb" ] || return 1
+  read -r _ep _iso < "$_hb" 2>/dev/null || return 1
+  case "$_ep" in '' | *[!0-9]*) return 1 ;; esac
+  _now=$(date +%s)
+  [ $((_now - _ep)) -le "$JANUS_HOOKS_TTL" ] || return 1
+  printf '%s\n' "${_iso:-$_ep}"
 }
 
 # Append one timestamped line to the feature's log.md (traceability).

@@ -45,6 +45,16 @@ if [ -f "$DIR/.janus/cards/triggers.tsv" ]; then
     || printf '(could not list pins)\n'
 fi
 
+# Enforcement mode — decided mechanically from the hook-written liveness
+# stamp, never from model memory. Hooks stamp .janus/.hooks-observed on every
+# prompt/tool call; if the stamp is missing or stale, hooks are not running.
+printf '\n'
+if OBS=$(janus_hooks_observed "$DIR"); then
+  printf 'enforcement: hooks active (last observed %s)\n' "$OBS"
+else
+  janus_advisory_box
+fi
+
 GATE=$(janus_gate_policy "$SF" "$STAGE")
 AT=$(janus_signoff_at "$SF" "$STAGE")
 printf '\n'
