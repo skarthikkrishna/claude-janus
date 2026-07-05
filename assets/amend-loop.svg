@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 148" width="700" height="148" role="img" aria-label="Amend loop: a signed artifact gets edited, the banner flags it amended since sign-off, and it returns to signed either by approve stage or by reverting the edit">
+  <!-- Amend-after-sign-off card, house style (see lockup.svg). -->
+  <style>
+    .stage { font: 500 13px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #e9e7e2; }
+    .gate  { font: 500 10.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8a8780; }
+  </style>
+  <rect x="0.5" y="0.5" width="699" height="147" rx="14" fill="#161618" stroke="#26262a"/>
+
+  <rect x="24" y="48" width="96" height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="72" y="68.5" text-anchor="middle" class="stage">signed ✓</text>
+
+  <line x1="126" y1="64" x2="240" y2="64" stroke="#57544d" stroke-width="1.5"/>
+  <path d="M244 64 l-7 -4 v8 z" fill="#57544d"/>
+  <text x="184" y="40" text-anchor="middle" class="gate">artifact edited</text>
+
+  <rect x="250" y="48" width="212" height="32" rx="16" fill="none" stroke="#d97757"/>
+  <text x="356" y="68.5" text-anchor="middle" class="stage">⚠ amended since sign-off</text>
+
+  <line x1="468" y1="64" x2="566" y2="64" stroke="#57544d" stroke-width="1.5"/>
+  <path d="M570 64 l-7 -4 v8 z" fill="#57544d"/>
+  <text x="518" y="40" text-anchor="middle" class="gate">approve &lt;stage&gt;</text>
+
+  <rect x="576" y="48" width="96" height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="624" y="68.5" text-anchor="middle" class="stage">signed ✓</text>
+
+  <path d="M356 86 v28 H72 v-24" fill="none" stroke="#26262a" stroke-width="1.5"/>
+  <path d="M72 86 l-4 7 h8 z" fill="#57544d"/>
+  <text x="214" y="108" text-anchor="middle" class="gate">or revert the edit</text>
+</svg>

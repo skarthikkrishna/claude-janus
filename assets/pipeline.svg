@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 168" width="720" height="168" role="img" aria-label="Pipeline: requirements, design, build, verify, ship — each gate held until the operator approves">
+  <!-- Pipeline card, same visual language as lockup.svg: dark self-backgrounded
+       card, gate bars in the accent, mono labels. Replaces the mermaid
+       flowchart (unreadable at GitHub's render size, broken in dark mode). -->
+  <style>
+    .stage { font: 500 13px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #e9e7e2; }
+    .dim   { font: 500 13px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8a8780; }
+    .gate  { font: 500 10.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8a8780; }
+  </style>
+  <rect x="0.5" y="0.5" width="719" height="167" rx="14" fill="#161618" stroke="#26262a"/>
+
+  <!-- stage pills -->
+  <rect x="22"  y="48" width="122" height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="83"  y="68.5" text-anchor="middle" class="stage">requirements</text>
+  <rect x="168" y="48" width="76"  height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="206" y="68.5" text-anchor="middle" class="stage">design</text>
+  <rect x="268" y="48" width="68"  height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="302" y="68.5" text-anchor="middle" class="stage">build</text>
+  <rect x="396" y="48" width="76"  height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="434" y="68.5" text-anchor="middle" class="stage">verify</text>
+  <rect x="496" y="48" width="60"  height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="526" y="68.5" text-anchor="middle" class="stage">ship</text>
+  <rect x="580" y="48" width="114" height="32" rx="16" fill="none" stroke="#26262a" stroke-dasharray="4 3"/>
+  <text x="637" y="68.5" text-anchor="middle" class="dim">commit / PR</text>
+
+  <!-- gate bars (the lockup's held-at-the-gate motif) -->
+  <rect x="154" y="42" width="4" height="44" rx="2" fill="#d97757"/>
+  <rect x="254" y="42" width="4" height="44" rx="2" fill="#d97757"/>
+  <rect x="482" y="42" width="4" height="44" rx="2" fill="#d97757"/>
+  <rect x="566" y="42" width="4" height="44" rx="2" fill="#d97757"/>
+
+  <!-- build → verify: no gate, the ledger is the exit condition -->
+  <line x1="342" y1="64" x2="386" y2="64" stroke="#57544d" stroke-width="1.5"/>
+  <path d="M386 64 l-7 -4 v8 z" fill="#57544d"/>
+  <text x="366" y="38" text-anchor="middle" class="gate">ledger done</text>
+
+  <!-- gate labels: what the operator types, staggered on two bands -->
+  <line x1="156" y1="86" x2="156" y2="102" stroke="#26262a"/>
+  <text x="148" y="116" text-anchor="middle" class="gate">you type: approve requirements</text>
+  <line x1="256" y1="86" x2="256" y2="124" stroke="#26262a"/>
+  <text x="256" y="138" text-anchor="middle" class="gate">approve design</text>
+  <line x1="484" y1="86" x2="484" y2="102" stroke="#26262a"/>
+  <text x="484" y="116" text-anchor="middle" class="gate">approve verify</text>
+  <line x1="568" y1="86" x2="568" y2="124" stroke="#26262a"/>
+  <text x="568" y="138" text-anchor="middle" class="gate">approve ship</text>
+</svg>

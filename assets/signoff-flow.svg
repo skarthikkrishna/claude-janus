@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 212" width="560" height="212" role="img" aria-label="Sign-off flow: you type approve design; the UserPromptSubmit hook writes the sign-off and artifact hash to state.json; only then does the model's turn begin, and its own writes to sign-offs are denied">
+  <!-- Sign-off flow card, house style (see lockup.svg). The orange bar marks
+       the hook step — the mechanism the whole guarantee rides on. -->
+  <style>
+    .step { font: 500 13px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #e9e7e2; }
+    .sub  { font: 500 10.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8a8780; }
+  </style>
+  <rect x="0.5" y="0.5" width="559" height="211" rx="14" fill="#161618" stroke="#26262a"/>
+
+  <text x="28" y="42" class="step">you type "approve design"</text>
+  <text x="28" y="60" class="sub">a plain message, not a slash command</text>
+
+  <line x1="36" y1="70" x2="36" y2="88" stroke="#57544d" stroke-width="1.5"/>
+  <path d="M36 92 l-4 -7 h8 z" fill="#57544d"/>
+
+  <rect x="20" y="90" width="4" height="34" rx="2" fill="#d97757"/>
+  <text x="34" y="106" class="step">the UserPromptSubmit hook fires</text>
+  <text x="34" y="124" class="sub">writes your sign-off + artifact hash to state.json</text>
+
+  <line x1="36" y1="134" x2="36" y2="152" stroke="#57544d" stroke-width="1.5"/>
+  <path d="M36 156 l-4 -7 h8 z" fill="#57544d"/>
+
+  <text x="28" y="172" class="step">the model's turn begins</text>
+  <text x="28" y="190" class="sub">the banner already shows the gate satisfied; the model's own writes</text>
+  <text x="28" y="203" class="sub">to sign-offs are denied by PreToolUse</text>
+</svg>
