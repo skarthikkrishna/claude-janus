@@ -14,6 +14,22 @@ denies the tool call before it runs — so "the model decided to skip the gate"
 is not a failure mode. Approval happens off your literal keystrokes
 (`approve <stage>`), applied by a hook before any model sees the prompt.
 
+```mermaid
+flowchart LR
+    R[requirements] --> G1{confirm}
+    G1 -->|"you type: approve requirements"| D[design]
+    D --> G2{gate*}
+    G2 -->|"approve design"| B[build]
+    B -->|ledger done| V[verify]
+    V --> G3{gate*}
+    G3 -->|"approve verify"| S[ship]
+    S --> G4{gate*}
+    G4 -->|"approve ship"| DONE([commit / PR])
+```
+
+\* gate policy set by your preset (see [Presets](#presets)); the
+`requirements` gate is always `confirm`.
+
 ## Quickstart (90 seconds)
 
 ```sh
@@ -52,6 +68,49 @@ Confirm the slug and preset — janus asks only for whatever you did not pass
 as arguments — and you are at the requirements stage. `/janus:status` at any
 time shows where you are and what is gated.
 
+## Your first feature, step by step
+
+The one thing to internalize: **the pipeline pauses at gates until *you* type
+the approval.** The model cannot approve for you, and a paused pipeline is
+working as designed, not stuck.
+
+1. `/janus:init my-feature standard` — creates `.janus/` state.
+2. `/janus:requirements` — the model interviews *you* (what must it do? how
+   fast? for whom?), writing `requirements.md` as you answer.
+3. It presents the file and waits. Type **`approve requirements`** as a plain
+   message — a hook records your sign-off before any model sees it.
+4. `/janus:design` — produces `design.md` (architecture, decisions, a
+   *requirements coverage* list saying how each requirement is addressed, and
+   an impact map) plus `tasks.md`, an ordered checklist where every task has a
+   `done-when`: a command whose output proves the task works.
+5. Under `standard`, design now **parks**: the model can still edit docs and
+   tests but source writes are denied until you type `approve design`. If it
+   seems idle, look at the banner — it names the gate it is waiting on.
+6. `/janus:build` — one task at a time: implement, run the done-when check,
+   paste real output, tick the box. Repeat.
+7. `/janus:verify` — runs the tests and produces an evidence block: actual
+   command output against each requirement, never "should pass".
+8. `approve verify`, `/janus:ship`, `approve ship` — done.
+
+Changed your mind after a sign-off? Edit the artifact — the next banner shows
+`⚠ amended since sign-off`, and re-typing `approve <stage>` re-signs it. See
+[Amending after sign-off](#amending-after-sign-off).
+
+### The files janus writes
+
+```
+.janus/
+├── state.json          # machine state — hooks write it, models are denied
+├── surfaces.md         # ≤15 lines: your system's user-facing surfaces
+└── my-feature/
+    ├── requirements.md # what to build (you approved it)
+    ├── design.md       # how + why, decisions, requirements coverage
+    ├── tasks.md        # the ledger: ordered tasks with done-when checks
+    ├── log.md          # one-line notes whenever reality diverged from plan
+    ├── handoff.md      # session snapshot for cheap /clear + resume
+    └── audit.log       # hook-written record of every write — not editable
+```
+
 ## Commands
 
 | Command | What it does |
@@ -84,6 +143,33 @@ operator's literal message (`gates <stage>=<policy>`), applied by a hook.
 The `requirements` gate is a hard floor at `confirm`: no preset, command, or
 request routed through the model can lower it.
 
+Why sign-offs cannot be forged — the approval never passes through the model:
+
+```mermaid
+sequenceDiagram
+    participant O as Operator
+    participant H as Hook (UserPromptSubmit)
+    participant S as state.json
+    participant M as Model
+    O->>H: types "approve design"
+    H->>S: writes sign-off + artifact hash
+    H->>M: prompt continues, banner shows gate satisfied
+    Note over M,S: model writes to signoffs are denied by PreToolUse
+```
+
+### Amending after sign-off
+
+Sign-offs store a content hash of what you approved (`requirements.md` for
+requirements; `design.md` + `tasks.md` for design). If the artifact changes
+afterward — new scope arriving mid-build is the normal case — the banner and
+`/janus:status` show `⚠ amended since sign-off — re-approve or revert` until
+you re-type `approve <stage>`, which re-signs against the current content.
+The flag is advisory: it never blocks, it makes silent drift impossible. The
+build skill pairs with it — new mid-build scope is appended to
+`requirements.md` under an `Amended` line, flagged, re-approved by you, and
+turned into a new ledger task; it is never silently absorbed into work in
+flight.
+
 ## Presets
 
 | Stage | `prototype` | `standard` | `strict` |
@@ -111,7 +197,9 @@ All enforcement is deterministic shell (`hooks/hooks.json`), keyed off
 - **UserPromptSubmit** (`prompt-banner.sh`): injects a one-line stage banner
   into every prompt and applies operator keystrokes (`approve <stage>`,
   `gates <stage>=<policy>`) before the model runs — sign-offs cannot be forged
-  by the model, which never triggers this event.
+  by the model, which never triggers this event. Sign-offs carry a content
+  hash of the approved artifacts; the banner flags any post-approval
+  amendment (see [Amending after sign-off](#amending-after-sign-off)).
 - **Stop** (`stage-nudge.sh`): end-of-turn nudge when the stage's exit
   condition is pending.
 - **SessionStart** (`session-start.sh`): re-orients a fresh session from the
@@ -172,9 +260,19 @@ struct) and no card loads for that write. Three compensations bound the miss:
    `domain:` tags and applies every card that matched at any point, so a
    card missed on one write is still applied before ship.
 3. **Repo-pinned rows**: a repo that knows its hot domains can pin its own
-   cards under `.janus/cards/` and extend the trigger table, so
-   project-specific paths (a bespoke ingestion DAG layout, a nonstandard
-   auth directory) route reliably regardless of diff content.
+   trigger rows, so project-specific paths (a bespoke ingestion DAG layout, a
+   nonstandard auth directory) route reliably regardless of diff content:
+
+   ```sh
+   sh "$CLAUDE_PLUGIN_ROOT/hooks/scripts/state-tool.sh" pin auth 'legacy/gateway/.*'
+   sh "$CLAUDE_PLUGIN_ROOT/hooks/scripts/state-tool.sh" pins   # list; flags stale pins
+   ```
+
+   A pinned row *extends* the built-in card's patterns (never replaces them),
+   the design stage offers pins when it finds domain-critical code living
+   where no pattern would catch it, and every pin-table change is audited and
+   must carry a logged justification — `/janus:verify` fails on one that
+   doesn't.
 
 ## Degraded mode (no hooks)
 
@@ -194,6 +292,18 @@ loses its unforgeable property. The env check can append a short advisory
 stanza to the project's CLAUDE.md (idempotent, marker-guarded) so every future
 session in that environment knows enforcement is advisory. To restore
 enforcement, run `bootstrap.sh` and start a new session from the project root.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---------|-------------|
+| I typed `approve design` and nothing changed | It must be a plain message starting exactly with `approve <stage>` — not a slash command, not embedded in a sentence. Check `/janus:status`: the sign-off column shows a timestamp when it took. |
+| The model refuses to edit my source files | A `park`/`confirm` gate is unsatisfied — this is the harness working. The banner names the gate; type `approve <stage>` when you're ready, or `/janus:gates` to see the table. |
+| `/janus:*` commands don't exist | The plugin didn't load. Copy-mode installs need a trusted workspace + one `/reload-plugins`; headless/untrusted sessions need `claude --plugin-dir /path/to/this/repo`. Check with `claude plugin list`. |
+| Status says ADVISORY ONLY but I installed hooks | Hooks haven't stamped the liveness file in this project yet (or >10 min ago). Start a fresh session from the project root; if it persists, the environment can't run hooks — see Degraded mode. |
+| Banner shows `⚠ amended since sign-off` | Someone (you or the model) edited an approved artifact. Read the change, then `approve <stage>` to re-sign — or revert the edit. |
+| `[janus] WARNING: jq not found` | Install `jq`. Until then enforcement is inactive (loudly — never silently). |
+| I need to undo a stage | Rework is built in: `state-tool.sh set-stage <earlier-stage>` (backward only). Forward movement always goes through the gates. |
 
 ## Requirements
 
