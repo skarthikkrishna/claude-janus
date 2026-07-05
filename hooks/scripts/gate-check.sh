@@ -93,8 +93,11 @@ case "$TOOL" in
     # Rule 4: append the unforgeable audit line.
     TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     LINE="$TS $TOOL $REL"
+    # Case-insensitive: CamelCase conventions (StoreTest.java, FooSpec.kt)
+    # must tag too — verify's assertion-change recall rides on this.
+    RELL=$(printf '%s' "$REL" | tr '[:upper:]' '[:lower:]')
     IS_TEST=no
-    case "$REL" in *test*|*spec*) IS_TEST=yes; LINE="$LINE test-file" ;; esac
+    case "$RELL" in *test*|*spec*) IS_TEST=yes; LINE="$LINE test-file" ;; esac
     if [ "$TOOL" = "Edit" ] && [ "$IS_TEST" = "yes" ]; then
       OLD=$(printf '%s' "$INPUT" | jq -r '.tool_input.old_string // ""')
       if [ -n "$OLD" ] && printf '%s' "$OLD" | grep -qE 'assert|expect\(|toBe|toEqual|should\.|XCTAssert'; then

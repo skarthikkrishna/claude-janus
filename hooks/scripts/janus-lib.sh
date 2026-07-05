@@ -253,10 +253,12 @@ janus_glob_match() { # $1 = pattern, $2 = path
 }
 
 # Exit 0 iff $2 (project-relative path) matches any parkAllow pattern.
+# Case-insensitive: `**/*test*` must cover StoreTest.java (CamelCase test
+# conventions), matching the audit tagger's semantics.
 janus_park_allows() { # $1 = state file, $2 = path
   jq -e --arg p "$2" \
     "$JANUS_GLOB2RE"' [.parkAllow[]? | "^" + glob2re + "$"]
-     | any(. as $re | $p | test($re))' "$1" >/dev/null
+     | any(. as $re | $p | test($re; "i"))' "$1" >/dev/null
 }
 
 # Seed a gates object for a preset (JSON on stdout). Requirements is confirm
