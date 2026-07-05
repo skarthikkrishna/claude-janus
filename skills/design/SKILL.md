@@ -62,6 +62,11 @@ manifest (package.json / pyproject.toml / go.mod / …) for modules, helpers,
 and libraries relevant to the proposed components. This is derived by
 searching, every time — never maintained as a standing inventory.
 
+**Greenfield shortcut:** if the repo is tiny — under ~30 tracked source files
+(`git ls-files | grep -vcE '\.(md|json|lock|txt)$'` below 30, or not yet a
+repo) — skip the subagent and do the survey inline with Grep/Glob; it fits in
+a few calls. The output table below is identical either way.
+
 Record the result as a short build-vs-reuse table opening `design.md`: each
 proposed component either names the existing module/library it leans on, or
 names the closest candidate and one line on why it doesn't fit. A component
@@ -80,7 +85,12 @@ inflate. Structure:
    semantics) get *noted* as deep-dives, not pre-solved.
 3. **Decisions** — every non-obvious choice gets one entry, 3–5 lines:
    *what / why / alternatives considered / consequence*. No ADR ceremony.
-4. **Impact map** (must close the file) — one row per `surfaces.md` entry:
+4. **Requirements coverage** (required in every preset) — every FR (top-3)
+   and every committed NFR gets exactly one line: how the design addresses
+   it, or `deferred: <where/why>`. No requirement may be silently absent.
+   Under `prototype` this folds into the single paragraph (one clause per
+   requirement) but never disappears.
+5. **Impact map** (must close the file) — one row per `surfaces.md` entry:
    `affected | not affected` + a one-line why. Every surface gets a row;
    `verify` reconciles against this table.
 
@@ -107,6 +117,12 @@ Coordination conventions (these replace runtime locks):
 - `done-when` is observable, never "code compiles in my head": e.g.
   `curl :8080/v1/links/abc → 302`, `pytest tests/test_dedup.py → 4 passed`,
   `./pipeline --replay day1 → 0 duplicate events`.
+- When behavior spans concurrent, stateful, long-lived client sessions, the
+  done-when is scripted sessions with captured transcripts, asserted on both:
+  `nc -w5 localhost 7070 < scripts/session-a.txt > /tmp/a.out & nc -w5
+  localhost 7070 < scripts/session-b.txt > /tmp/b.out; wait; grep -q
+  '<expected line>' /tmp/a.out && grep -q '<expected line>' /tmp/b.out` —
+  the assertion runs against the transcripts, never against having watched it.
 
 ## 6. Exit
 

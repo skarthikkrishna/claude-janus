@@ -144,11 +144,45 @@ janus_state_update() {
 }
 
 # Record an operator sign-off. ONLY the operator-keystroke hook path may call
-# this (§4.5) — never expose it to the model.
-janus_write_signoff() { # $1 = state file, $2 = stage, $3 = optional note
+# this (§4.5) — never expose it to the model. Re-approving overwrites the
+# whole sign-off object (fresh timestamp, fresh hash) — the keystroke is the
+# authority. $4 (optional) = content hash of the approved artifact(s).
+janus_write_signoff() { # $1 = state file, $2 = stage, $3 = optional note, $4 = optional hash
   _now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  janus_state_update "$1" --arg s "$2" --arg at "$_now" --arg note "${3:-}" \
-    '.signoffs[$s] = (if $note == "" then {at: $at} else {at: $at, note: $note} end)'
+  janus_state_update "$1" --arg s "$2" --arg at "$_now" --arg note "${3:-}" --arg h "${4:-}" \
+    '.signoffs[$s] = ({at: $at}
+      + (if $note == "" then {} else {note: $note} end)
+      + (if $h == "" then {} else {hash: $h} end))'
+}
+
+# --- sign-off content hash (advisory staleness detection) ---------------------
+# What is hashed: requirements → requirements.md; design → design.md AND
+# tasks.md concatenated in that order (one combined value — a missing file
+# contributes empty input). Hash = POSIX cksum, formatted "<crc>-<bytes>".
+# The hash lives inside the signoff object; it is DISPLAY-ONLY (banner/status
+# staleness markers) and never gates anything. If cksum is missing, warn
+# loudly and return 1 — callers write the sign-off without a hash (fail open).
+janus_artifact_hash() { # $1 = project dir, $2 = feature, $3 = stage (requirements|design)
+  if ! command -v cksum >/dev/null 2>&1; then
+    printf '[janus] WARNING: cksum not found — sign-off staleness detection is INACTIVE.\n' >&2
+    return 1
+  fi
+  case "$3" in
+    requirements) set -- "$1/.janus/$2/requirements.md" ;;
+    design)       set -- "$1/.janus/$2/design.md" "$1/.janus/$2/tasks.md" ;;
+    *) return 1 ;;
+  esac
+  cat "$@" 2>/dev/null | cksum | awk '{print $1 "-" $2}'
+}
+
+# Exit 0 iff the stage is signed off WITH a hash and the current artifact
+# content no longer matches it (i.e. amended since sign-off). Signed without
+# a hash, unsigned, or hashing unavailable → 1 (not stale; advisory only).
+janus_signoff_stale() { # $1 = project dir, $2 = state file, $3 = stage
+  _h=$(jq -r --arg s "$3" '.signoffs[$s].hash // ""' "$2" 2>/dev/null) || return 1
+  [ -n "$_h" ] || return 1
+  _cur=$(janus_artifact_hash "$1" "$(janus_feature "$2")" "$3" 2>/dev/null) || return 1
+  [ "$_cur" != "$_h" ]
 }
 
 # Change a gate policy. Refuses to lower gates.requirements below confirm (D3).

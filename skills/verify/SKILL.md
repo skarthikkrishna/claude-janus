@@ -22,7 +22,9 @@ name the correct stage command.
 ## 1. Gather inputs — these and nothing more
 
 - `.janus/<feature>/requirements.md` — the FR list (top-3) and committed NFRs.
-- `.janus/<feature>/design.md` — the **impact map section only**.
+- `.janus/<feature>/design.md` — the **impact map and requirements-coverage
+  sections only**. A requirement design.md marks `deferred` is reported as
+  deferred in the §4 table, not judged against unbuilt behavior.
 - `git diff` of test files (paths matching `*test*`/`*spec*`) since the feature
   branch/work began.
 - `.janus/<feature>/audit.log` — **grep only, never read wholesale** (it is an
@@ -52,6 +54,9 @@ targeted grep when §3 demands a justification.
    the query path against seeded data — whatever the system's shape demands).
 3. Exercise each surface the impact map marks `affected`. If the diff touches
    shared code, spot-check at least one `not affected` claim the same way.
+   Interactive or long-lived-session behavior is exercised via scripted
+   sessions with captured transcripts (pipe scripted input through a socket
+   client with a timeout); an unscripted "checked by hand" is not evidence.
 4. Apply each loaded domain card's checks to the code and behavior it flags.
 
 ## 3. Integrity protocols — operator-locked, never soften

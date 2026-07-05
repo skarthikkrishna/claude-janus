@@ -36,7 +36,11 @@ printf '\n%-14s %-9s %s\n' 'gate' 'policy' 'sign-off'
 for s in requirements design verify ship; do
   at=$(janus_signoff_at "$SF" "$s")
   [ "$at" = "null" ] && at='—'
-  printf '%-14s %-9s %s\n' "$s" "$(janus_gate_policy "$SF" "$s")" "$at"
+  stale=''
+  case "$s" in requirements|design)
+    janus_signoff_stale "$DIR" "$SF" "$s" && stale=' ⚠ amended since sign-off — re-approve or revert' ;;
+  esac
+  printf '%-14s %-9s %s%s\n' "$s" "$(janus_gate_policy "$SF" "$s")" "$at" "$stale"
 done
 
 if [ -f "$DIR/.janus/cards/triggers.tsv" ]; then

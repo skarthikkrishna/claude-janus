@@ -49,6 +49,14 @@ case "$CMD" in
           printf '[janus] note: %s not signed off — proceeding (remind policy); skip recorded in log.md.\n' "$STAGE"
         fi ;;
     esac
+    # Advisory: warn (never block) when advancing past a stage whose artifact
+    # was amended after its sign-off — gate semantics are unchanged.
+    case "$STAGE" in requirements|design)
+      if janus_signoff_stale "$DIR" "$SF" "$STAGE"; then
+        printf '[janus] warning: %s was amended after its sign-off — advancing anyway (operator may re-approve: approve %s).\n' \
+          "$STAGE" "$STAGE" >&2
+      fi ;;
+    esac
     janus_state_update "$SF" --arg s "$NEXT" '.stage = $s'
     printf '[janus] stage: %s → %s. Next: /janus:%s\n' "$STAGE" "$NEXT" "$NEXT"
     ;;

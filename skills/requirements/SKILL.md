@@ -102,7 +102,8 @@ When all six sections are written:
    If it refuses, surface its message verbatim and stop — never work around it.
 
 Downstream stages treat this file as the source of truth; `verify` checks
-against it.
+against it. Post-approval amendments are expected, not forbidden — they are
+flagged as stale in the banner/status, and the operator re-approves.
 
 End every response by naming the next concrete action: the next unanswered
 question, `approve requirements`, or `/janus:design` after a successful advance.

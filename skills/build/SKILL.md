@@ -95,6 +95,21 @@ around it, stub it "for now", or reorder past it without saying so. Rework of
 an earlier stage goes through
 `sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" set-stage <stage>`.
 
+## Scope arrives mid-build
+
+New scope is never absorbed silently into an in-flight task. When the
+operator introduces a new FR/NFR mid-build:
+
+1. Append it to `requirements.md` under an `Amended <date>` line — this
+   mechanically trips the stale-sign-off flag in the banner.
+2. Tell the operator the requirements sign-off is now stale and wait for
+   their re-approve keystroke (`approve requirements`) before building it.
+3. Add its one-line coverage entry to design.md's requirements-coverage list
+   and a new ledger task to `tasks.md` (stale design → same re-approve path).
+4. One `log.md` line: `<date> scope amended: <FR/NFR> — new task N`.
+
+Then resume the per-task protocol; the in-flight task finishes as designed.
+
 ## Code style
 
 Match the surrounding repo's conventions — naming, structure, test framework,

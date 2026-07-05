@@ -39,7 +39,11 @@ case "$CMD1" in
     case "$ARG2" in
       requirements|design|verify|ship)
         NOTE=$(printf '%s' "$WORDS" | awk '{$1=""; $2=""; sub(/^  */,""); print}')
-        if janus_write_signoff "$SF" "$ARG2" "$NOTE"; then
+        # Content hash of the approved artifact(s) — requirements/design only.
+        # Re-approving overwrites the sign-off with a fresh hash; if hashing is
+        # unavailable the sign-off is still recorded (hash is advisory only).
+        HASH=$(janus_artifact_hash "$DIR" "$FEATURE" "$ARG2" || true)
+        if janus_write_signoff "$SF" "$ARG2" "$NOTE" "$HASH"; then
           janus_log_line "$DIR" "$FEATURE" "operator sign-off: $ARG2${NOTE:+ — $NOTE}"
           NOTE_LINE="sign-off recorded: $ARG2 at $(janus_signoff_at "$SF" "$ARG2"). "
         else
@@ -86,6 +90,14 @@ elif [ -n "$NEXT" ]; then
 else
   BANNER="$FEATURE ▸ $UPPER — pipeline complete"
 fi
+
+# Advisory stale markers (requirements/design only): a signed stage whose
+# artifact hash no longer matches its sign-off. Display-only — no gate change.
+for S in requirements design; do
+  if janus_signoff_stale "$DIR" "$SF" "$S"; then
+    BANNER="$BANNER ⚠ $S amended since sign-off — operator: approve $S (re-sign) or revert"
+  fi
+done
 
 jq -n --arg ctx "[janus] ${NOTE_LINE}${BANNER}" '{
   hookSpecificOutput: {
