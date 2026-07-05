@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 64" width="144" height="64" role="img" aria-label="janus mark: two pipeline stages done, held at the gate; three stages dim until sign-off">
+  <!-- janus mark "Held" (concept 1c, design session: Repository logo request).
+       The pipeline as a run of stages, stopped mid-flow by the gate bar —
+       downstream stays dim until operator sign-off. Light-background variant. -->
+  <circle cx="7.5"   cy="32" r="7.5" fill="#0e0e10"/>
+  <circle cx="33.5"  cy="32" r="7.5" fill="#0e0e10"/>
+  <rect x="56" y="0" width="6" height="64" rx="3" fill="#d97757"/>
+  <circle cx="84.5"  cy="32" r="7.5" fill="#57544d"/>
+  <circle cx="110.5" cy="32" r="7.5" fill="#57544d"/>
+  <circle cx="136.5" cy="32" r="7.5" fill="#57544d"/>
+</svg>

@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+  <img src="assets/logo-light.svg" alt="janus — the pipeline held at the gate: two stages done, three dim until sign-off" width="216">
+</picture>
+
 # janus
 
 A stage-gated SDLC harness for Claude Code. It runs feature work through a
@@ -7,6 +12,13 @@ Rigor is chosen per feature via presets (`prototype` / `standard` / `strict`),
 and every stage leaves a legible artifact trail under `.janus/` in your repo:
 requirements, design decisions, a task ledger, verification evidence, and an
 append-only, hook-written audit log.
+
+**The name is the design.** Janus is the Roman god of gates, doorways and
+thresholds — two faces looking opposite ways across one line. Same shape
+here: the model on one side of the threshold doing the work, the operator on
+the other holding the sign-off. The mark is the pipeline held at a gate —
+two stages done, the gate bar, and everything downstream dim until you
+approve (`assets/`: logo in dark/light plus a compact favicon).
 
 The point is separation of powers: the model does the work, but sign-offs are
 operator-only. A parked gate blocks writes mechanically — a `PreToolUse` hook
