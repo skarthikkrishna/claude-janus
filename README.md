@@ -1,7 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-  <img src="assets/logo-light.svg" alt="janus — the pipeline held at the gate: two stages done, three dim until sign-off" width="216">
-</picture>
+<img src="assets/lockup.svg" alt="janus — stage-gated SDLC harness. The mark: two pipeline stages done, held at the gate; three dim until sign-off." width="430">
 
 # janus
 
@@ -18,7 +15,8 @@ thresholds — two faces looking opposite ways across one line. Same shape
 here: the model on one side of the threshold doing the work, the operator on
 the other holding the sign-off. The mark is the pipeline held at a gate —
 two stages done, the gate bar, and everything downstream dim until you
-approve (`assets/`: logo in dark/light plus a compact favicon).
+approve (`assets/`: lockup and terminal cards, the bare mark in dark/light,
+a compact favicon).
 
 The point is separation of powers: the model does the work, but sign-offs are
 operator-only. A parked gate blocks writes mechanically — a `PreToolUse` hook
@@ -155,7 +153,11 @@ guard a core requirement, written at design time (parkAllow covers them).
 ### Reading the banner
 
 Every prompt carries a one-line state banner — it is how you (and the model)
-always know where the pipeline is without asking. Four you'll actually see:
+always know where the pipeline is without asking.
+
+<img src="assets/terminal-banner.svg" alt="Terminal: $ janus init my-feature standard → [janus] my-feature ▸ DESIGN ⏸ park — awaiting sign-off, operator: approve design" width="430">
+
+Four you'll actually see:
 
 ```
 [janus] my-feature ▸ BUILD (task 7/12) — one ledger task at a time · ⏱ 47m

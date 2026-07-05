@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 122" width="430" height="122" role="img" aria-label="janus — stage-gated SDLC harness">
+  <!-- Horizontal lockup card (design session "Repository logo request",
+       1c-in-use row): mark + wordmark + tagline on the dark card. Fonts fall
+       back to the system stack; the design's faces are Space Grotesk and
+       JetBrains Mono. -->
+  <style>
+    .wordmark { font: 600 26px 'Space Grotesk', -apple-system, 'Segoe UI', sans-serif; fill: #e9e7e2; letter-spacing: -0.02em; }
+    .tagline  { font: 500 11px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8a8780; letter-spacing: 0.04em; }
+  </style>
+  <rect x="0.5" y="0.5" width="429" height="121" rx="14" fill="#161618" stroke="#26262a"/>
+  <g transform="translate(40,40)">
+    <circle cx="5"  cy="21" r="5" fill="#e9e7e2"/>
+    <circle cx="22" cy="21" r="5" fill="#e9e7e2"/>
+    <rect x="37" y="0" width="4" height="42" rx="2" fill="#d97757"/>
+    <circle cx="56" cy="21" r="5" fill="#57544d"/>
+    <circle cx="73" cy="21" r="5" fill="#57544d"/>
+    <circle cx="90" cy="21" r="5" fill="#57544d"/>
+  </g>
+  <text x="157" y="62" class="wordmark">janus</text>
+  <text x="157" y="82" class="tagline">stage-gated SDLC harness</text>
+</svg>

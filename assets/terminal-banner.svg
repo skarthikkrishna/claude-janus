@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 118" width="430" height="118" role="img" aria-label="Terminal: janus init my-feature standard — [janus] my-feature DESIGN parked, awaiting sign-off: approve design">
+  <!-- Terminal banner card (design session "Repository logo request",
+       1c-in-use row): the real prompt-banner output in the design's mono
+       styling. -->
+  <style>
+    text { font: 500 12.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+  <rect x="0.5" y="0.5" width="429" height="117" rx="14" fill="#0a0a0b" stroke="#26262a"/>
+  <text x="28" y="40" fill="#57544d">$ janus init my-feature standard</text>
+  <text x="28" y="63"><tspan fill="#d97757">[janus]</tspan><tspan fill="#c4c1ba"> my-feature ▸ DESIGN ⏸ park</tspan></text>
+  <text x="28" y="86" fill="#8a8780">awaiting sign-off — operator: approve design</text>
+</svg>
