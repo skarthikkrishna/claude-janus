@@ -42,11 +42,14 @@ if [ -f "$SF" ] && [ "$FORCE" != "--force" ]; then
 fi
 
 mkdir -p "$DIR/.janus/$SLUG"
-jq -n --arg feature "$SLUG" --arg preset "$PRESET" --argjson gates "$GATES" '{
+janus_ensure_gitignore "$DIR"
+jq -n --arg feature "$SLUG" --arg preset "$PRESET" --argjson gates "$GATES" \
+  --argjson started "$(date +%s)" '{
   version: 1,
   feature: $feature,
   stage: "requirements",
   preset: $preset,
+  startedAt: $started,
   gates: $gates,
   signoffs: { requirements: null, design: null, verify: null, ship: null },
   parkAllow: [".janus/**", "**/*.md", "**/*test*", "**/*spec*"]

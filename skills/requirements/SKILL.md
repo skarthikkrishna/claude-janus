@@ -22,10 +22,17 @@ If `stage` is not `requirements`, say so, do nothing else, and point to
   section as soon as its conversation settles, never in one dump at the end.
 - **Never skip a section silently.** An omitted section is written as
   `N/A: <reason>`.
-- **Depth scales with preset.** `prototype`: ~10 lines total — top-3 FRs, 1–2
+- **Depth scales with preset.** `prototype`: ~10 lines total — core FRs, 1–2
   quantified NFRs, entity list; sections 3/5/6 usually `N/A`. `standard`/`strict`:
-  full structure below. Ceiling for everyone: 120 lines. Below the floor is
-  undocumented slop; above the ceiling is bureaucracy.
+  full structure below. Ceiling for everyone: 120 lines + 10 per core FR (150
+  at the default core of 3) — the banner flags overage mechanically; trim
+  verbosity, never scope, to get back under. Below the floor is undocumented
+  slop; above the ceiling is bureaucracy.
+- **Scope dispositions are the operator's.** Adding an FR, cutting one below
+  the line, deferring, or trading one for another is decided by an operator
+  answer — never resolve your own scope question, however obvious the answer
+  looks. Ask, then wait. This covers FR-level cuts exactly as much as big
+  calls like language or stack.
 - Ask targeted questions, a few at a time — not a form to fill. Never re-ask
   what the operator already answered.
 
@@ -34,10 +41,12 @@ If `stage` is not `requirements`, say so, do nothing else, and point to
 ### 1. Functional requirements
 "Users/clients should be able to …" statements. Interview like a product owner:
 "does the system need to do X?", "what happens when Y?", "who besides the end
-user touches this?". Then **force prioritization to the top 3 core features** —
-a long undifferentiated list is an anti-pattern. Everything else goes under a
-`Below the line` heading: parked, one line each, explicitly out of scope for
-this feature. Number the FRs (FR1…) — later stages reference them.
+user touches this?". Then **force prioritization to a small core set** — a
+long undifferentiated list is an anti-pattern. Default core is 3 FRs; the
+operator sets the size ("all five are core" is a legitimate answer — it just
+costs lines and wall-clock, say so once and comply). Everything else goes
+under a `Below the line` heading: parked, one line each, explicitly out of
+scope for this feature. Number the FRs (FR1…) — later stages reference them.
 
 ### 2. Non-functional requirements
 "The system should be …" statements — **quantified and in-context** ("search
@@ -87,7 +96,7 @@ pipeline-shaped.`
 When all six sections are written:
 
 1. Present `requirements.md` to the operator in full and invite challenges —
-   walk the top-3 FRs and each committed NFR, asking "is this the cut line?".
+   walk the core FRs and each committed NFR, asking "is this the cut line?".
    Amend the file as the conversation moves.
 2. The gate is satisfied **only** by the operator literally typing
    `approve requirements`. Never claim, simulate, record, or infer approval.

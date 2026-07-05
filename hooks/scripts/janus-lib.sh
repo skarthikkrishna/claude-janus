@@ -101,8 +101,24 @@ janus_stage_index() { # $1 = stage; prints 0..4, empty if unknown
 
 JANUS_HOOKS_TTL=${JANUS_HOOKS_TTL:-600}   # seconds; a live session re-stamps on every prompt/tool call
 
+# Per-checkout state must never merge across worktrees/branches: state.json is
+# per-checkout pipeline state and .hooks-observed is rewritten constantly —
+# both are add/add conflict factories on merge. Artifact dirs and surfaces.md
+# stay tracked (their conflicts are real content conflicts worth resolving).
+# Only creates the file when ABSENT — an operator who wants these tracked
+# empties the file rather than deleting it, and we respect the edit.
+janus_ensure_gitignore() { # $1 = project dir; no-op unless .janus/ exists
+  [ -d "$1/.janus" ] || return 0
+  [ -f "$1/.janus/.gitignore" ] && return 0
+  printf '%s\n' \
+    '# janus: per-checkout state — never merged across worktrees. To track anyway, empty this file (do not delete it).' \
+    '.hooks-observed' \
+    'state.json' > "$1/.janus/.gitignore" 2>/dev/null || true
+}
+
 janus_stamp_hooks() { # $1 = project dir; no-op unless .janus/ exists
   [ -d "$1/.janus" ] || return 0
+  janus_ensure_gitignore "$1"
   printf '%s %s\n' "$(date +%s)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     > "$1/.janus/.hooks-observed" 2>/dev/null || true
 }
@@ -162,6 +178,11 @@ janus_write_signoff() { # $1 = state file, $2 = stage, $3 = optional note, $4 = 
 # concatenated bytes would be blind to content moved across the file boundary
 # — including deleting tasks.md after appending its bytes to design.md.
 # Per-file value = POSIX cksum, formatted "<crc>-<bytes>".
+# tasks.md is hashed with checkbox STATE normalized ([x]/[X]/[~] → [ ]): the
+# build loop must tick boxes, and a tick is bookkeeping, not a design
+# amendment — only real ledger edits (task text added/changed/removed,
+# deferral justification lines) may diverge the design hash. Without this,
+# every handoff+/clear restart opened with a spurious re-approve.
 # The hash lives inside the signoff object; it is DISPLAY-ONLY (banner/status
 # staleness markers) and never gates anything. If cksum is missing, warn
 # loudly and return 1 — callers write the sign-off without a hash (fail open).
@@ -177,7 +198,11 @@ janus_artifact_hash() { # $1 = project dir, $2 = feature, $3 = stage (requiremen
   esac
   _out=''
   for _f in "$@"; do
-    _out="${_out}${_out:+.}$(cat "$_f" 2>/dev/null | cksum | awk '{print $1 "-" $2}')"
+    case "$_f" in
+      */tasks.md) _c=$(sed -E 's/^([-*][[:space:]]+)\[[xX~]\]/\1[ ]/' "$_f" 2>/dev/null | cksum | awk '{print $1 "-" $2}') ;;
+      *)          _c=$(cat "$_f" 2>/dev/null | cksum | awk '{print $1 "-" $2}') ;;
+    esac
+    _out="${_out}${_out:+.}${_c}"
   done
   printf '%s\n' "$_out"
 }

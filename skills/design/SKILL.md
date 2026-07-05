@@ -17,7 +17,8 @@ sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" advance
 It verifies the requirements gate. If it refuses, show its message verbatim and
 stop — do not work around it. If `stage` is already `design`, continue. If it is
 later, this is rework: confirm with the operator, then
-`state-tool.sh set-stage design`.
+`state-tool.sh set-stage design` — and re-run §1's surfaces re-validation
+(deferrals and scope changes are exactly what stales surfaces.md).
 
 ## 1. Inputs — read discipline
 
@@ -85,7 +86,7 @@ inflate. Structure:
    semantics) get *noted* as deep-dives, not pre-solved.
 3. **Decisions** — every non-obvious choice gets one entry, 3–5 lines:
    *what / why / alternatives considered / consequence*. No ADR ceremony.
-4. **Requirements coverage** (required in every preset) — every FR (top-3)
+4. **Requirements coverage** (required in every preset) — every core FR
    and every committed NFR gets exactly one line: how the design addresses
    it, or `deferred: <where/why>`. No requirement may be silently absent.
    Under `prototype` this folds into the single paragraph (one clause per
@@ -114,6 +115,11 @@ Coordination conventions (these replace runtime locks):
 - Tasks safe to fan out to parallel subagents are marked `[P]` after the
   checkbox. A `[P]` task may *consume* shared components but must never
   *create* one — creation is serialized by the ledger order.
+- Deferral vocabulary (fixed, so downstream stages parse it deterministically):
+  a task the operator defers is re-marked `- [~]` (never deleted), with one
+  indented line `deferred: <why> — follow-up: <where it is tracked>`; the
+  matching design.md coverage line flips to `deferred: <pointer>`. Only the
+  operator defers scope.
 - `done-when` is observable, never "code compiles in my head": e.g.
   `curl :8080/v1/links/abc → 302`, `pytest tests/test_dedup.py → 4 passed`,
   `./pipeline --replay day1 → 0 duplicate events`.

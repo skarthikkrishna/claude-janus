@@ -1,6 +1,7 @@
 ---
 name: verify
 description: Evidence-based verification against requirements.md, reconciling impact map and audit log. Use for "verify"/"validate" or when the ledger is done.
+argument-hint: "[demo]"
 ---
 
 Produce evidence, not claims. Every "pass" in this stage is backed by pasted
@@ -21,10 +22,12 @@ name the correct stage command.
 
 ## 1. Gather inputs — these and nothing more
 
-- `.janus/<feature>/requirements.md` — the FR list (top-3) and committed NFRs.
+- `.janus/<feature>/requirements.md` — the core FR list and committed NFRs.
 - `.janus/<feature>/design.md` — the **impact map and requirements-coverage
   sections only**. A requirement that design.md marks `deferred` is reported as
   deferred in the §4 table, not judged against unbuilt behavior.
+- `.janus/surfaces.md` (≤15 lines) — to cross-check surface claims against
+  deferrals in §2.
 - `git diff` of test files (paths matching `*test*`/`*spec*`) since the feature
   branch/work began.
 - `.janus/<feature>/audit.log` — **grep only, never read wholesale** (it is an
@@ -57,7 +60,43 @@ targeted grep when §3 demands a justification.
    Interactive or long-lived-session behavior is exercised via scripted
    sessions with captured transcripts (pipe scripted input through a socket
    client with a timeout); an unscripted "checked by hand" is not evidence.
-4. Apply each loaded domain card's checks to the code and behavior it flags.
+4. Cross-check `surfaces.md` against deferrals: a surface line promising
+   behavior that a `deferred:` requirement (or `[~]` ledger task) was supposed
+   to deliver is stale — report it as `stale-surface` in the §4 impact-map
+   table, never silently accept it.
+5. Apply each loaded domain card's checks to the code and behavior it flags.
+
+## 2a. Demo mode — operator-first, for time-boxed sessions
+
+Only when the operator asks (`/janus:verify demo`). This reorders §2 around
+the operator — it does not shrink coverage; §1 and §3 run in full.
+
+1. **First, before any suite runs:** boot the system for real (paste the
+   startup output) and print ONE screen — a checklist table, one row per
+   core FR and per probe-able committed NFR: `req → copy-paste probe
+   command → expected output`. The operator starts probing immediately;
+   never make them wait on your suite.
+2. **While the operator drives,** run §2's own checks concurrently in the
+   background (test suite, affected-surface drives, domain-card checks) and
+   collect their real output as usual.
+3. Record each operator-relayed result verbatim into the evidence block as
+   `observed (operator-driven): <output>`; merge the background suite's rows
+   alongside, each row labeled by who exercised it. The same requirement
+   verified both ways is corroboration, not duplication — keep both rows.
+4. A row NEITHER of you exercised is UNVERIFIED — never PASS, never quietly
+   dropped. A green demo does not soften §3: an integrity failure fails
+   verify regardless of what the operator observed.
+
+## 2b. Incremental re-verify — after a FAIL → fix loop
+
+Re-entering verify after rework does not repeat the full §2. Re-run only:
+(a) every row that FAILED last pass, (b) the done-when of each task the fix
+touched, and (c) all §3 greps (always). Prior PASS rows whose code the fix
+diff did not touch carry into the evidence block as `PASS (prior pass,
+<timestamp>)`; rows the diff touches re-run. Full §2 re-runs only on operator
+request. Never carry forward a FAIL, an UNVERIFIED, or a row whose evidence
+predates a `set-stage build` rework (those sign-offs were invalidated — the
+evidence was too).
 
 ## 3. Integrity protocols — operator-locked, never soften
 
@@ -104,7 +143,7 @@ Present exactly this, then stop:
 <ACTUAL pasted output — never "should pass" or paraphrase>
 ### Requirements
 | Req | Check performed | Result |
-| FR1..FR3, each committed NFR | <command/observation> | PASS/FAIL |
+| each core FR, each committed NFR | <command/observation> | PASS/FAIL |
 ### Impact-map reconciliation
 | Surface | design.md claim | Evidence exercised / spot-check | Result |
 ### Test integrity

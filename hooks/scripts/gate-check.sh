@@ -152,7 +152,13 @@ case "$TOOL" in
       if printf '%s' "$CMD" | grep -qE '\bgit[[:space:]]+(commit|push|merge|tag)\b'; then
         deny "gate ${STAGE}=${POLICY} is not signed off — no commits/pushes while a gate is parked. The operator approves with: approve ${STAGE}"
       fi
-      TARGETS=$(printf '%s' "$CMD" | grep -oE '(>|>>)[[:space:]]*"?[^ ;|&"]+|tee([[:space:]]+-a)?[[:space:]]+"?[^ ;|&"]+|sed[[:space:]]+-i[^;|&]*[[:space:]]"?[^ ;|&"]+$' \
+      # Strip quoted strings first: a literal < or > inside a quoted argument
+      # (e.g. grep -q '<expected line>' out.txt) is data, not a redirect —
+      # treating it as one denied legitimate read-only e2e probes. Redirects
+      # whose TARGET is itself quoted are missed by this; accepted — Bash
+      # matching is best-effort by design, Write/Edit is the strong path.
+      STRIPPED=$(printf '%s' "$CMD" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
+      TARGETS=$(printf '%s' "$STRIPPED" | grep -oE '(>|>>)[[:space:]]*"?[^ ;|&"]+|tee([[:space:]]+-a)?[[:space:]]+"?[^ ;|&"]+|sed[[:space:]]+-i[^;|&]*[[:space:]]"?[^ ;|&"]+$' \
         | sed -E 's/^(>>?|tee([[:space:]]+-a)?|sed[[:space:]]+-i[^ ]*)[[:space:]]*"?//; s/"$//' \
         | grep -vE '^(/dev/null|&[0-9]|/tmp/|/private/tmp/)' || true)
       for T in $TARGETS; do

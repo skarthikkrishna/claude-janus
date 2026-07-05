@@ -69,9 +69,26 @@ case "$CMD" in
       printf '[janus] set-stage only moves backward (rework). Forward transitions go through "advance" so gates apply.\n' >&2
       exit 1
     fi
-    janus_state_update "$SF" --arg s "$TARGET" '.stage = $s'
-    janus_log_line "$DIR" "$FEATURE" "stage moved back: $STAGE → $TARGET (rework)"
-    printf '[janus] stage: %s → %s (rework; earlier sign-offs are preserved).\n' "$STAGE" "$TARGET"
+    # Rework invalidates downstream evidence: verify/ship sign-offs carry no
+    # content hash (no staleness detection), so moving back to-or-past a stage
+    # nulls its sign-off — the evidence must be re-earned, and a cold session
+    # can never ship on a verify approval that predates the rework. The
+    # requirements/design sign-offs are preserved: their content hashes flag
+    # amendment mechanically.
+    NULLED=''
+    for S in verify ship; do
+      SI=$(janus_stage_index "$S")
+      if [ "$TI" -le "$SI" ] && [ "$(janus_signoff_at "$SF" "$S")" != "null" ]; then
+        NULLED="$NULLED $S"
+      fi
+    done
+    janus_state_update "$SF" --arg s "$TARGET" --arg n "$NULLED" \
+      '.stage = $s | .nudged = ""
+       | (if ($n | contains("verify")) then .signoffs.verify = null else . end)
+       | (if ($n | contains("ship"))   then .signoffs.ship   = null else . end)'
+    janus_log_line "$DIR" "$FEATURE" "stage moved back: $STAGE → $TARGET (rework${NULLED:+; sign-offs invalidated:$NULLED})"
+    printf '[janus] stage: %s → %s (rework; requirements/design sign-offs preserved%s).\n' \
+      "$STAGE" "$TARGET" "${NULLED:+; invalidated:$NULLED — re-earn via the pipeline}"
     ;;
 
   set-gate)

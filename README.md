@@ -76,7 +76,11 @@ working as designed, not stuck.
 
 1. `/janus:init my-feature standard` — creates `.janus/` state.
 2. `/janus:requirements` — the model interviews *you* (what must it do? how
-   fast? for whom?), writing `requirements.md` as you answer.
+   fast? for whom?), writing `requirements.md` as you answer. It forces
+   prioritization to a small **core set** of FRs — default 3, but the size is
+   yours to set ("all five are core" is a legitimate answer) — and parks the
+   rest below the line. Scope decisions are yours: the model asks, it never
+   answers its own scope questions.
 3. It presents the file and waits. Type **`approve requirements`** as a plain
    message — a hook records your sign-off before any model sees it.
 4. `/janus:design` — produces `design.md` (architecture, decisions, a
@@ -101,15 +105,31 @@ Changed your mind after a sign-off? Edit the artifact — the next banner shows
 ```
 .janus/
 ├── state.json          # machine state — hooks write it, models are denied
+├── .gitignore          # written at init: keeps per-checkout state out of merges
 ├── surfaces.md         # ≤15 lines: your system's user-facing surfaces
 └── my-feature/
     ├── requirements.md # what to build (you approved it)
     ├── design.md       # how + why, decisions, requirements coverage
     ├── tasks.md        # the ledger: ordered tasks with done-when checks
     ├── log.md          # one-line notes whenever reality diverged from plan
-    ├── handoff.md      # session snapshot for cheap /clear + resume
+    ├── handoff.md      # session snapshot for cheap /clear + restart
     └── audit.log       # hook-written record of every write — not editable
 ```
+
+### Reading the banner
+
+Every prompt carries a one-line state banner — it is how you (and the model)
+always know where the pipeline is without asking. Three you'll actually see:
+
+```
+[janus] my-feature ▸ BUILD (task 7/12) — one ledger task at a time · ⏱ 47m
+[janus] my-feature ▸ DESIGN ⏸ park (awaiting sign-off) — operator: approve design · ⏱ 12m
+[janus] my-feature ▸ BUILD (task 3/9) ⚠ design amended since sign-off — operator: approve design (re-sign) or revert · ⏱ 33m
+```
+
+Healthy and working; paused waiting for your keystroke; and something changed
+after you approved it. The trailing `⏱` is wall-clock since `init`. When the
+banner asks for something, it always names the exact thing to type.
 
 ## Commands
 
@@ -120,7 +140,7 @@ Changed your mind after a sign-off? Edit the artifact — the next banner shows
 | `/janus:requirements` | Structured FR/NFR/entities/API elicitation → `requirements.md` |
 | `/janus:design` | Architecture + decision log + task ledger → `design.md`, `tasks.md` |
 | `/janus:build` | Implement one ledger task at a time, with done-when evidence |
-| `/janus:verify` | Tests + end-to-end evidence against requirements |
+| `/janus:verify` | Tests + end-to-end evidence against requirements (`demo`: boots the system for you to probe first, runs its own suite in the background) |
 | `/janus:ship` | Pre-flight for commit/PR: diff summary, log reconciliation |
 | `/janus:gates` | View or change gate policies (loosening is operator-only) |
 | `/janus:handoff` | Snapshot session context so `/clear` and model swaps are cheap |
@@ -164,11 +184,33 @@ requirements; `design.md` + `tasks.md` for design). If the artifact changes
 afterward — new scope arriving mid-build is the normal case — the banner and
 `/janus:status` show `⚠ amended since sign-off — re-approve or revert` until
 you re-type `approve <stage>`, which re-signs against the current content.
+Ticking ledger checkboxes (`[ ]` → `[x]`/`[~]`) is bookkeeping, not amendment:
+the design hash normalizes checkbox state before comparing, so a normal build
+loop — including a `/clear` restart mid-build — never trips the flag; only
+real ledger edits (task text added, changed, removed) do.
 The flag is advisory: it never blocks, it makes silent drift impossible. The
 build skill pairs with it — new mid-build scope is appended to
 `requirements.md` under an `Amended` line, flagged, re-approved by you, and
 turned into a new ledger task; it is never silently absorbed into work in
 flight.
+
+**Two staleness mechanisms, on purpose** — both answer the same question,
+*does this sign-off still describe reality?*, with a mechanism rather than
+with the model remembering to mention it:
+
+| Sign-off | It approves | Goes stale when | What happens |
+|----------|-------------|-----------------|--------------|
+| `requirements`, `design` | a **document** (content hash stored at approval) | the artifact is edited afterward (checkbox ticks exempt) | banner shows `⚠ amended` until you re-approve or revert |
+| `verify`, `ship` | **evidence** of behavior (nothing meaningful to hash) | rework — `set-stage` moves back to-or-past the stage | sign-off nulled mechanically; re-earned through re-verify |
+
+**Deferring scope has a fixed vocabulary** so downstream stages parse it
+instead of guessing: a deferred ledger task keeps its line, re-marked `- [~]`
+with an indented `deferred: <why> — follow-up: <pointer>`, and its
+requirement's coverage line in `design.md` flips to `deferred:`. Verify then
+reports the requirement as deferred (never "failed"), and ship's review pass
+is handed the recorded deferrals up front so it reports them as accepted
+risk instead of re-litigating scope you already settled. Only the operator
+defers.
 
 ## Presets
 
@@ -183,6 +225,52 @@ Presets are per feature: a throwaway UI spike can run `prototype` while the
 payment path in the same repo runs `strict`. Artifact depth scales with the
 preset too — `prototype` requirements are ~10 lines, not a spec document.
 
+## Time-boxed sessions
+
+Some sessions run against a clock — a spike, a live demo, a pairing hour.
+Two observations from testing drive the support for them:
+
+- **The model has no mechanical sense of scale.** Left to free prose it will
+  assert compliance while well over a limit, and it never notices wall-clock
+  at all. So the banner carries both signals mechanically: an
+  elapsed clock (`· ⏱ 47m`) on every prompt, and a `⚠ req 164L>150L` flag
+  whenever `requirements.md` exceeds its ceiling. The ceiling is 120 lines
+  + 10 per core FR (150 at the default core of 3) — it scales because the
+  core set is yours to size, and a wide core legitimately needs more lines.
+  The cure for overage is trimming prose, never silently cutting scope.
+- **Exhaustive verification is the most expensive stage.** When the clock
+  matters, `/janus:verify demo` reorders verify around *you* rather than
+  shrinking it: the system boots and a one-screen checklist prints first —
+  requirement → copy-paste probe command → expected output — so you are
+  interacting within seconds, while the model runs its own suite in the
+  background and merges both result sets into the evidence block, each row
+  labeled by who exercised it. A row neither of you exercised is reported
+  UNVERIFIED, never PASS, and the audit-integrity checks always run in
+  full. On re-verify after a fix, only failed rows and touched code re-run;
+  prior passes carry forward with their timestamps.
+
+## Parallel features: one worktree each
+
+Run parallel features as one git worktree per feature, one pipeline per
+checkout — there is deliberately no multi-feature state schema. Hooks
+resolve state from the working directory, so each worktree gets its own
+`state.json`, banner, and audit trail; a parked gate in one worktree never
+blocks writes in another. The merge back is clean because `init` writes a
+`.janus/.gitignore` for the two files that must never merge: `state.json`
+(per-checkout pipeline state) and `.hooks-observed` (a liveness stamp
+rewritten on every prompt). Feature artifact directories merge trivially —
+disjoint paths — and `.janus/surfaces.md` stays tracked on purpose: two
+branches disagreeing about what the system's surfaces are is a real
+conflict a human should resolve, not noise to suppress.
+
+Because state is untracked, it never arrives via git either: a fresh
+worktree starts with its own `/janus:init` (a few seconds), and merging a
+finished feature back can never overwrite the receiving checkout's pipeline
+state. `state.json` lives at `.janus/` root — not inside the feature
+directory — because it answers a per-*checkout* question ("which feature is
+this checkout running, at which stage, with which gates"), not a
+per-feature one.
+
 ## What the hooks do
 
 All enforcement is deterministic shell (`hooks/hooks.json`), keyed off
@@ -195,7 +283,9 @@ All enforcement is deterministic shell (`hooks/hooks.json`), keyed off
   `git commit/push/merge/tag` under a parked gate; appends an unforgeable
   audit line per write, tagged with matched domains and test-assertion changes.
 - **UserPromptSubmit** (`prompt-banner.sh`): injects a one-line stage banner
-  into every prompt and applies operator keystrokes (`approve <stage>`,
+  into every prompt — feature, stage, ledger position, elapsed wall-clock
+  since init, plus advisory flags (stale sign-off, requirements over its
+  ceiling) — and applies operator keystrokes (`approve <stage>`,
   `gates <stage>=<policy>`) before the model runs — sign-offs cannot be forged
   by the model, which never triggers this event. Sign-offs carry a content
   hash of the approved artifacts; the banner flags any post-approval
@@ -243,6 +333,23 @@ loaded-bytes-per-session, not completeness-on-disk:
   `.janus/surfaces.md` naming the system's user-facing surfaces, e.g. "the
   operator dashboard plus a public API plus the nightly backfill job").
   Anything a grep can rediscover is not worth a permanent context tax.
+- **Mechanical signals beat self-assessment.** Anywhere the harness needs a
+  judgment call it can compute, it computes it: staleness is a content hash,
+  not the model recalling what changed; enforcement liveness is a stamp file,
+  not the model asserting hooks are active; line counts and elapsed time are
+  banner arithmetic, not estimates. Under test, the same model that pasted
+  honest failing output in verify also confidently claimed a file was "within
+  the ceiling" while 40 lines over — free-prose self-reports fail exactly
+  when convenient, so nothing rides on them.
+- **Recovery paths never bypass gates.** Every "get back on track" mechanism
+  reuses the same primitives instead of adding a privileged escape hatch.
+  `/clear` recovery is a SessionStart re-orientation from `handoff.md` —
+  there is deliberately no `resume` command, because a command that cleared
+  a stale-sign-off flag to smooth the restart would be a sign-off forged by
+  another name. Rework is `set-stage` backward, which *invalidates* the
+  downstream evidence sign-offs rather than trusting them. And a parked gate
+  reminds exactly once, then waits silently: blocking is decoupled from
+  interrupting, and silence is never consent.
 
 ## Known limit: trigger matching is diff-scoped
 
@@ -303,7 +410,8 @@ enforcement, run `bootstrap.sh` and start a new session from the project root.
 | Status says ADVISORY ONLY but I installed hooks | Hooks haven't stamped the liveness file in this project yet (or >10 min ago). Start a fresh session from the project root; if it persists, the environment can't run hooks — see Degraded mode. |
 | Banner shows `⚠ amended since sign-off` | Someone (you or the model) edited an approved artifact. Read the change, then `approve <stage>` to re-sign — or revert the edit. |
 | `[janus] WARNING: jq not found` | Install `jq`. Until then enforcement is inactive (loudly — never silently). |
-| I need to undo a stage | Rework is built in: `state-tool.sh set-stage <earlier-stage>` (backward only). Forward movement always goes through the gates. |
+| I need to undo a stage | Rework is built in: `state-tool.sh set-stage <earlier-stage>` (backward only). Moving back to-or-past `verify` invalidates the verify/ship sign-offs — the evidence must be re-earned. Forward movement always goes through the gates. |
+| Where's the resume command? | Deliberately absent. After `/clear`, SessionStart re-orients from `handoff.md` automatically, and routine build bookkeeping (ticking checkboxes) doesn't stale the design sign-off — so the happy-path restart costs zero keystrokes. If the banner *does* show `⚠ amended` after a restart, something real changed; the re-approve is the guardrail working, and no command will ever clear it for you. |
 
 ## Requirements
 

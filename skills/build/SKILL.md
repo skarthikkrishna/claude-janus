@@ -110,6 +110,16 @@ operator introduces a new FR/NFR mid-build:
 
 Then resume the per-task protocol; the in-flight task finishes as designed.
 
+## Deferring a task
+
+Only on an explicit operator decision — never propose-and-self-approve. Mark
+the task `- [~]` (keep its line), add one indented line
+`deferred: <why> — follow-up: <where it is tracked>`, flip its requirement's
+design.md coverage line to `deferred: <pointer>`, and append one `log.md`
+line. `[~]` drops out of the banner's task count; verify reports the
+requirement as deferred and ship's review treats recorded deferrals as
+accepted risk, so the vocabulary must be exact.
+
 ## Code style
 
 Match the surrounding repo's conventions — naming, structure, test framework,

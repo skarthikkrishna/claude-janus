@@ -99,6 +99,33 @@ for S in requirements design; do
   fi
 done
 
+# Advisory ceiling flag (requirements stage only): the model has no mechanical
+# line-count sense and will assert compliance while over. Ceiling scales with
+# the operator-set core size: 120 + 10 per core FR (150 at the default 3).
+RF="$DIR/.janus/$FEATURE/requirements.md"
+if [ "$STAGE" = "requirements" ] && [ -f "$RF" ]; then
+  RLINES=$(wc -l < "$RF" | tr -d '[:space:]')
+  # Core size = distinct FRn tokens above "Below the line" (NFRs masked out).
+  CORE=$(awk 'tolower($0) ~ /below the line/ {exit} {print}' "$RF" 2>/dev/null \
+    | sed 's/NFR[0-9][0-9]*//g' | grep -oE 'FR[0-9]+' | sort -u | wc -l | tr -d '[:space:]')
+  [ "${CORE:-0}" -ge 3 ] || CORE=3
+  CEIL=$((120 + 10 * CORE))
+  case "$RLINES" in *[!0-9]*|'') ;; *)
+    [ "$RLINES" -gt "$CEIL" ] && BANNER="$BANNER ⚠ req ${RLINES}L>${CEIL}L — trim prose, not scope"
+  esac
+fi
+
+# Elapsed wall-clock since init — the signal a time-boxed session dies without.
+STARTED=$(jq -r '.startedAt // empty' "$SF")
+case "$STARTED" in
+  ''|*[!0-9]*) ;;
+  *)
+    MINS=$(( ($(date +%s) - STARTED) / 60 ))
+    if [ "$MINS" -ge 60 ]; then ELAPSED="$((MINS / 60))h$((MINS % 60))m"; else ELAPSED="${MINS}m"; fi
+    BANNER="$BANNER · ⏱ $ELAPSED"
+    ;;
+esac
+
 jq -n --arg ctx "[janus] ${NOTE_LINE}${BANNER}" '{
   hookSpecificOutput: {
     hookEventName: "UserPromptSubmit",

@@ -32,9 +32,23 @@ Inputs: the git diff, `.janus/<feature>/log.md`, and the decision entries of
    `/security-review` when the diff touches auth, secrets, input handling, or
    network boundaries) — this catches what build's reuse-before-create rule
    missed. Run it if accepted; include its findings in the evidence below.
+   Two framing rules so the review doesn't burn time re-litigating settled
+   scope or a missing remote:
+   - **Feed it the accepted-risk list first:** requirements.md's "Below the
+     line" items, every `deferred:` line in design.md's requirements
+     coverage, and any `[~]` deferred ledger tasks. A finding that matches a
+     recorded deferral is reported as `accepted risk (deferred by decision)`,
+     separated from real defects — only the operator may promote it back
+     into scope.
+   - **No upstream?** If `git rev-parse --verify -q origin/HEAD` fails
+     (greenfield repo, foreign env), don't let the review diff against
+     `origin/HEAD` and error out — point it at the working tree / the diff
+     since the first commit instead.
    Real defects found → rework:
-   `sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" set-stage build`,
-   then end by naming the failing item as the next ledger task.
+   `sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/state-tool.sh" set-stage build`
+   (this also invalidates the verify/ship sign-offs — re-verify is not
+   optional after the fix), then end by naming the failing item as the next
+   ledger task.
 
 Present the result as one compact **pre-flight evidence block**: diff summary,
 reconciliation outcome, review findings (or "review declined"). Actual command
@@ -62,7 +76,7 @@ Once the gate is satisfied:
    as your own change; `.janus/` files may be committed as-is if the repo
    tracks them.
 2. Push / open the PR / run the deploy step the operator asked for — nothing
-   more. PR description = the pre-flight evidence block plus the top-3 FRs it
+   more. PR description = the pre-flight evidence block plus the core FRs it
    satisfies (one line each, from the verify evidence already in hand).
 
 End by reporting what shipped (commit hash, PR URL) and naming the next
