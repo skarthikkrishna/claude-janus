@@ -23,7 +23,7 @@ name the correct stage command.
 
 - `.janus/<feature>/requirements.md` — the FR list (top-3) and committed NFRs.
 - `.janus/<feature>/design.md` — the **impact map and requirements-coverage
-  sections only**. A requirement design.md marks `deferred` is reported as
+  sections only**. A requirement that design.md marks `deferred` is reported as
   deferred in the §4 table, not judged against unbuilt behavior.
 - `git diff` of test files (paths matching `*test*`/`*spec*`) since the feature
   branch/work began.

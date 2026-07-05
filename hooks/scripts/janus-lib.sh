@@ -157,8 +157,11 @@ janus_write_signoff() { # $1 = state file, $2 = stage, $3 = optional note, $4 = 
 
 # --- sign-off content hash (advisory staleness detection) ---------------------
 # What is hashed: requirements → requirements.md; design → design.md AND
-# tasks.md concatenated in that order (one combined value — a missing file
-# contributes empty input). Hash = POSIX cksum, formatted "<crc>-<bytes>".
+# tasks.md, each file cksum'd SEPARATELY and the per-file values joined with
+# "." in that order (a missing file hashes as empty input). One hash over the
+# concatenated bytes would be blind to content moved across the file boundary
+# — including deleting tasks.md after appending its bytes to design.md.
+# Per-file value = POSIX cksum, formatted "<crc>-<bytes>".
 # The hash lives inside the signoff object; it is DISPLAY-ONLY (banner/status
 # staleness markers) and never gates anything. If cksum is missing, warn
 # loudly and return 1 — callers write the sign-off without a hash (fail open).
@@ -172,15 +175,28 @@ janus_artifact_hash() { # $1 = project dir, $2 = feature, $3 = stage (requiremen
     design)       set -- "$1/.janus/$2/design.md" "$1/.janus/$2/tasks.md" ;;
     *) return 1 ;;
   esac
-  cat "$@" 2>/dev/null | cksum | awk '{print $1 "-" $2}'
+  _out=''
+  for _f in "$@"; do
+    _out="${_out}${_out:+.}$(cat "$_f" 2>/dev/null | cksum | awk '{print $1 "-" $2}')"
+  done
+  printf '%s\n' "$_out"
 }
 
 # Exit 0 iff the stage is signed off WITH a hash and the current artifact
 # content no longer matches it (i.e. amended since sign-off). Signed without
-# a hash, unsigned, or hashing unavailable → 1 (not stale; advisory only).
+# a hash, unsigned, or hashing unavailable → 1 (not stale; advisory only) —
+# but "unavailable" must never be silent: if a hash is stored and cksum has
+# since vanished, warn loudly (once per process) that detection is inactive.
 janus_signoff_stale() { # $1 = project dir, $2 = state file, $3 = stage
   _h=$(jq -r --arg s "$3" '.signoffs[$s].hash // ""' "$2" 2>/dev/null) || return 1
   [ -n "$_h" ] || return 1
+  if ! command -v cksum >/dev/null 2>&1; then
+    if [ -z "${_JANUS_CKSUM_WARNED:-}" ]; then
+      _JANUS_CKSUM_WARNED=1
+      printf '[janus] WARNING: cksum not found — sign-off staleness detection is INACTIVE.\n' >&2
+    fi
+    return 1
+  fi
   _cur=$(janus_artifact_hash "$1" "$(janus_feature "$2")" "$3" 2>/dev/null) || return 1
   [ "$_cur" != "$_h" ]
 }
