@@ -365,6 +365,16 @@ Skill bodies, injected banners, and every artifact the model reads all consume
 the same context window the actual work needs. So the design optimizes
 loaded-bytes-per-session, not completeness-on-disk:
 
+- **Two economies, not one.** The model's context window has a mirror
+  constraint: the operator's comprehension bandwidth. A harness that
+  optimizes only the first produces an agent that iterates faster than a
+  human can track — confidently narrating wrong hypotheses, restarting
+  servers mid-use, resolving questions it had itself marked "awaiting the
+  operator". Every pacing rule here (per-task cadence, the
+  surprising-failure checkpoint, eval cards, announce-before-restart)
+  spends a few model tokens to keep the human's mental model current —
+  the cheaper currency buying the scarcer one.
+
 - **Trigger routing beats nesting everything into always-loaded docs.**
   Domain knowledge lives in eight standalone cards (`cards/*.md`), routed by
   a regex trigger table. A session editing a chart component never pays for

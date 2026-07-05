@@ -56,6 +56,12 @@ The header timestamp is READ, never composed: run
 the header against the file's mtime and warns the next session when they
 disagree by more than 5 minutes — a composed timestamp gets flagged.
 
+**Open questions are operator-owned.** Writing a question here classifies it
+as awaiting the operator — no session (this one included) answers it itself
+afterward. It resolves only off an explicit operator disposition, or an
+operator instruction that unambiguously subsumes it; either way the log.md
+line says which. If subsumption is arguable, it isn't subsumption — ask.
+
 ## Self-containment rule (the point of the file)
 
 Convert every relative reference into a statement that stands alone — the

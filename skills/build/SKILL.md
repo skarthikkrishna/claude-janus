@@ -71,6 +71,9 @@ is never assumed. The operator may grant a batch ("run through T8"): honor
 it without stopping between those tasks, but ANY scope change, deferral, or
 handoff during the batch re-arms the per-task stop — a scope decision is an
 answer about what is in and out, never a work order to build it all now.
+A batch grant also never answers an open question recorded in handoff.md —
+those are operator-owned; treating the batch as subsuming one is a claim to
+state and log, and if it's arguable, stop and ask instead.
 Under `prototype` the loop is autonomous.
 
 While the banner shows `⏸ handoff written — awaiting /clear`: hold. Answer
