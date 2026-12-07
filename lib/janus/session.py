@@ -159,7 +159,7 @@ def bind(environ, sid, text, *, cwd=None, now=None):
     with lease_lock(pd):
         mine = read_lease(pd, sid)
         if not home.workspace_json.exists():
-            lease = write_lease(pd, sid, workspace=ws, feature=None, intake=text or None)
+            lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None, intake=text or None)
             from janus import workspace
             found = []
             if cwd and not workspace.draft_path(home).exists():
@@ -181,24 +181,24 @@ def bind(environ, sid, text, *, cwd=None, now=None):
             slug = features[0][0]
         elif len(features) > 1 and not text:
             names = ", ".join(s for s, _ in features[:4])
-            lease = write_lease(pd, sid, workspace=ws, feature=None)
+            lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None)
             return Bound(lease, "several open features: type /janus <slug> (%s)" % names)
         if slug is None:
-            lease = write_lease(pd, sid, workspace=ws, feature=None, intake=text or None)
+            lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None, intake=text or None)
             return Bound(lease, "no open feature: intake staged" if text else
                          "no open feature: type /janus <what to change>")
-        holder = _holder(pd, ws, slug, exclude=sid)
+        holder = _holder(pd, home, slug, exclude=sid)
         if holder:
             hsid, hlease = holder
             if hlease.get("transferable") or not (is_live(pd, hsid, now) or open_agents(pd, hsid)):
                 write_lease(pd, hsid, **dict(hlease, state="detached"))
                 _record(home, slug, sid, "lease_transferred", {"from": hsid})
             else:
-                lease = write_lease(pd, sid, workspace=ws, feature=slug, state="detached",
+                lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=slug, state="detached",
                                     held_by=hsid)
                 return Bound(lease, "feature %s is held by another live session; this "
                              "session is read-only" % slug, feature=slug)
-        lease = write_lease(pd, sid, workspace=ws, feature=slug, state="active")
+        lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=slug, state="active")
         if not (mine and mine.get("feature") == slug and mine.get("state") == "active"):
             _record(home, slug, sid, "bound", {})
         state = ledger.Ledger(home.feature(slug), fold=machine.FOLD).view().state
@@ -207,10 +207,13 @@ def bind(environ, sid, text, *, cwd=None, now=None):
     return Bound(lease, "bound to %s" % slug, feature=slug, state=state)
 
 
-def _holder(pd, ws, slug, *, exclude):
+def _holder(pd, home, slug, *, exclude):
+    """Another active lease on the same feature of the same state home. Leases from
+    different janus roots share one plugin-data dir, so the home path is compared,
+    not only the workspace name (found by live tracer one)."""
     for s, lease in leases(pd).items():
-        if s != exclude and lease.get("workspace") == ws and lease.get("feature") == slug \
-                and lease.get("state") == "active":
+        if s != exclude and lease.get("home") == str(home.path) \
+                and lease.get("feature") == slug and lease.get("state") == "active":
             return s, lease
     return None
 
@@ -218,6 +221,13 @@ def _holder(pd, ws, slug, *, exclude):
 def _record(home, slug, sid, ev, data):
     ledger.Ledger(home.feature(slug), fold=machine.FOLD, session=sid).transact(
         lambda st: ledger.event(ev, data))
+
+
+def home_of(lease, environ):
+    """The state home a lease was bound in (its recorded path; older leases: by name)."""
+    if lease.get("home"):
+        return paths.StateHome(lease["home"])
+    return paths.state_home(lease["workspace"], environ)
 
 
 def summary(environ, lease, limit=3000):
@@ -228,7 +238,7 @@ def summary(environ, lease, limit=3000):
     elif not slug:
         text = "janus: bound to workspace %s, no feature yet." % ws
     else:
-        st = ledger.Ledger(paths.state_home(ws, environ).feature(slug), fold=machine.FOLD).view().state
+        st = ledger.Ledger(home_of(lease, environ).feature(slug), fold=machine.FOLD).view().state
         a = machine.next_action(st)
         park = " (parked: %s)" % st["park"]["reason"] if st["park"] else ""
         text = "janus: bound to feature %s, stage %s%s. Next: %s." % (slug, st["stage"], park, a.text)

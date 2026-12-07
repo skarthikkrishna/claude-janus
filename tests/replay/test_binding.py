@@ -143,6 +143,26 @@ class LeaseTest(Base):
         pre, _ = FakeActor(self.r, a).bash("ls")
         self.assertTrue(pre.denied)
 
+    def test_two_janus_roots_do_not_share_a_lease(self):
+        """Found by live tracer one: leases from different janus roots live in one
+        plugin-data dir; same workspace name and slug must not collide."""
+        self.register()
+        self.feature("fix")
+        a = self.session()
+        self.r.feed(a.user_prompt("/janus"))
+        other_root = self.ws.base / "janus-two"
+        r2 = Replay(self.ws, env={"JANUS_HOME": str(other_root)})
+        home2 = paths.state_home("default", r2.env).ensure()
+        store.write_json(home2.workspace_json, "workspace", {"name": "default", "repos": []})
+        ledger.Ledger(home2.feature("fix"), fold=machine.FOLD).transact(
+            lambda st: machine.intake_small(st, feature_id="f1", slug="fix", repo="app",
+                                            checks_approved=True))
+        b = self.session()
+        r2.feed(b.user_prompt("/janus"))
+        self.assertEqual(session.read_lease(self.pd, b.session_id)["state"], "active")
+        self.assertEqual(session.read_lease(self.pd, a.session_id)["state"], "active")
+        self.assertEqual(session.read_lease(self.pd, b.session_id)["home"], str(home2.path))
+
     def test_open_agent_keeps_a_stale_lease(self):
         self.register()
         self.feature("fix")

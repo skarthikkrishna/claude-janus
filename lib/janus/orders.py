@@ -102,7 +102,7 @@ def request(payload, ctx, args):
     lease = session.read_lease(ctx.plugin_data, sid)
     if not lease or not lease.get("feature"):
         return Decision.deny("janus: this session is not bound to a feature. " + STOP), ""
-    home = paths.state_home(lease["workspace"], ctx.environ)
+    home = session.home_of(lease, ctx.environ)
     L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid,
                       actor=payload["agent_id"])
     try:
@@ -153,6 +153,52 @@ def request(payload, ctx, args):
     draft_dir(home, tok).mkdir(parents=True, exist_ok=True)
     store.write_text(order_file(home, tok), text)
     return Decision(), text
+
+
+STATUSES = ("done", "needs_decision", "needs_context", "test_defect", "env_blocked")
+
+
+def read_status(home, tok):
+    """The agent's status.json (8.3, D6): (status, note) or None if absent or malformed."""
+    try:
+        doc = store.read_json(draft_dir(home, tok) / "status.json")
+    except (store.StoreError, ValueError):
+        return None
+    if not isinstance(doc, dict) or doc.get("status") not in STATUSES:
+        return None
+    return doc["status"], str(doc.get("note", ""))[:2000]
+
+
+def stop(payload, ctx, lease):
+    """SubagentStop for an agent holding an order. TRACER STEP (P1-T1): records
+    order_completed from status.json; no checks, reconcile or advance. P1-18
+    replaces this with the full stop pipeline (8.4)."""
+    if not lease.get("feature"):
+        return Decision()
+    from janus import fences
+    home = session.home_of(lease, ctx.environ)
+    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+                      session=payload.get("session_id"), actor=payload["agent_id"])
+    tok = fences.held_order(L.view().state, payload["agent_id"])
+    if tok is None:
+        return Decision()  # no held order: allow, the ledger has nothing to add
+    got = read_status(home, tok)
+    if got is None:
+        if payload.get("stop_hook_active"):
+            got = ("wrong_output", "no valid status.json")
+        else:
+            return Decision.block("janus: before you stop, write %s/status.json as "
+                                  "{\"status\": \"done\", \"note\": \"...\"}."
+                                  % draft_dir(home, tok))
+    status, note = got
+
+    def guard(state):
+        o = state["orders"].get(tok)
+        if not o or o["status"] != "released":
+            return None
+        return ledger.event("order_completed", {"token": tok, "status": status, "note": note})
+    L.transact(guard)
+    return Decision()
 
 
 def _refuse(L, tok, why):

@@ -15,7 +15,7 @@ Not yet: the hook-counted turn cap (P1-19), in-place extras (P2-12).
 import os
 import re
 
-from janus import ledger, machine, orders, paths, requests
+from janus import ledger, machine, orders, paths, requests, session
 from janus.hook.decision import Decision
 
 D13_WORDS = ("push", "commit", "gh", "remote", "fetch", "pull")
@@ -61,7 +61,7 @@ def check(payload, ctx, lease):
         return Decision.allow()
     if not lease.get("feature"):
         return Decision.deny("janus: no feature is bound; an agent may do nothing here. Stop now.")
-    home = paths.state_home(lease["workspace"], ctx.environ)
+    home = session.home_of(lease, ctx.environ)
     st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
     tok = held_order(st, agent_id)
 

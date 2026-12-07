@@ -39,8 +39,9 @@ class ScaffoldTest(unittest.TestCase):
             self.assertEqual(out.returncode, 0, out.stderr)
 
     def test_no_v1_tree(self):
-        for gone in ("skills", "hooks/scripts", "cards", "bootstrap.sh"):
+        for gone in ("hooks/scripts", "cards", "bootstrap.sh"):
             self.assertFalse((ROOT / gone).exists(), gone)
+        self.assertEqual(sorted(p.name for p in (ROOT / "skills").iterdir()), ["janus"])
 
     def test_run_sh_refuses_old_python(self):
         with tempfile.TemporaryDirectory() as d:

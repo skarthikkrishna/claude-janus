@@ -1,0 +1,30 @@
+{
+  "events": [
+    "feature_created",
+    "prepared",
+    "order_authorised",
+    "bound",
+    "order_released",
+    "order_completed"
+  ],
+  "readme_first_line": "# work (tracer ok)",
+  "status_json": [
+    "done",
+    "Changed first line of README.md from # work to # work (tracer ok). No other changes."
+  ],
+  "order_file": true,
+  "bind": {
+    "is_error": false,
+    "num_turns": 1,
+    "total_cost_usd": 0.00155013,
+    "duration_ms": 1341,
+    "result": "janus: bound to tracer"
+  },
+  "spawn": {
+    "is_error": false,
+    "num_turns": 2,
+    "total_cost_usd": 0.004868865,
+    "duration_ms": 8378,
+    "result": "The builder finished: it changed the first line of README.md to `# work (tracer ok)` and wrote a status file marked `done`."
+  }
+}
