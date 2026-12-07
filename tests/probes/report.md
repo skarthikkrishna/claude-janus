@@ -71,11 +71,30 @@ Run by the operator in a new desktop Code session. Steps 8–12 were not reached
 
 Also observed: desktop fires `SubagentStop` for its own internal agents with an empty `agent_type` (five in this short session, some carrying text such as `Blue`), confirming that the `SubagentStop` handler must pass non-janus agents through (spec 7.2).
 
+## Operator sheet, desktop surface (P0-06), 2026-12-07, steps 7–12 (re-run)
+
+Steps 7, 8, 9 and 11 were run by the operator in the same desktop session; step 12 was driven by the agent through cross-session messages to that session; step 10 was not run. Evidence: `evidence/p06-desktop-2/`.
+
+**The session was in auto permission mode throughout** (`permission_mode: auto` on every payload), and step 8 wrote into a worktree the model created itself, not the probe's `wt`, so the probe's allow rule never fired. Steps 8–10 therefore say nothing about 0.9 on desktop: auto mode made the decisions.
+
+| Probe | Answer on desktop |
+|---|---|
+| 0.11 | **Same as the Bash tool**: identical 24 `PATH` entries and toolchain; only `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `CLAUDE_PROJECT_DIR` differ. |
+| 0.9 | **Not answered** (auto mode; rule not exercised). Needs a re-run in manual mode with the exact prompts from `prompts.txt`. |
+| `Workflow` confirmation | **The hook returned `allow` and desktop still asked** ("Claude needs your permission to use Workflow", a `permission_prompt` notification), in auto mode. On terminal, in manual mode, the same allow suppressed it. Until a manual-mode desktop run says otherwise, assume every grant costs one operator click on desktop. |
+| 0.3 cross-session, scheduled | Same as terminal: the row is never present at hook time (9 prompts); afterwards the cross-session row carries `origin.kind: peer`, `promptSource: system`, `isMeta: true`; the scheduled tick `promptSource: system`, `isMeta: true` and no `origin`. The tick's hook payload is bare text, as on terminal. |
+
+Also observed:
+
+- **The desktop app adds its own tools to the main thread** and the model calls them every turn: `mcp__ccd_turn__update_plan` and `mcp__ccd_turn__wrap_up` appear in `PreToolUse`. Spec 7.6's allowlist would deny them, and three denials park the feature (`denials`), so a bound desktop session would park on its first turn. The allowlist needs a rule for host-app tools that only render UI.
+- **Workflow agents hand back through a `SubagentHandback` tool** (`PreToolUse` with `{"message": "wf-two"}`) before `SubagentStop`; the role fences of 8.5 must allow it.
+- **`CronCreate` writes into the session's directory**: `<session dir>/.claude/scheduled_tasks.lock` appeared when the job was scheduled and stayed after `CronDelete`. In a bound session the cron tools are denied by 7.6; outside one, an operator's `/loop` in a main checkout leaves this file (git reports it ignored here only because of the operator's global ignore).
+
 ## Not run here
 
 | Probe | Why | Where |
 |---|---|---|
 | 0.1 | The operator's alone | `operator-sheet.md` |
-| Desktop steps 7–12 (0.11 Bash side, 0.9, 0.3 cross-session and `/loop`); all of IDE | Need the operator's hands: the desktop app is the agent's own host, and an IDE accepts clicks only from the agent | `operator-sheet.md` (P0-06) |
+| Desktop 0.9 in manual mode (steps 8–10); all of IDE | Need the operator's hands: the desktop app is the agent's own host, and an IDE accepts clicks only from the agent | `operator-sheet.md` (P0-06) |
 | 0.13, gateway half of 0.12 | Need a managed machine and a gateway | P0-07: not available yet as of 2026-12-06 |
 | 0.10, local half of 0.12 | Start of Phase 2 (P2-01) | — |

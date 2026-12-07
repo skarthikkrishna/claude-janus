@@ -19,7 +19,7 @@ At the very end, remove it with `claude plugin uninstall probe@janus-probe-kit` 
 ## Per surface
 
 1. From any directory: `~/Documents/Development/GitHub/claude-janus/.claude/worktrees/janus-v2/tests/probes/operator.sh start <terminal|desktop|ide>`. (The scripts exist only on the `janus-v2` branch; the main checkout is on `main` and still has v1.) It prints the session directory (`~/janus-probe-runs/<surface>/work`) and writes `~/janus-probe-runs/<surface>/prompts.txt`: every prompt below, with the paths already filled in.
-2. Open a **new** session in the session directory: terminal `cd ~/janus-probe-runs/terminal/work && claude`; desktop, a new Code session on that folder; IDE, open that folder and start Claude there. Default permission mode.
+2. Open a **new** session in the session directory: terminal `cd ~/janus-probe-runs/terminal/work && claude`; desktop, a new Code session on that folder; IDE, open that folder and start Claude there. **Switch it to the manual (default) permission mode before step 1** and check the mode indicator says so: in auto mode the 0.9 answers mean nothing.
 3. Paste the prompts from `prompts.txt` in order; the table below says what to look for at each step. Fill the result table as you go. Leave other Claude sessions idle until step 4: while armed, every session on the machine records and obeys the probe rules.
 4. `~/Documents/Development/GitHub/claude-janus/.claude/worktrees/janus-v2/tests/probes/operator.sh finish <surface>`. It disarms the kit, records the footprint, and copies sanitised evidence into `tests/probes/evidence/p06-<surface>/` (or `-2`, `-3` for a re-run; earlier runs are kept).
 
@@ -51,11 +51,11 @@ Terminal was run by the agent on 2026-12-07 (details in `report.md`). Its step 4
 | 0.4 session title changed | no | — | |
 | 0.2 dialog showed the replaced question | only without `allow` (see report) | yes | |
 | 0.2 timeout behaviour (closed after how long / no timeout) | no timeout (180 s) | no timeout | |
-| 0.9 prompt for main-thread Write in the outside worktree | no | | |
-| 0.9 prompt for main-thread Bash there | no | | |
-| 0.9 prompt for the agent's write / shell | no / no | | |
-| 0.9 prompt during the workflow | yes without a hook allow; no with one | | |
-| 0.3 cross-session message possible | yes | | |
+| 0.9 prompt for main-thread Write in the outside worktree | no | not tested (auto mode) | |
+| 0.9 prompt for main-thread Bash there | no | not tested (auto mode) | |
+| 0.9 prompt for the agent's write / shell | no / no | not run | |
+| 0.9 prompt during the workflow | yes without a hook allow; no with one | **yes, despite the hook allow** (auto mode) | |
+| 0.3 cross-session message possible | yes | yes | |
 
 | 0.1 mode | Main thread blocked | Sub-agent blocked |
 |---|---|---|

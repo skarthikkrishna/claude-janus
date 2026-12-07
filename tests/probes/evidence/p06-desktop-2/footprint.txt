@@ -1,0 +1,10 @@
+== work status
+!! .claude/
+== wt status
+== .claude dirs
+/probe/work/.claude
+== work config
+core.repositoryformatversion=0
+core.filemode=true
+core.bare=false
+core.logallrefupdates=true

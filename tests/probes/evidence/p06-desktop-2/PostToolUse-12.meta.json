@@ -1,0 +1,262 @@
+{
+ "event": "PostToolUse",
+ "n": 12,
+ "t_start": 1796676100.4539156,
+ "pid": 1244421,
+ "cwd": "/probe/work",
+ "env_present": {
+  "PATH": true,
+  "HOME": true,
+  "SHELL": true,
+  "SSH_AUTH_SOCK": false,
+  "GPG_TTY": false,
+  "GPG_AGENT_INFO": false,
+  "GIT_ASKPASS": false,
+  "SSH_ASKPASS": false,
+  "GIT_TERMINAL_PROMPT": false,
+  "GIT_SSH_COMMAND": false,
+  "CLAUDE_PLUGIN_ROOT": true,
+  "CLAUDE_PLUGIN_DATA": true,
+  "CLAUDE_PROJECT_DIR": true,
+  "CLAUDE_ENV_FILE": false,
+  "CLAUDECODE": true,
+  "CLAUDE_CODE_ENTRYPOINT": true,
+  "TERM": true,
+  "VSCODE_PID": false,
+  "TERM_PROGRAM": false,
+  "NVM_DIR": false,
+  "VIRTUAL_ENV": false,
+  "JANUS_HOME": false
+ },
+ "path_entries": 24,
+ "tools": {
+  "git": true,
+  "node": true,
+  "npm": true,
+  "python3": true,
+  "ssh": true,
+  "gpg": true,
+  "gh": true,
+  "make": true
+ },
+ "transcript": {
+  "path_given": true,
+  "exists": true,
+  "bytes": 656570,
+  "tail": [
+   {
+    "type": "assistant",
+    "uuid": "00000000-0000-4000-8000-000000000013",
+    "parentUuid": "00000000-0000-4000-8000-000000000012",
+    "isSidechain": false,
+    "userType": "external",
+    "entrypoint": "claude-desktop",
+    "keys": [
+     "advisorModel",
+     "apiBlockIndex",
+     "cwd",
+     "dataFlowOn",
+     "effort",
+     "entrypoint",
+     "gitBranch",
+     "isSidechain",
+     "madeBy",
+     "message",
+     "parentUuid",
+     "perTurnEffort",
+     "promptCacheRequested",
+     "requestId",
+     "requestRef",
+     "requestedModel",
+     "serverClassifierRequest",
+     "sessionId",
+     "thinkingDisplay",
+     "thinkingDurationMs",
+     "timestamp",
+     "type",
+     "userType",
+     "uuid",
+     "version"
+    ],
+    "message": {
+     "role": "assistant",
+     "model": "claude-opus-5-5",
+     "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 721,
+      "cache_read_input_tokens": 59700,
+      "output_tokens": 175,
+      "output_tokens_details": {
+       "thinking_tokens": 57
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 721,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+       {
+        "input_tokens": 2,
+        "output_tokens": 175,
+        "cache_read_input_tokens": 59700,
+        "cache_creation_input_tokens": 721,
+        "cache_creation": {
+         "ephemeral_5m_input_tokens": 0,
+         "ephemeral_1h_input_tokens": 721
+        },
+        "type": "message"
+       }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "content": [
+      "thinking"
+     ]
+    }
+   },
+   {
+    "type": "assistant",
+    "uuid": "00000000-0000-4000-8000-000000000014",
+    "parentUuid": "00000000-0000-4000-8000-000000000013",
+    "isSidechain": false,
+    "userType": "external",
+    "entrypoint": "claude-desktop",
+    "keys": [
+     "advisorModel",
+     "apiBlockIndex",
+     "cwd",
+     "dataFlowOn",
+     "effort",
+     "entrypoint",
+     "gitBranch",
+     "isSidechain",
+     "madeBy",
+     "message",
+     "parentUuid",
+     "perTurnEffort",
+     "promptCacheRequested",
+     "requestId",
+     "requestRef",
+     "requestedModel",
+     "serverClassifierRequest",
+     "sessionId",
+     "timestamp",
+     "toolInputStreamMs",
+     "type",
+     "userType",
+     "uuid",
+     "version",
+     "wireToolInputs"
+    ],
+    "message": {
+     "role": "assistant",
+     "model": "claude-opus-5-5",
+     "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 721,
+      "cache_read_input_tokens": 59700,
+      "output_tokens": 175,
+      "output_tokens_details": {
+       "thinking_tokens": 57
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 721,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+       {
+        "input_tokens": 2,
+        "output_tokens": 175,
+        "cache_read_input_tokens": 59700,
+        "cache_creation_input_tokens": 721,
+        "cache_creation": {
+         "ephemeral_5m_input_tokens": 0,
+         "ephemeral_1h_input_tokens": 721
+        },
+        "type": "message"
+       }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "content": [
+      "tool_use"
+     ]
+    }
+   },
+   {
+    "type": "user",
+    "uuid": "00000000-0000-4000-8000-000000000015",
+    "parentUuid": "00000000-0000-4000-8000-000000000014",
+    "promptId": "00000000-0000-4000-8000-000000000002",
+    "isSidechain": false,
+    "userType": "external",
+    "entrypoint": "claude-desktop",
+    "keys": [
+     "cwd",
+     "dataFlowOn",
+     "entrypoint",
+     "gitBranch",
+     "isSidechain",
+     "message",
+     "parentUuid",
+     "permissionDecision",
+     "promptId",
+     "sessionId",
+     "sourceToolAssistantUUID",
+     "timestamp",
+     "toolResultScreened",
+     "toolUseResult",
+     "type",
+     "userType",
+     "uuid",
+     "version"
+    ],
+    "message": {
+     "role": "user",
+     "model": null,
+     "usage": null,
+     "content": [
+      "tool_result"
+     ]
+    }
+   },
+   {
+    "type": "api-request",
+    "keys": [
+     "account",
+     "base",
+     "cacheControl",
+     "echoWireToolInputs",
+     "id",
+     "keep",
+     "params",
+     "querySource",
+     "requestDigest",
+     "sessionId",
+     "shapeHash",
+     "tail",
+     "thread",
+     "timestamp",
+     "type",
+     "version"
+    ]
+   }
+  ]
+ },
+ "agent_transcript": null,
+ "rule": null,
+ "t_end": 1796676100.4592588
+}

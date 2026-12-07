@@ -1,0 +1,138 @@
+{
+ "event": "PreToolUse",
+ "n": 2,
+ "t_start": 1796676012.7658389,
+ "pid": 1243524,
+ "cwd": "/probe/work",
+ "env_present": {
+  "PATH": true,
+  "HOME": true,
+  "SHELL": true,
+  "SSH_AUTH_SOCK": false,
+  "GPG_TTY": false,
+  "GPG_AGENT_INFO": false,
+  "GIT_ASKPASS": false,
+  "SSH_ASKPASS": false,
+  "GIT_TERMINAL_PROMPT": false,
+  "GIT_SSH_COMMAND": false,
+  "CLAUDE_PLUGIN_ROOT": true,
+  "CLAUDE_PLUGIN_DATA": true,
+  "CLAUDE_PROJECT_DIR": true,
+  "CLAUDE_ENV_FILE": false,
+  "CLAUDECODE": true,
+  "CLAUDE_CODE_ENTRYPOINT": true,
+  "TERM": true,
+  "VSCODE_PID": false,
+  "TERM_PROGRAM": false,
+  "NVM_DIR": false,
+  "VIRTUAL_ENV": false,
+  "JANUS_HOME": false
+ },
+ "path_entries": 24,
+ "tools": {
+  "git": true,
+  "node": true,
+  "npm": true,
+  "python3": true,
+  "ssh": true,
+  "gpg": true,
+  "gh": true,
+  "make": true
+ },
+ "transcript": {
+  "path_given": true,
+  "exists": true,
+  "bytes": 567832,
+  "tail": [
+   {
+    "type": "queue-operation",
+    "keys": [
+     "operation",
+     "sessionId",
+     "timestamp",
+     "type"
+    ]
+   },
+   {
+    "type": "user",
+    "uuid": "00000000-0000-4000-8000-000000000033",
+    "parentUuid": "00000000-0000-4000-8000-000000000034",
+    "promptId": "00000000-0000-4000-8000-000000000032",
+    "isSidechain": false,
+    "origin": {
+     "kind": "human"
+    },
+    "promptSource": "sdk",
+    "userType": "external",
+    "entrypoint": "claude-desktop",
+    "keys": [
+     "clientPlatform",
+     "cwd",
+     "dataFlowOn",
+     "entrypoint",
+     "gitBranch",
+     "isSidechain",
+     "message",
+     "origin",
+     "parentUuid",
+     "permissionMode",
+     "promptId",
+     "promptSource",
+     "sentAtMs",
+     "sessionId",
+     "timestamp",
+     "turnAttributionKey",
+     "turnOrigin",
+     "turnPosition",
+     "turnPromptId",
+     "type",
+     "userType",
+     "uuid",
+     "version"
+    ],
+    "message": {
+     "role": "user",
+     "model": null,
+     "usage": null,
+     "content": {
+      "str_len": 143,
+      "head": "If the kit specifies a path, try that. Otherwise create a ne"
+     }
+    }
+   },
+   {
+    "type": "file-history-snapshot",
+    "keys": [
+     "isSnapshotUpdate",
+     "messageId",
+     "snapshot",
+     "type"
+    ]
+   },
+   {
+    "type": "api-request",
+    "keys": [
+     "account",
+     "base",
+     "cacheControl",
+     "echoWireToolInputs",
+     "id",
+     "keep",
+     "params",
+     "querySource",
+     "requestDigest",
+     "sessionId",
+     "shapeHash",
+     "tail",
+     "thread",
+     "timestamp",
+     "type",
+     "version"
+    ]
+   }
+  ]
+ },
+ "agent_transcript": null,
+ "rule": null,
+ "t_end": 1796676012.7715533
+}
