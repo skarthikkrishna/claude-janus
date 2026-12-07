@@ -903,7 +903,7 @@ What is still open after the documentation check, what consumes it, and the desi
 | 0.14 | sound on ext4 under `~`; `/mnt/c` loses appends | default; `/mnt/c` refused |
 | 0.15 | `/janus` reaches the hook verbatim | default |
 | 0.16 | hooks for parallel calls run concurrently | default |
-| 0.17 | one-step workflow ≈ 1.0k more main-session tokens than a direct spawn | default proposed; operator to confirm |
+| 0.17 | one-step workflow ≈ 1.0k more main-session tokens than a direct spawn | default (operator, 2026-12-07): two drivers, direct kept for machines without workflows |
 | 0.18 | agent shell starts in the session directory; no caller identity | default |
 | 0.10, 0.12, 0.13 | not run (Phase 2; managed machine) | — |
 
