@@ -77,7 +77,8 @@ def apply(state, ev):
     name, d = ev["ev"], ev.get("data", {})
     state["seq"] = ev.get("seq", state["seq"])
     if name == "feature_created":
-        state.update(feature=d["id"], slug=d["slug"], size=d["size"], repo=d["repo"])
+        state.update(feature=d["id"], slug=d["slug"], size=d["size"], repo=d["repo"],
+                     text=d.get("text", ""))
         state["ship"] = {d["repo"]: "none"}
     elif name == "card_issued":
         c = _card(state, d["gate"])
@@ -109,6 +110,7 @@ def apply(state, ev):
         state["orders"][d["token"]]["status"] = "orphaned"
     elif name == "changes_requested":
         state["attempt"] = d["attempt"]
+        state["change_note"] = d.get("note", "")
     elif name == "commit_requested":
         state["commit_requested"] = True
     elif name == "commit_failed":
@@ -170,13 +172,13 @@ def _require_stage(state, *stages):
 
 # --- guards: intake, prepare, build, ship ----------------------------------------
 
-def intake_small(state, *, feature_id, slug, repo, checks_approved):
+def intake_small(state, *, feature_id, slug, repo, checks_approved, text=""):
     """Intake card answered `Start` with size S (the card itself lands in P1-13/P1-20)."""
     if state["feature"] is not None:
         raise Refused("feature already exists")
     stage = "prepare" if checks_approved else "setup"
     created = event("feature_created", {"id": feature_id, "slug": slug, "size": "S",
-                                        "repo": repo, "stage": stage})
+                                        "repo": repo, "text": text, "stage": stage})
     after = apply(_copy(state), created)
     return [created] + _enter(after, stage)
 

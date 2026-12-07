@@ -47,7 +47,7 @@ def request_verb(payload, ctx, lease, verb, args):
     so the CLI is never reached."""
     if not lease:
         return Decision.deny("janus: `janus %s` needs a bound session; type /janus first." % verb)
-    fn = requests.HANDLERS.get(verb)
+    fn = requests.handler_for(verb)
     if fn is None:
         return Decision.deny("janus: `janus %s` is not available in this version." % verb)
     decision, text = fn(payload, ctx, args)

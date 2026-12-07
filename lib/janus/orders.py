@@ -1,0 +1,164 @@
+"""Orders, minimal (spec 8.1-8.3, 17.1; P1-10).
+
+`janus order <token>` from a role agent: outside the lock, compile the order and
+read the work tree's branch; inside transact(), the machine's release guard plus
+the role, lease and never-on-default checks. A refusal appends `order_refused`
+(and, for the default branch, parks `default_branch`) and is a deny, so the CLI
+is never reached. On release the order is written to local/orders/<token>.txt
+and handed to the CLI through the request-verb output.
+
+Not yet here: fresh() (P1-16), approved-artifact hashes and the snapshot check
+(P1-17/18), knowledge rules and inlined code (P2-02).
+"""
+import re
+
+from janus import gitx, ledger, machine, paths, session, store
+from janus.hook.decision import Decision
+
+TOKEN = re.compile(r"^(f\d+)\.(s\d+)\.(t\d+)\.([prbjc])(\d+)$")
+ROLES = {"p": "planner", "r": "reviewer", "b": "builder", "j": "judge", "c": "cartographer"}
+WRITING_ROLES = {"builder"}
+CHARS_PER_TOKEN = 4.0          # until model profiles exist (P2-08)
+INSTRUCTION_BUDGET_TOKENS = 1500
+STOP = "Stop now."
+
+
+class OrderRefused(Exception):
+    pass
+
+
+def parse_token(tok):
+    m = TOKEN.match(tok or "")
+    if not m:
+        raise OrderRefused("%r is not an order token" % tok)
+    return {"feature": m.group(1), "scope": m.group(2), "task": m.group(3),
+            "role": ROLES[m.group(4)], "attempt": int(m.group(5))}
+
+
+def agent_type_for(role):
+    return "janus:" + role
+
+
+def repo_record(home, repo_id):
+    ws = store.read_json(home.workspace_json, "workspace") or {}
+    for r in ws.get("repos", []):
+        if r["id"] == repo_id:
+            return r
+    raise OrderRefused("repo %s is not registered" % repo_id)
+
+
+def draft_dir(home, tok):
+    return home.local("drafts", tok)
+
+
+def order_file(home, tok):
+    return home.local("orders") / (tok + ".txt")
+
+
+def compile_order(home, state, tok, worktree):
+    t = parse_token(tok)
+    wt = str(worktree)
+    lines = [
+        "ROLE %s   TASK %s.%s.%s   ATTEMPT %d" % (t["role"], t["feature"], t["scope"], t["task"],
+                                               t["attempt"]),
+        "WORKTREE %s" % wt,
+        "EVERY SHELL COMMAND STARTS: cd '%s' &&" % wt,
+        "YOU MAY EDIT: . (this small change; at most 5 files, 150 changed lines)",
+        "DO: %s" % (state.get("text") or "(no task text)"),
+    ]
+    if t["attempt"] > 1 and state.get("change_note"):
+        lines.append("PREVIOUS ATTEMPT: the operator asked for changes: %s" % state["change_note"])
+    lines += [
+        "DONE WHEN: the repo's approved checks pass (the hook runs them when you stop)",
+        "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": \"...\"}, then stop."
+        % draft_dir(home, tok),
+    ]
+    text = "\n".join(lines) + "\n"
+    budget = int(INSTRUCTION_BUDGET_TOKENS * CHARS_PER_TOKEN)
+    if len(text) > budget:
+        raise OrderRefused("order is %d characters, over the %d budget; nothing is truncated"
+                           % (len(text), budget))
+    return text
+
+
+def branch_problem(worktree, default):
+    """17.1: None if writing is allowed, else the reason."""
+    branch = gitx.head_branch(worktree)
+    if branch is None:
+        return "the work tree's HEAD is detached"
+    if branch == default:
+        return "the work tree is on the default branch %s" % default
+    return None
+
+
+def request(payload, ctx, args):
+    """requests.HANDLERS['order']."""
+    sid = payload.get("session_id")
+    if not payload.get("agent_id"):
+        return Decision.deny("janus: only a janus role agent runs `janus order`. " + STOP), ""
+    if len(args) != 1:
+        return Decision.deny("janus: usage `janus order <token>`. " + STOP), ""
+    tok = args[0]
+    lease = session.read_lease(ctx.plugin_data, sid)
+    if not lease or not lease.get("feature"):
+        return Decision.deny("janus: this session is not bound to a feature. " + STOP), ""
+    home = paths.state_home(lease["workspace"], ctx.environ)
+    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid,
+                      actor=payload["agent_id"])
+    try:
+        t = parse_token(tok)
+    except OrderRefused as e:
+        return _refuse(L, tok, str(e)), ""
+
+    # outside the lock: slow work, re-validated inside
+    st = L.view().state
+    problem, text = None, None
+    try:
+        repo = repo_record(home, st["repo"])
+        wt = home.worktree(lease["feature"], st["repo"])
+        if t["role"] in WRITING_ROLES:
+            if not (wt / ".git").exists():
+                raise OrderRefused("work tree %s does not exist" % wt)
+            problem = branch_problem(wt, repo["default_branch"])
+        text = compile_order(home, st, tok, wt)
+    except (OrderRefused, gitx.GitError) as e:
+        return _refuse(L, tok, str(e)), ""
+
+    want_type = agent_type_for(t["role"])
+    outcome = {}
+
+    def guard(state):
+        if lease.get("state") != "active":
+            outcome["why"] = "this session's lease is not active"
+        elif payload.get("agent_type") != want_type:
+            outcome["why"] = "agent type %s may not take a %s order" % (
+                payload.get("agent_type"), t["role"])
+        elif problem:
+            outcome["why"], outcome["park"] = problem, True
+        else:
+            try:
+                return machine.release_order(state, tok, payload["agent_id"])
+            except machine.Refused as e:
+                outcome["why"] = str(e)
+        evs = [ledger.event("order_refused", {"token": tok, "reason": outcome["why"]})]
+        if outcome.get("park") and state["park"] is None:
+            evs += machine.park(state, "default_branch")
+        return evs
+
+    appended = L.transact(guard)
+    if outcome.get("why"):
+        return Decision.deny("janus: order %s refused: %s. %s" % (tok, outcome["why"], STOP)), ""
+    assert appended and appended[0]["ev"] == "order_released"
+    # side files after the event that announces them (5.3)
+    draft_dir(home, tok).mkdir(parents=True, exist_ok=True)
+    store.write_text(order_file(home, tok), text)
+    return Decision(), text
+
+
+def _refuse(L, tok, why):
+    try:
+        L.transact(lambda st: ledger.event("order_refused", {"token": tok, "reason": why})
+                   if st["feature"] is not None else None)
+    except Exception:
+        pass
+    return Decision.deny("janus: order %s refused: %s. %s" % (tok, why, STOP))

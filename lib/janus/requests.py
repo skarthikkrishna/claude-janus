@@ -19,6 +19,15 @@ HEADER = "janus-out"
 HANDLERS = {}
 
 
+def _builtin():
+    from janus import orders
+    return {"order": orders.request}
+
+
+def handler_for(verb):
+    return HANDLERS.get(verb) or _builtin().get(verb)
+
+
 def parse(command):
     """'janus prepare fix' -> ('prepare', ['fix']); None if not exactly a request verb."""
     m = LINE.match(command or "")
