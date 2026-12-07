@@ -392,7 +392,7 @@ Free text that is not a verb goes to the main session. The skill tells it to ans
 
 ### 7.6 Main-thread allowlist in a bound session
 
-Allowed: `Bash` whose command is exactly one `janus` verb with arguments from `[A-Za-z0-9_.:/=-]`; `Agent` with a janus role and a prompt equal to the authorised token; `Workflow` named `janus:slice` with args equal to the current grant's, carrying no `script`, `scriptPath` or `resumeFromRunId` except a resume of the grant's own recorded run (a resume arrives as `{scriptPath, resumeFromRunId, args}` with no `name` [probed 2026-12-07, tests/probes/report.md]); `AskUserQuestion` when a card is pending (its content is replaced, section 9); `Read` under the feature's state directory; the host app's own UI tools, which change nothing in a repository (a list held with the payload fixtures; desktop calls `mcp__ccd_turn__update_plan` and `mcp__ccd_turn__wrap_up` on every turn [probed 2026-12-07, tests/probes/report.md], and denying them would park a bound desktop session on `denials` at once).
+Allowed: `Bash` whose command is exactly one `janus` verb with arguments from `[A-Za-z0-9_.:/=-]`; `Agent` with a janus role and a prompt equal to the authorised token; `Workflow` named `janus:slice` with args equal to the current grant's, carrying no other field: any call with `script`, `scriptPath` or `resumeFromRunId` is denied, including a platform resume of the grant's own run, with `run janus next for fresh args` (a resume arrives as `{scriptPath, resumeFromRunId, args}` with no `name`, and runs an on-disk copy of the script [probed 2026-12-07, tests/probes/report.md]). Janus restarts instead of resuming (16.2); `AskUserQuestion` when a card is pending (its content is replaced, section 9); `Read` under the feature's state directory; the host app's own UI tools, which change nothing in a repository (a list held with the payload fixtures; desktop calls `mcp__ccd_turn__update_plan` and `mcp__ccd_turn__wrap_up` on every turn [probed 2026-12-07, tests/probes/report.md], and denying them would park a bound desktop session on `denials` at once).
 
 Denied, with one line naming the single legal next action: everything else. Plan mode is refused in a bound session, because a hook's allow has no effect there [docs]. Three denials of the same rule in one turn park the feature (`denials`).
 
@@ -769,8 +769,9 @@ The main session, held to 7.6. The skill is at most 4,000 characters: do what `j
 
 ```
 for s in args.steps:
-    r = agent(s.b, {agentType: "janus:builder"})        # prompt = the token, nothing else
-    if r.status != "done": return
+    if s.b:                                              # null when the builder already finished
+        r = agent(s.b, {agentType: "janus:builder"})    # prompt = the token, nothing else
+        if r.status != "done": return
     if s.j:
         v = agent(s.j, {agentType: "janus:judge"})
         if v.status == "reject":
@@ -779,13 +780,15 @@ for s in args.steps:
 if args.converge: agent(args.converge, {agentType: "janus:reviewer"})
 ```
 
-`agentType`, `model` and `effort` in `agent()` options are [probed]. `PreToolUse(Workflow)` allows only this name with args equal to the grant's current args; an inline script is denied.
+`agentType`, `model` and `effort` in `agent()` options are [probed]. `PreToolUse(Workflow)` allows only this name with args equal to the grant's current args; an inline script and every platform resume are denied (7.6).
+
+**Restart, not resume** (operator, 2026-12-07). A grant whose workflow stops early, for whatever reason, is started again as a fresh `janus:slice` run with args rebuilt from the ledger. This wastes no more agent work than a platform resume would: the stop pipeline (8.4) records each agent's result before the script's `agent()` call returns (probe 0.7: the workflow waits on `SubagentStop`), so finished calls are known to the ledger, and the one call in flight is redone either way (a resume's cache holds only finished calls). A fresh run costs one more launch, about 1k main-session tokens, and on desktop possibly a confirmation click. The call in flight goes through orphan recovery (8.2). Rebuilt args drop the finished parts of a step: a step whose builder order is complete is issued with `"b": null`, and the script skips a null token, so a run killed between builder and judge restarts at the judge.
 
 The script's view of a status is model output and is not trusted. If it runs ahead of the ledger its next agent is denied at `janus order` and the script stops; if it stops early, `janus next` simply offers the workflow again with fresh args. Either way the cost is one economy spawn or one main turn. A resumed grant never re-requests a finished task because the args are rebuilt from the ledger.
 
 A one-shot grant (`Approve and run to ship prep`) covers every slice of an S or M feature: all slice designs are produced and approved on the one plan card; at each `slice_ready` the hook passes the slice gate itself unless a stop condition of plan 4.12 fired or a main-checkout change is unacknowledged; the main session starts the next slice's workflow.
 
-Stepwise mode uses one direct `Agent` spawn per task. Probe 0.17 decides whether a one-step workflow replaces it.
+Stepwise mode uses one direct `Agent` spawn per task. Both drivers stay (probe 0.17, operator 2026-12-07): the direct path keeps janus usable where workflows are disabled, and the workflow's per-call overhead (its script text, echoed into the main session) is bounded by a size test on `slice.js`.
 
 No parallelism.
 
@@ -897,7 +900,7 @@ What is still open after the documentation check, what consumes it, and the desi
 | 0.4 | terminal: operator-only; desktop: shown to nobody | split: terminal default, desktop other side |
 | 0.5 | confirmed for unstartable, timed-out and exit-1 hooks | default |
 | 0.7 | block continues plain and workflow agents; a 240 s hook honoured | default; P1-23(c) struck up to 180 s checks |
-| 0.8 | args visible; resume arrives without `name` | default, with the 7.6 resume rule |
+| 0.8 | args visible; resume arrives without `name` | default; every platform resume denied, grants restart from the ledger (operator, 2026-12-07) |
 | 0.9 | terminal: allow suppresses prompts outside the session directory; desktop untested (auto mode) | default on terminal; desktop, IDE open |
 | 0.11 | terminal, desktop: hook environment equals the Bash tool's | default; IDE open |
 | 0.14 | sound on ext4 under `~`; `/mnt/c` loses appends | default; `/mnt/c` refused |
