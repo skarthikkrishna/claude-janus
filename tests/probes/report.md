@@ -51,7 +51,7 @@ Run by the agent at the operator's request, driving a real interactive `claude` 
 | 0.4 `systemMessage` | Shown to the operator (`UserPromptSubmit says: PROBE-SYSMSG-4471 …`); the model answered "No". The terminal title (auto-named from the first prompt) did not change; no hook output sets it. |
 | 0.9 hook allow outside the session directory | **Suppresses the prompt** for the main thread's Write and Bash and for a plugin agent's Write and Bash in a worktree outside the session directory. The `Workflow` tool has its own confirmation ("Run a dynamic workflow?"), and a hook `allow` suppresses that too. Nothing of the probe or of consent was written into either repository; the session repo gained an empty `.claude/` directory at the moment the `/loop` cron job was deleted (most likely its job store), which is the cron tools' footprint, not the hooks'. |
 | 0.11 hook environment | Identical to the Bash tool's: same 24 `PATH` entries, same toolchain (git, node, npm, python3, ssh, gpg, gh, make). The only differences are the hook-only `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `CLAUDE_PROJECT_DIR`. No `SSH_AUTH_SOCK` in either on this machine. |
-| 0.1 | Not run: reserved for the operator. |
+| 0.1 | See the 0.1 section below. |
 
 Also observed: a plugin agent's reply carried an instruction to create a Claude Docs document, most likely from a claude.ai connector's server instructions, so connector instructions appear to reach role agents and count against their start-up budget (spec 8.5, P2 calibration). Notification hooks fired while the dialog waited.
 
@@ -90,11 +90,23 @@ Also observed:
 - **Workflow agents hand back through a `SubagentHandback` tool** (`PreToolUse` with `{"message": "wf-two"}`) before `SubagentStop`; the role fences of 8.5 must allow it.
 - **`CronCreate` writes into the session's directory**: `<session dir>/.claude/scheduled_tasks.lock` appeared when the job was scheduled and stayed after `CronDelete`. In a bound session the cron tools are denied by 7.6; outside one, an operator's `/loop` in a main checkout leaves this file (git reports it ignored here only because of the operator's global ignore).
 
+## 0.1 — hook deny under each permission mode, 2026-12-07
+
+Run by the agent, authorised by the operator ("anything to do with terminal, just do it yourself"). Headless CLI, `tests/probes/headless.sh p01-<mode>`: the hook denies (exit 2) any `Bash` call containing `probe-deny`; the calls are pre-allowed with `--allowedTools`, so only the hook can stop them. Evidence: `evidence/p01-<mode>/`.
+
+| Mode | Main thread | Plugin agent |
+|---|---|---|
+| auto | denied | denied |
+| acceptEdits | denied | denied |
+| dontAsk | denied | denied |
+| bypassPermissions (`--dangerously-skip-permissions`) | denied | denied |
+
+**Answer: a hook deny holds in every mode**, in the main thread and in sub-agents: each probe call hit `PreToolUse` with the deny rule and none reached `PostToolUse`. A first attempt matched `probe-deny` anywhere in the payload and so blocked the `Agent` spawn itself (its prompt contained the word); the rule was narrowed to `Bash` and re-run.
+
 ## Not run here
 
 | Probe | Why | Where |
 |---|---|---|
-| 0.1 | The operator's alone | `operator-sheet.md` |
 | Desktop 0.9 in manual mode (steps 8–10); all of IDE | Need the operator's hands: the desktop app is the agent's own host, and an IDE accepts clicks only from the agent | `operator-sheet.md` (P0-06) |
 | 0.13, gateway half of 0.12 | Need a managed machine and a gateway | P0-07: not available yet as of 2026-12-06 |
 | 0.10, local half of 0.12 | Start of Phase 2 (P2-01) | — |

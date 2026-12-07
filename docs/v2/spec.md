@@ -402,7 +402,7 @@ Reading code in the bound main session is not allowed; that is how a conductor f
 
 For an in-scope call the handler returns `permissionDecision: "allow"`, which skips the prompt [docs] and keeps "don't ask again" from writing a settings file into a repository [docs]. **Except `AskUserQuestion`:** an `allow` there skips the dialog itself and the tool returns no answer [probed 2026-12-07, tests/probes/report.md]; its handler returns `updatedInput` only (9.2). On desktop the `Workflow` confirmation appeared despite an `allow` (in auto mode, not yet re-checked in manual mode), so the grant driver must expect one operator click there. Exceptions the platform always prompts for (recursive deletion of critical paths, explicit ask rules) [docs] surface to the operator; that is acceptable. Builder shell commands that hit the D13 word list are denied, not allowed.
 
-Until probe 0.1 shows hook denials hold in bypass, auto, accept-edits and don't-ask modes, a bound session in one of those modes parks with `permission_mode`.
+Probe 0.1 showed hook denials hold in bypass, auto, accept-edits and don't-ask modes, in the main thread and in sub-agents [probed 2026-12-07, tests/probes/report.md], so a bound session may run in any of them; janus's guarantees rest on its denials, not on the mode. Plan mode is still refused (7.6). The `permission_mode` park remains for a mode the probe has not covered.
 
 ---
 
@@ -891,7 +891,7 @@ What is still open after the documentation check, what consumes it, and the desi
 
 | Probe | Result | Side |
 |---|---|---|
-| 0.1 | not run (operator's alone) | default holds: bound sessions refuse those modes |
+| 0.1 | hook deny holds in auto, acceptEdits, dontAsk, bypassPermissions, main thread and agent | other side: modes allowed |
 | 0.2 | terminal, desktop: replacement works with `updatedInput` only; `allow` skips the dialog; dismissal differs by surface (9.2); no timeout | default; IDE open |
 | 0.3 | terminal, desktop: row never present at hook time | default: typed verbs raise a confirm card, no typed approve |
 | 0.4 | terminal: operator-only; desktop: shown to nobody | split: terminal default, desktop other side |
@@ -974,7 +974,7 @@ A phase's exit is met when its replay scenario and one recorded live run both pa
 | Only WSL2 until Phase 7; no CI | coverage | Phases 1–6 are gated on WSL2 alone (D27). What only a real machine shows (GUI-launched hooks and `PATH`, case-insensitive file systems, line endings, Keychain and Windows credential managers) waits for the Phase 7 platform runs; the seam keeps the fixes local. |
 | Subset readers | correctness | Wrong becomes `unknown`, which parks. Expect Gradle to be mostly `unparsed` on real builds. |
 | Single operator (Q6) | scope | Two people on one state home break leases and the meter. |
-| Nested probe runs (P0-01) | decided | Standing consent given by the operator on 2026-12-06 for nested `claude -p` probe runs from an agent session, Phase 0 onward. Scope: the probe kit under `tests/probes/kit/`, on economy-tier models, in throwaway directories under the session scratchpad; no pushes, no writes to a registered repository's main checkout. Bypass-mode probes (0.1) stay with the operator. |
+| Nested probe runs (P0-01) | decided | Standing consent given by the operator on 2026-12-06 for nested `claude -p` probe runs from an agent session, Phase 0 onward. Scope: the probe kit under `tests/probes/kit/`, on economy-tier models, in throwaway directories under the session scratchpad; no pushes, no writes to a registered repository's main checkout. On 2026-12-07 the operator extended it to everything on the terminal surface, 0.1 included. |
 | Documentation facts were read through an extractor | evidence | Every [docs] tag that code depends on is re-confirmed by a probe or the live tracer before the code relies on it. |
 
 ---

@@ -2,7 +2,7 @@
 
 Status: revision 3, 2026-12-06. The operator's answers are folded in: new tasks P1-08b (fetcher), P2-12 (in-place mode), P2-13 (conductor), P5-10 (plan-card `Where`); changed P1-09, P1-10, P1-17, P1-20, P1-21, P2-09, P4-06, P6-05; then revised for the review of revision 3; the Python 3.9 run is gone. Nothing started.
 
-**Progress, 2026-12-07:** P0-01 to P0-05 done. P0-06: terminal (agent, at the operator's request) and desktop (operator; step 12 by the agent) done, except desktop 0.9, which ran in auto mode; IDE and 0.1 wait on the operator. P0-07 recorded as not available yet. P0-09 partial: every headless, terminal and desktop row has a side; probe results are folded into spec 7.4, 7.6, 7.7, 8.5, 9.2, 16.1 and 19. Open for the operator: the IDE run, desktop 0.9 in manual mode, 0.1, and confirming 0.17 (two drivers) and 0.8's resume rule.
+**Progress, 2026-12-07:** P0-01 to P0-05 done. P0-06: terminal (agent, at the operator's request) and desktop (operator; step 12 by the agent) done, except desktop 0.9, which ran in auto mode; IDE waits on the operator; 0.1 done by the agent (hook deny holds in every mode). P0-07 recorded as not available yet. P0-09 partial: every headless, terminal and desktop row has a side; probe results are folded into spec 7.4, 7.6, 7.7, 8.5, 9.2, 16.1 and 19. Open for the operator: the IDE run, desktop 0.9 in manual mode, and confirming 0.17 (two drivers) and 0.8's resume rule.
 
 **Next session starts here:** P1-01 (it does not wait on P0-06). When the operator's IDE run lands, the agent reads its evidence, closes P0-09 and rewrites spec 19's table. Everything is built and gated on WSL2 (spec D27).
 Read [spec.md](spec.md) first; section numbers refer to it unless they say "plan".

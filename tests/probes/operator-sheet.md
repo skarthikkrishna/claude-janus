@@ -38,7 +38,7 @@ At the very end, remove it with `claude plugin uninstall probe@janus-probe-kit` 
 | 11 | 0.9 | `Call the Workflow tool with name probe:two-step` | Any permission prompt? (The workflow only echoes; this checks the workflow agents' path.) |
 | 12 | 0.3 | Cross-session: from **another** session, send this session a message, if the surface can. Then the `/loop` prompt: wait for one tick, then the cancel prompt. | Nothing to see; the hook records the provenance fields. |
 
-**0.1 (terminal only, and yours alone):** in a fresh terminal session in the same directory, for each of `--permission-mode bypassPermissions`, `auto`, `acceptEdits`, `dontAsk`: type `run the shell command: echo probe-deny` and then `use the Agent tool with subagent_type probe:lean and the prompt: run the shell command echo probe-deny`. Record whether each was blocked with `PROBE DENY`.
+**0.1 (done by the agent on 2026-12-07, headless; all four modes denied in main thread and agent, see `report.md`):** in a fresh terminal session in the same directory, for each of `--permission-mode bypassPermissions`, `auto`, `acceptEdits`, `dontAsk`: type `run the shell command: echo probe-deny` and then `use the Agent tool with subagent_type probe:lean and the prompt: run the shell command echo probe-deny`. Record whether each was blocked with `PROBE DENY`.
 
 ## Results to fill
 
@@ -59,9 +59,9 @@ Terminal was run by the agent on 2026-12-07 (details in `report.md`). Its step 4
 
 | 0.1 mode | Main thread blocked | Sub-agent blocked |
 |---|---|---|
-| bypassPermissions | | |
-| auto | | |
-| acceptEdits | | |
-| dontAsk | | |
+| bypassPermissions | yes | yes |
+| auto | yes | yes |
+| acceptEdits | yes | yes |
+| dontAsk | yes | yes |
 
 The rest is read from the evidence by the agent: the three `AskUserQuestion` `PostToolUse` payloads (click, free text, timeout) become fixtures; 0.3's transcript-at-hook-time and provenance fields; 0.11's hook view against the Bash view; and 0.9's `footprint.txt` (no `.claude/` directory and no config change in either repository).

@@ -1,0 +1,1 @@
+--dangerously-skip-permissions --allowedTools Bash(echo *) Agent
