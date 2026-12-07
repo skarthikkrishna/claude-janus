@@ -1,0 +1,5 @@
+{
+  "name": "probe",
+  "description": "Janus probe kit: records every hook payload; inert unless PROBE_OUT is set.",
+  "version": "0.0.0"
+}
