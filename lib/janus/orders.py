@@ -7,12 +7,13 @@ the role, lease and never-on-default checks. A refusal appends `order_refused`
 is never reached. On release the order is written to local/orders/<token>.txt
 and handed to the CLI through the request-verb output.
 
-Not yet here: fresh() (P1-16), approved-artifact hashes and the snapshot check
-(P1-17/18), knowledge rules and inlined code (P2-02).
+fresh() runs outside the lock and its stamp is re-checked inside (P1-16). Not
+yet here: approved-artifact hashes and the snapshot check (P1-17/18), knowledge
+rules and inlined code (P2-02).
 """
 import re
 
-from janus import gitx, ledger, machine, paths, session, store
+from janus import fresh, gitx, ledger, machine, paths, session, store
 from janus.hook.decision import Decision
 
 TOKEN = re.compile(r"^(f\d+)\.(s\d+)\.(t\d+)\.([prbjc])(\d+)$")
@@ -123,6 +124,18 @@ def request(payload, ctx, args):
         text = compile_order(home, st, tok, wt)
     except (OrderRefused, gitx.GitError) as e:
         return _refuse(L, tok, str(e)), ""
+    v = fresh.fresh(home, st)  # outside the lock; re-checked inside (13.3)
+    if not v.ok:
+        why = "UNVERIFIED: %s" % v.reason
+
+        def unverified(state):
+            evs = [ledger.event("fresh_verdict", {"verdict": v.verdict, "reason": v.reason}),
+                   ledger.event("order_refused", {"token": tok, "reason": why})]
+            if state["park"] is None and state["stage"] not in machine.TERMINAL:
+                evs += machine.park(state, "fresh_unverified", {"text": v.reason})
+            return evs
+        L.transact(unverified)
+        return Decision.deny("janus: order %s refused: %s. %s" % (tok, why, STOP)), ""
 
     want_type = agent_type_for(t["role"])
     outcome = {}
@@ -135,9 +148,13 @@ def request(payload, ctx, args):
                 payload.get("agent_type"), t["role"])
         elif problem:
             outcome["why"], outcome["park"] = problem, True
+        elif (moved := fresh.recheck(home, state, v.stamp)):
+            outcome["why"] = moved
         else:
             try:
-                return machine.release_order(state, tok, payload["agent_id"])
+                evs = machine.release_order(state, tok, payload["agent_id"])
+                evs[0]["data"]["fresh"] = v.stamp
+                return evs
             except machine.Refused as e:
                 outcome["why"] = str(e)
         evs = [ledger.event("order_refused", {"token": tok, "reason": outcome["why"]})]
