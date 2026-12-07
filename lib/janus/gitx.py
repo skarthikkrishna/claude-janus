@@ -129,17 +129,20 @@ def _object_env(cwd, objdir, index):
 def snapshot(worktree, objdir, index):
     """Tree hash of the work tree as it is now, ignored files excluded.
 
-    Nothing is written into the repository: objects go to `objdir`, the index
-    is the temp file `index` (seeded from the work tree's own, flags cleared).
+    Nothing is written into the repository: objects go to `objdir`, the index is
+    janus's own file `index`. It is seeded once from the work tree's index (flags
+    cleared) and kept between snapshots, so its stat data follows the files and an
+    unchanged tree re-hashes nothing. Re-seeding every time would re-hash every
+    file the builder edited on every snapshot: nothing stages those edits, so the
+    work tree's own index keeps their old stat data.
     """
     index = os.fspath(index)
     os.makedirs(os.path.dirname(index), exist_ok=True)
-    own = git_path(worktree, "index")
-    if os.path.exists(own):
-        shutil.copyfile(own, index)
-    elif os.path.exists(index):
-        os.unlink(index)
     env = _object_env(worktree, objdir, index)
+    if not os.path.exists(index):
+        own = git_path(worktree, "index")
+        if os.path.exists(own):
+            shutil.copyfile(own, index)
     if os.path.exists(index):
         tagged = [(line[0], line[2:]) for line in
                   run(["ls-files", "-v", "-z"], worktree, extra_env=env).split("\0") if line]
