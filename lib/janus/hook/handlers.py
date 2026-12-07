@@ -1,6 +1,6 @@
 """Default hook handlers (spec 7.2). Phase 1 so far: binding, rehydration stub,
 the state-home rule, detached-lease denial, agent bookkeeping."""
-from janus import paths, session
+from janus import paths, requests, session
 from janus.hook.decision import Decision
 
 
@@ -35,7 +35,26 @@ def pre_tool_use(payload, ctx):
     if lease and lease.get("state") == "detached":
         return Decision.deny("janus: this session's lease is detached; type /janus to re-bind. "
                              "Stop now.")
+    if payload.get("tool_name") == "Bash":
+        req = requests.parse((payload.get("tool_input") or {}).get("command"))
+        if req:
+            return request_verb(payload, ctx, lease, *req)
     return Decision()
+
+
+def request_verb(payload, ctx, lease, verb, args):
+    """D5: the hook does the work and leaves output for the CLI; a refusal is a deny,
+    so the CLI is never reached."""
+    if not lease:
+        return Decision.deny("janus: `janus %s` needs a bound session; type /janus first." % verb)
+    fn = requests.HANDLERS.get(verb)
+    if fn is None:
+        return Decision.deny("janus: `janus %s` is not available in this version." % verb)
+    decision, text = fn(payload, ctx, args)
+    if decision.kind == "deny":
+        return decision
+    requests.write_out(ctx.environ, verb, args, text)
+    return Decision.allow("janus request %s" % verb)
 
 
 def subagent_start(payload, ctx):

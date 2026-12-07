@@ -57,6 +57,14 @@ def janus_root(environ=None):
     return real(raw)
 
 
+def request_out(environ, verb, args):
+    """Where PreToolUse leaves a request verb's output for the CLI to print (D5).
+    Under the janus root, not a workspace: the CLI cannot learn its caller's lease."""
+    import hashlib
+    key = hashlib.sha256(("\0".join([verb] + list(args))).encode("utf-8")).hexdigest()[:20]
+    return janus_root(environ) / "out" / ("%s.%s.txt" % (check_name("verb", verb), key))
+
+
 def refuse_windows_drive(path, *, wsl=None):
     """On WSL2 a state home on a mounted Windows drive is refused (spec 18, 19 row 0.14)."""
     wsl = hostos.is_wsl() if wsl is None else wsl
