@@ -1,0 +1,201 @@
+# Janus v2 — task decomposition
+
+Status: revision 2, 2026-12-06, after adversarial review. Nothing started.
+
+**Next session starts here:** fold the operator's answers (spec section 1, "Changes" column) into the spec and into this list. They add tasks (fetch in `fresh()`, in-place mode on a non-default branch, commit-on-request) and remove some (TOML subset reader, the Python 3.9 run). Then P0-01's line-by-line ruling on the amendments, then P0-02.
+Read [spec.md](spec.md) first; section numbers refer to it unless they say "plan".
+
+**Conventions**
+
+- A task is one sitting: one deliverable, one proof. "Lines" is new code excluding tests, and is rough.
+- **Proof** is what must be green for the task to count. "replay" is the no-model scenario layer of spec 20, driven through `hooks/shim.sh`; "live" is a recorded run through a real session.
+- **Who**: `A` an agent session alone; `O` the operator's hands (a GUI surface, a managed machine, a Mac, a decision); `A+O` the agent prepares, the operator runs or consents. Any task that starts a nested `claude -p` run is `A+O`: it spends tokens and one such run was refused during planning.
+- Tasks are listed in build order. `Deps` lists only dependencies that are not the task before.
+- Size tests count characters (the standard library has no tokeniser); budgets are in spec 8.3, 8.5, 16.1.
+
+**Critical path.** P0 → P1 → P2 → P3 → P5. Phases 4 and 6 hang off P2. A single-repo feature can reach `done` at the end of P5 without either.
+
+**Totals.** About 12k lines: P1 3.3k, P2 2.2k, P3 1.5k, P4 2.9k, P5 1.7k, P6 1.5k, plus the probe kit. plan.md said 9–10k (spec AM17).
+
+**Operator sittings.** Operator work is batched into four sittings so the operator is not a serial bottleneck:
+
+| Sitting | When | What |
+|---|---|---|
+| S1 | before anything is built | P0-01 decisions; consent for nested runs |
+| S2 | once the probe kit exists | all interactive probes on terminal, desktop, IDE (P0-06); the managed-machine probe (P0-07); providing a Mac and a 3.9 interpreter, or saying they will not be provided (P0-08) |
+| S3 | start of Phase 2 | review of every seeded set and hand-written expectation, authored up front (P2-10, P3-08, P4-02) |
+| S4 | end of each phase | the live run for that phase |
+
+Not possible on the development machine at all: the macOS suite, probe 0.13, the gateway half of 0.12, CI, and retiring v1 on `main` (needs a push).
+
+---
+
+## Phase 0 — Decisions, probe kit, probes
+
+| id | Task | Deps | Proof | Who |
+|---|---|---|---|---|
+| P0-01 | Operator rules on: plan section 9 (seven questions), spec amendments AM1–AM19, the N4 reading in spec 21, and standing consent for nested probe runs. | — | Spec sections 1, 2, 21 marked decided | O |
+| P0-02 | Remove the v1 tree (AM10). Scaffold: `plugin.json` at `2.0.0-dev`, `bin/janus`, `lib/janus/`, `tests/run.sh` with `PYTHON=` and the no-`tomllib` switch, empty `hooks/hooks.json`. | P0-01 | `tests/run.sh` exits 0; `janus --version` prints | A |
+| P0-03 | Probe kit under `tests/probes/kit/`: a dump-hook plugin recording every payload and the transcript tail at hook time; a `/probe` stub skill; one lean agent; a two-step workflow; a headless runner; a sanitiser. | P0-02 | Kit run on a trivial prompt yields a sanitised payload set | A+O |
+| P0-04 | Capture the baseline fixture set with the kit into `tests/fixtures/payloads/<claude --version>/`: main-thread tools, a plugin agent's start, tool calls and stop, a workflow agent's same events, parallel tool calls, a `/probe` prompt. Add the planning payloads from the `janus-v2` worktree's `scratch/v2-recon/` as a second, labelled set while they exist. | P0-03 | A checklist of required event kinds is all present; loader test green | A+O |
+| P0-05 | Headless probes 0.5, 0.7 (three answers: block continues a plain agent, a workflow agent, and the longest hook run), 0.8, 0.14, 0.15, 0.16, 0.17, 0.18. Each result into `tests/probes/report.md` with its fixture. | P0-04 | Every listed question has an answer and a fixture | A+O |
+| P0-06 | Operator probe sheet and its run: 0.1, 0.2, 0.3, 0.4, 0.9, 0.11 on terminal, desktop and IDE, in one sitting. Named outputs: the three `AskUserQuestion` answer payloads (click, free text, timeout). 0.1 is the operator's alone. | P0-03 | Report rows filled per surface; the three payloads are fixtures | A prepares, O runs |
+| P0-07 | Probe 0.13 on a managed machine, and the gateway half of 0.12. | P0-03 | Report rows filled, or "not available yet" recorded with a date | O |
+| P0-08 | A Python 3.9 interpreter on the development machine, and a Mac for the suite, or a recorded decision to raise the floor or defer macOS. | — | `PYTHON=python3.9 tests/run.sh` runs | O |
+| P0-09 | Decision record per fork (`tests/probes/decisions.md`). For each row of spec 19: which side applies, the spec lines that become dead, and which conditional task below is activated or struck. Update spec 19 in place. | P0-05, P0-06 | Every P1-blocking row resolved; every conditional task marked live or dead | A+O |
+
+**Exit:** amendments ruled on; fixtures exist for the installed version; every P1-blocking fork decided. P0-07 does not block Phase 1 but its result is due before Phase 2.
+
+Later probes: 0.10 and the local half of 0.12 run at the start of Phase 2 (P2-01). 0.3's result is consumed in Phase 3 but is gathered in P0-06.
+
+---
+
+## Phase 1 — Walking skeleton (about 3,300 lines)
+
+One small change, one repo, end to end. The order is thin-slice-first: two live tracers run before most of the machinery exists, so platform assumptions meet a real session early.
+
+| id | Task | Deps | Proof | Lines | Who |
+|---|---|---|---|---|---|
+| P1-01 | `paths.py`, `store.py`: resolver, atomic JSON, JSONL append, schema refusal, migration runner, state-home `.gitignore`. | P0-02 | Unit: older code refuses newer data; a no-op migration runs under the lock | 300 | A |
+| P1-02 | `ledger.py`: envelope, `transact(guard)`, fold, snapshot cache, torn tail handled by appenders only (5.3). | — | Unit, multi-process: 8 writers racing to release the same order, exactly one succeeds; 4,000 appends lose none; a reader during an append never quarantines | 300 | A |
+| P1-03 | Shim and hook entry: `shim.sh` pass-through rules, dispatch, decision output, per-session heartbeats, top-level deny on exception, `hooks.json` with timeouts and `onFailure` (7.1–7.3). Doctor checks for Python, plugin, heartbeats, locking. | P1-01 | Contract: every baseline fixture yields a well-formed decision; a raising handler denies; shim exit-path median reported, fails above 30 ms | 300 | A |
+| P1-04 | Replay harness: temp workspace of real repos, payload builder, fake actor with good and bad behaviours, full footprint inventory. Conformance test of builder output against fixtures (spec 20). | P0-04, P1-03 | A do-nothing scenario leaves the inventory equal; a scenario that writes into a main checkout fails it; a deliberately drifted payload fails conformance | 400 (test code) | A |
+| P1-05 | `machine.py` for the small path: table 6.1 as data, park record, the `park` card with `Resume` and `Abandon` only. | P1-02 | Property: no stage without a legal next action; no gate passes without `card_shown` and `card_answered`; never two released orders | 350 | A |
+| P1-06 | Binding in `UserPromptSubmit` on `/janus`; lease `active`/`detached`; unbound rule; `SessionStart` rehydration stub (7.2, 16.1). | P1-03, P1-05 | Replay: first-ever `/janus` binds with nothing bound before; a resumed session id is still bound; an unbound session cannot write the state home | 200 | A |
+| P1-07 | CLI skeleton: `status`, `next <feature>`, `card <feature>`, request-verb plumbing, heartbeat refusal with the `doctor` exemption (7.3). | P1-06 | Replay: dead hooks give exit 3; `doctor` still runs | 200 | A |
+| P1-08 | `gitx.py`: argv-only git, timeouts, typed errors, snapshot with the state-home object directory, worktree add and remove, ref digest. | P1-01 | Unit on temp repos: assume-unchanged and skip-worktree files are seen; the repository's object store gains nothing from a snapshot; rollback restores a tree exactly | 400 | A |
+| P1-09 | Minimal workspace: repository scan, `workspace.json` and local file, staging of `set` values for path, base ref, branch pattern (5.1, 7.5). The `register` card itself lands with P1-20. | P1-06 | Replay: a scan of a temp directory yields the expected draft; a `set` value overrides a detected one; a moved path marks the repo missing | 200 | A |
+| P1-10 | Orders, minimal: token issue, single authorised order, release inside `transact()`, refusal by deny, compile with task text and the `cd` line (8.1–8.3). | P1-07, P1-08 | Replay: wrong token denied; a second agent on the same token denied; no hook, no order file | 300 | A |
+| P1-11 | Agent fences, part one: no-held-order rule, write scope, `cd` prefix and word list, permission allow (7.7, 8.5). `agents/builder.md`. | P1-10 | Contract and replay: out-of-scope write denied; in-scope allowed without a prompt; a bare `npm test` denied with the prefix in the message; `git push` denied | 250 | A |
+| **P1-T1** | **Live tracer one.** A real session: `/janus` binds, the main session spawns the builder with a hard-wired token, the builder gets a fixed order through `janus order`, edits one file in a hand-made worktree, writes `status.json`. No cards, checks or reconcile. Becomes `tests/live/smoke.sh`. | P1-11 | Recorded ledger shows `bound`, `order_released`, `order_completed`; notes on what the platform did that the spec did not expect | — | A+O |
+| P1-12 | `render.py` minimal: card digests within the tool's limits, status text, the status line with its verbs. | — | Golden files; limit test (4 questions, 2–4 options, 12-character header) | 200 | A |
+| P1-13 | Cards: canonical form, issue, replace-and-record at `PreToolUse`, capture at `PostToolUse` inside `transact()`, epochs, void on change, unanswered handling, the answer-timeout doctor check (9). Kinds: `register`, `intake`, `setup`, `approve`, `park`, `confirm`. | P1-05, P1-12, P0-06 | Replay: an answer with no `card_shown` is discarded; an answer after an artifact edit is discarded; free text never approves; no answer leaves the gate pending and nothing re-asks | 400 | A |
+| **P1-T2** | **Live tracer two.** One card round-trip on the operator's primary surface: issued, replaced by the hook, answered, captured. Added to the smoke script. | P1-13 | Recorded `card_issued`, `card_shown`, `card_answered` | — | A+O |
+| P1-14 | `checks.py`: definition, proposal table from manifests, `set check:`, hash-bound approval on the `setup` card, argv slots, process group, timeout, caps, evidence with tree hash (12). | P1-13 | Unit: a slot with a shell metacharacter rejected; a hung child killed and reported; a changed check does not run | 300 | A |
+| P1-15 | Worktree creation and provisioning recipe, run through `checks.py`; `setup` stage (17, 6.1). | P1-08, P1-14 | Replay: worktree under the state home; footprint holds; failing setup parks `env_blocked` | 150 | A |
+| P1-16 | `fresh()` interface with the graph-less body; stamp; re-check in the release transaction (13.3). | P1-08, P1-10 | Replay: a deleted base ref refuses the order with `UNVERIFIED`; a moved base changes the stamp | 100 | A |
+| P1-17 | `reconcile.py` as pure functions: snapshot diff verdicts, ref and config digests, main-checkout fingerprint (11). | P1-08 | Unit on temp repos, one per violation kind, including a pushed-looking remote-tracking ref | 250 | A |
+| P1-18 | Stop pipeline for the builder: spend stub, status, reconcile, checks in the handler with its own deadline, re-snapshot, advance; resumable from the ledger (8.4). | P1-11, P1-14, P1-17 | Replay: failing check blocks once with at most 600 characters then parks; missing `status.json` blocks once; a handler killed after `check_run` is finished by the next run without re-running the builder | 300 | A |
+| P1-19 | Orphans and `recover` card; turn counter; main-thread allowlist; mode refusal; three-denial park (7.6, 8.2, 8.5). | P1-18 | Replay: `recover` refused while the holder is live; `Finish the stop pipeline` keeps the work; stock agent type denied; three denials park | 250 | A |
+| P1-20 | Small path end to end: the `register` card, intake staging from `/janus <text>`, feature creation, S-task synthesis, S caps and `resize` park, `diff_review`, `Request changes` loop (6.1, 16.1). | P1-09, P1-15, P1-16, P1-19 | Replay "one-file fix": three touches on a set-up repo; first use adds exactly the `register` and `setup` cards; footprint holds; a 200-line diff parks `resize` | 300 | A |
+| P1-21 | Ship prep and abandon, single repo: `janus ship`, commit detection, re-run on a differing tree, abandon and clean-up (17). | P1-20 | Replay: a formatter-changed commit forces a re-run; abandon returns the inventory to baseline | 250 | A |
+| P1-22 | Skill file; remaining render (eval card); remaining Phase 1 doctor checks: git, permission mode, footprint, fixtures (16.1, 18). | P1-20 | Size test on the skill; one broken fixture per doctor check | 250 | A |
+| P1-23 | Conditional tasks activated by P0-09, each with its own proof: (a) environment capture order, if 0.11 is "no"; (b) verify mode for cards, if 0.2 replacement fails on a surface; (c) detached checks and `janus wait`, if 0.7's hook limit is below the largest check; (d) added-directory mode, if 0.9 is "no"; (e) bind by request verb, if 0.15 is "no". | P0-09 | Per item: its replay scenario | 0–500 | A |
+| P1-24 | Live run of the one-file fix on a real repository, economy tier; record touches, tokens, wall-clock. Then abandon a second trial feature and check the repository by hand. | P1-22, P1-23 | Recorded run meets the exit | — | A+O |
+| P1-25 | Run `tests/run.sh` and the smoke script on a Mac and under Python 3.9. | P0-08, P1-22 | Recorded green, or the exit stays open | — | O |
+
+**Exit (plan Phase 1):** a real one-file fix reaches an approved diff in at most three operator touches on a set-up repo, with the main checkout's full inventory unchanged, and the suite green on Linux and macOS. The macOS half is not waivable inside this phase; if P0-08 says "no Mac", the exit is amended there, in the open.
+
+---
+
+## Phase 2 — Orders, roles, meter (about 2,200 lines)
+
+| id | Task | Deps | Proof | Lines | Who |
+|---|---|---|---|---|---|
+| P2-01 | Probes 0.10 and local 0.12; record. | P0-03 | Report rows | — | A+O |
+| P2-02 | `tasks.jsonl` and `slices.json` schema and validation; pointer stamping at ingest; `late` pointers (5.4). | P1 | Unit: missing path, glob in `owns`, pointer into a dependency's file marked late | 200 | A |
+| P2-03 | Order compiler in full: layout, previous-attempt slot, knowledge slot, inlined code, per-family factor, fail-not-truncate (8.3). | P2-02 | Unit: over-budget fails with a reason; golden orders | 250 | A |
+| P2-04 | Draft schemas for planner (spec, design, slices, tasks), judge verdict, cartographer cards; role files; non-builder fences; ingest step (8.3–8.5, AM12). | P1-18 | Size test per role file; invalid draft blocks once then `wrong_output`; a reviewer's non-`janus` shell command denied | 300 | A |
+| P2-05 | Judge: pack (diff, requirement ids, out-of-scope list with owning tasks), checkable-evidence rule, concern roll-up; test lock at judge approval, feature-wide (plan 4.10, 11). | P2-04 | Replay: a reject without a failing command or a `file:line` inside the diff becomes a concern; a later task editing a locked test is caught | 300 | A |
+| P2-06 | Failure typing and park cards for every reason in 6.3 that exists by now; `Retry with a note` staging. | P2-04 | Replay: one scenario per status and per park option | 250 | A |
+| P2-07 | Hand-edit card; missing-repo and missing-worktree parks; approved-artifact hash check at release with `artifact_edited` (8.2, 9.3, 11). | P2-06 | Replay: an edit between orders raises adopt-or-exclude; an edited approved artifact parks | 200 | A |
+| P2-08 | Meter: usage ingestion at stop step 1 and at main `Stop`, de-duplication, price table as data with its source noted, month roll-up, role ceiling, count caps, 80% and 100% parks, projected cost. Doctor: transcript schema, prices (15, 18). | P2-01, P1-24 | Unit on the transcript recorded in P1-24; within 5% of that session's reported cost (direct route) | 400 | A |
+| P2-09 | Profiles captured at first spawn; conductor tier check at bind; uncalibrated mark; presets `prototype`, `standard`, `strict` wired into the tables. | P2-08 | Replay: unknown model gives a profile stub and a doctor warning; `prototype` skips challenge and judge | 200 | A |
+| P2-10 | Calibration harness (set format, runner, scoring, cost cap) and the seeded sets: builder 10 tasks, judge 20 diffs, conductor 200 turns of "do what `next` says". Sets for Phase 3 and the Phase 4 expectation are authored now too, for one operator review. | P2-09 | Harness runs a 2-item dry set in replay; operator has reviewed the sets | 300 + data | A+O |
+| P2-11 | Live calibration on the economy tier; start-up size per role; smoke script. | P2-10 | Results in `tests/calibration/` | — | A+O |
+
+**Exit (plan Phase 2):** start-up budgets hold per role; meter within 5% on the direct route; builder completes at least 8 of 10 seeded tasks on the economy tier with code-carrying orders.
+
+---
+
+## Phase 3 — Pushback and approvals (about 1,500 lines)
+
+| id | Task | Deps | Proof | Lines | Who |
+|---|---|---|---|---|---|
+| P3-01 | Machine extended to table 6.2 through `design`; medium-against-large rule; `changes_requested` loop for every approve card. | P2 | Property tests over the full table, one row per (stage, option) | 250 | A |
+| P3-02 | Planner orders for spec and for design; spec size caps (defined here: lines and requirement count per size); scouting by `git grep` rendered into the order. | P3-01, P2-03 | Replay: spec ingested; over-cap spec rejected | 200 | A |
+| P3-03 | Reviewer challenge order; item schema and shape rule; admission; irreversible forcing (10). | P3-02 | Unit: P1 without anchor demoted; four options rejected; an item on a declared security path loses `You decide` | 250 | A |
+| P3-04 | Topics, delta-only second round, budget, the one-card `challenge` round, `Go through them` follow-ups. | P3-03 | Replay: 9 items give one card with 3 questions and the fourth question; an irreversible item is never behind `Accept all` | 250 | A |
+| P3-05 | Decision records, supersession, blocking by `consumes_topics`, `undo`, standing delegation from the intake card, `needs_decision` routed through a reviewer item, metrics. | P3-04 | Replay: an open question blocks only its consumers; `undo` marks exactly the consuming tasks stale | 300 | A |
+| P3-06 | Doctor: provenance self-test per surface, from P0-06's 0.3 results. | P0-06 | Unit with passing and failing recorded results | 80 | A |
+| P3-07 | Verb router with provenance gating (absent row means not operator); `scope:` with `scope_changed`; typed `approve` behind the self-test; `leave` card (7.4, 7.5, 7.6). | P3-06 | Replay: a task-notification, a scheduled prompt, a cross-session message and a late-row prompt all fail to approve and fail to `go`; `scope:` ends the grant and re-opens the spec | 250 | A |
+| P3-08 | Live reviewer calibration on the 5 seeded specs. | P3-04, P2-10 | Results recorded | — | A+O |
+| P3-09 | Live: a real background agent completion and a real scheduled prompt against a pending gate; smoke script. | P3-07 | Gate did not move, recorded | — | A+O |
+
+**Exit (plan Phase 3):** on five recorded specs the reviewer finds at least 80% of seeded gaps with at most three unseeded P0/P1 items; a background agent and a scheduled prompt both fail to approve, in replay and live.
+
+---
+
+## Phase 4 — Workspace, graph, freshness (about 2,900 lines)
+
+Can start any time after Phase 1. No model is involved, so no live run. The readers are independent of each other.
+
+| id | Task | Deps | Proof | Lines | Who |
+|---|---|---|---|---|---|
+| P4-01 | Fixture workspace generator: 12 repos across the four ecosystems, as a script. | P1-04 | Generator is deterministic | test code | A |
+| P4-02 | Hand-written edge expectation for the fixture. Red until the readers land. | P4-01 | Reviewed by the operator in sitting S3 | data | A+O |
+| P4-03 | Registry in full: scan, operator list, editor workspace file, remote normalisation, roles and flags, `test_roots`. | P1-09 | Replay on the 12-repo fixture | 200 | A |
+| P4-04 | Fact store, blob cache, edge join, fan-out tri-state (13.1). | P1-08 | Unit: any `unparsed` manifest makes fan-out `unknown` | 250 | A |
+| P4-05 | Readers: JSON, requirements. | P4-04 | Corpus property test | 250 | A |
+| P4-06 | Reader: TOML subset and `pyproject`; exercised with `tomllib` hidden. | P4-04 | Corpus property test, both modes | 200 | A |
+| P4-07 | Reader: Maven with in-workspace parent resolution. | P4-04 | Corpus property test | 250 | A |
+| P4-08 | Reader: Gradle forms and version catalogs. | P4-06 | Corpus property test; code-declared dependencies give `unparsed` | 300 | A |
+| P4-09 | Reader: YAML subset (OpenAPI, compose). | P4-04 | Corpus property test | 250 | A |
+| P4-10 | Readers: HCL subset, proto, declared keys. | P4-04 | Corpus property test | 300 | A |
+| P4-11 | Discovery adapters: static list, one command; interface fixed for later. | P4-04 | Unit on a malformed row | 100 | A |
+| P4-12 | `fresh()` full body behind the Phase 1 interface: base layer, overlay, non-ancestor full re-extract (13.3). | P4-04, P1-16 | Replay: commit, pull, branch switch, force-push of the base, uncommitted manifest edit, each giving exactly the targeted update; time budget on 10 repos and a 500-file pull | 350 | A |
+| P4-13 | Knowledge cards: derived `commands` and `tests`; cartographer order, trigger, ingest with the evidence rule; staleness and withholding (13.4). | P2-04, P4-12 | Replay: a line whose blob changed is withheld and the order names the card | 300 | A |
+
+**Exit (plan Phase 4):** edges on the fixture equal P4-02's expectation; freshness inside its time budget; each change kind gives exactly the targeted update.
+
+---
+
+## Phase 5 — Slices, grants, the workflow driver (about 1,700 lines)
+
+| id | Task | Deps | Proof | Lines | Who |
+|---|---|---|---|---|---|
+| P5-01 | Slices: rest of table 6.2, slice cursor, later-slice challenge only on a new topic, delta designs always carded. | P3 | Replay: a two-slice feature walks the table | 250 | A |
+| P5-02 | Grants: the `plan` card with its grant options, grant record, args built from the ledger, every stop condition of plan 4.12 ending the grant, one-shot auto-pass of slice gates (16.2). | P5-01 | Replay: each stop condition ends the grant with its reason; a resumed grant's args contain no finished task; a one-shot M feature needs no slice cards | 300 | A |
+| P5-03 | `workflows/slice.js`; `PreToolUse(Workflow)` rule; script test under `node`. | P0-05, P5-02 | Script test with a stubbed `agent()`: reject-then-rework path, early stop, converge; replay: inline script denied, wrong args denied | 150 | A |
+| P5-04 | `Stop` continuation whenever `next` is the main session's job, counter per operator prompt; stepwise driver, or its deletion per probe 0.17. | P5-03 | Replay: bound holds; never continues on a wait | 150 | A |
+| P5-05 | Converge: order, four gap classes, findings to delta tasks through the planner, slice card. | P5-01 | Replay: a "partial" finding becomes a task behind a delta plan card | 250 | A |
+| P5-06 | Context sensor with self-test and byte-counter fallback; thresholds; `rotation_required`; rehydration summary (15, 7.2). | P2-09 | Replay: past the hard threshold a spawn is denied; a new session gets a summary within its size and the same next action | 250 | A |
+| P5-07 | Lease transfer and takeover: transferable leases, idle rule, `takeover` card, detached deny-all (16.1). | P1-06 | Replay: rotation moves the lease with no card; a takeover leaves the old session denying everything | 150 | A |
+| P5-08 | Feature-path ship prep (single repo) and touch counting in replay: the scenarios of spec 21 are scripted and their touches asserted. | P1-21, P5-05 | Replay: 12-task M under one grant within 15 touches on the happy path | 200 | A |
+| P5-09 | Live: a 12-task feature as two slice grants, then again one-shot; measure main-session growth; force a rotation mid-slice; smoke script. | all above | Recorded run | — | A+O |
+
+**Exit (plan Phase 5):** a 12-task feature runs as two grants with the main session growing by less than 2k tokens per slice, and a forced rotation resumes correctly from the ledger alone.
+
+---
+
+## Phase 6 — Multi-repo features and compatibility (about 1,500 lines)
+
+| id | Task | Deps | Proof | Lines | Who |
+|---|---|---|---|---|---|
+| P6-01 | Multi-repo features: slices per repo, lazy worktree per repo, per-repo ship record, reconciliation across the feature's worktrees. | P5, P4-12 | Replay: a builder touching the feature's other worktree is caught | 250 | A |
+| P6-02 | Exported surface: JVM, JS/TS, Python. | P4-05 to P4-08 | Corpus per ecosystem: removal, signature change, pure addition | 300 | A |
+| P6-03 | Exported surface: OpenAPI, proto, Terraform, declared keys. | P4-09, P4-10 | Corpus: including a new required field | 250 | A |
+| P6-04 | Obligations: prediction at design ingest, acknowledgement on the plan card with `set note:`, arming beyond the acknowledged, discharge per (repo, slice) by consumer search or an approved check (14). | P6-02, P6-03 | Replay: an acknowledged change does not stop the grant; an unacknowledged one parks; unknown fan-out is never discharged by search | 400 | A |
+| P6-05 | Provider-first: `depends_on_release_of`, `awaiting_external`, the `release` card, consumer base taken after release (6.2, 5.2). | P6-01 | Replay: a consumer slice cannot build before the release card; its worktree's base contains the provider commit | 200 | A |
+| P6-06 | Ship prep across repos in order; compatibility notes on the ship text. | P6-05, P5-08 | Replay: two-consumer scenario ships provider first | 100 | A |
+| P6-07 | Live: shared library with two consumers on the fixture workspace; smoke script. | P6-06 | Recorded run | — | A+O |
+
+**Exit (plan Phase 6):** a change to a shared library with two consumers is blocked until the obligation is acknowledged or discharged, and ships provider first.
+
+---
+
+## Phase 7 — Beta and retirement
+
+| id | Task | Who |
+|---|---|---|
+| P7-01 | Doctor: managed-policy checks, from P0-07's result. Install on the real workspace by the route that result dictates. | A, then O |
+| P7-02 | One small, one medium, one multi-repo feature. Record touches, questions, parks, spend, wall-clock against plan 4.6 and plan section 3. | O, A assisting |
+| P7-03 | Fix what the beta finds; each defect becomes a replay scenario first. | A |
+| P7-04 | Documentation in the house style: README gateway, INSTRUCTIONS, DESIGN. No mermaid. | A |
+| P7-05 | Retire v1 on `main` (needs a push); decide plan section 8's deferred list. | O |
+
+---
+
+## Not in any task
+
+Everything in plan section 8, plus: the HTTP judge backend, in-place small changes, harness-made commits, any fetch, a second operator, session-title status (it is a nice-to-have behind probe 0.4), automatic re-derivation of knowledge cards. Each would be a new task, not a stretch of an existing one.
