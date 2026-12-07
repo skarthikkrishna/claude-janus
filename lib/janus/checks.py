@@ -1,0 +1,230 @@
+"""Checks (spec 12; P1-14).
+
+A check is { id, repo, argv, timeout_s }: an argv list, never a shell string.
+Placeholder elements "{slot}" are filled, one whole element each, from a task's
+check_args, validated against [A-Za-z0-9_./:#-]+; unused slots are dropped and
+surplus args refused.
+
+Proposal from the repo's manifests -> staged in local/proposals/<repo>.json ->
+shown on the setup card (its hash is the card's artifact) -> approved on
+`Approve` only if the staged proposal still hashes to what the card showed ->
+knowledge/<repo>/checks.json with a hash per check. A check whose definition no
+longer matches its approved hash does not run.
+
+Running: in the work tree, its own process group, through hostos.spawn; on
+timeout a polite stop, then a hard kill after 5 s. Output to local/logs/, capped
+at 2 MB; the caller records exit code, duration, tree hash and log hash.
+"""
+import hashlib
+import json
+import os
+import re
+import shlex
+import time
+
+from janus import gitx, hostos, paths, store
+
+SLOT = "{slot}"
+SLOT_ARG = re.compile(r"^[A-Za-z0-9_./:#-]+$")
+ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+DEFAULT_TIMEOUT_S = 180   # spec 19 row 0.7: hooks honoured 240 s; SubagentStop allows 240
+MAX_TIMEOUT_S = 180
+LOG_CAP = 2 * 1024 * 1024
+GRACE_S = 5.0
+
+
+class CheckError(ValueError):
+    pass
+
+
+def canonical(check):
+    keep = {k: check[k] for k in ("id", "repo", "argv", "timeout_s")}
+    return json.dumps(keep, sort_keys=True, separators=(",", ":"))
+
+
+def check_hash(check):
+    return hashlib.sha256(canonical(check).encode("utf-8")).hexdigest()
+
+
+def make(repo, cid, argv, timeout_s=DEFAULT_TIMEOUT_S):
+    if not ID.match(cid or ""):
+        raise CheckError("check id %r: lower-case letters, digits, '-', '_'" % cid)
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a for a in argv):
+        raise CheckError("argv must be a non-empty list of strings")
+    if argv[0] == SLOT:
+        raise CheckError("the program itself cannot be a slot")
+    if not isinstance(timeout_s, int) or not 1 <= timeout_s <= MAX_TIMEOUT_S:
+        raise CheckError("timeout_s must be 1 to %d" % MAX_TIMEOUT_S)
+    return {"id": cid, "repo": repo, "argv": list(argv), "timeout_s": timeout_s}
+
+
+def fill(check, args):
+    """argv with slots filled from check_args (8.3 / 12)."""
+    args = list(args or [])
+    for a in args:
+        if not isinstance(a, str) or not SLOT_ARG.match(a):
+            raise CheckError("check argument %r is not allowed (only [A-Za-z0-9_./:#-])" % (a,))
+    slots = check["argv"].count(SLOT)
+    if len(args) > slots:
+        raise CheckError("check %s takes at most %d argument(s)" % (check["id"], slots))
+    out, it = [], iter(args)
+    for a in check["argv"]:
+        if a == SLOT:
+            nxt = next(it, None)
+            if nxt is not None:
+                out.append(nxt)
+        else:
+            out.append(a)
+    return out
+
+
+# --- proposal from manifests (12) --------------------------------------------------
+
+def propose(repo, path):
+    """Checks a repo's manifests suggest; [] if none."""
+    p = lambda *x: os.path.join(path, *x)
+    out = []
+    try:
+        with open(p("package.json"), encoding="utf-8") as f:
+            scripts = (json.load(f).get("scripts") or {})
+        for name in ("test", "lint", "typecheck"):
+            if name in scripts:
+                argv = ["npm", "test"] if name == "test" else ["npm", "run", name]
+                out.append(make(repo, name, argv + ([SLOT] if name == "test" else [])))
+    except (OSError, ValueError, AttributeError):
+        pass
+    if os.path.exists(p("mvnw")):
+        out.append(make(repo, "test", ["./mvnw", "-q", "test", SLOT]))
+    elif os.path.exists(p("pom.xml")):
+        out.append(make(repo, "test", ["mvn", "-q", "test", SLOT]))
+    if os.path.exists(p("gradlew")):
+        out.append(make(repo, "test", ["./gradlew", "test", SLOT]))
+    if os.path.exists(p("pytest.ini")) or _pyproject_has_pytest(p("pyproject.toml")):
+        out.append(make(repo, "test", ["python3", "-m", "pytest", "-q", SLOT]))
+    seen, uniq = set(), []
+    for c in out:  # one check per id: the first manifest wins
+        if c["id"] not in seen:
+            seen.add(c["id"])
+            uniq.append(c)
+    return uniq
+
+
+def _pyproject_has_pytest(path):
+    import tomllib
+    try:
+        with open(path, "rb") as f:
+            return "pytest" in ((tomllib.load(f).get("tool") or {}))
+    except (OSError, tomllib.TOMLDecodeError):
+        return False
+
+
+# --- staging, `set check:`, approval ------------------------------------------------
+
+def proposal_path(home, repo):
+    return home.local("proposals") / (paths.check_name("repo", repo) + ".json")
+
+
+def approved_path(home, repo):
+    return home.knowledge(repo) / "checks.json"
+
+
+def stage(home, repo, checks):
+    doc = {"repo": repo, "checks": checks}
+    store.write_text(proposal_path(home, repo), json.dumps(doc, sort_keys=True, indent=1))
+    return doc
+
+
+def stage_from_manifests(home, repo, path):
+    return stage(home, repo, propose(repo, path))
+
+
+def staged(home, repo):
+    try:
+        return json.loads(proposal_path(home, repo).read_text())
+    except (OSError, ValueError):
+        return {"repo": repo, "checks": []}
+
+
+def proposal_hash(home, repo):
+    try:
+        return hashlib.sha256(proposal_path(home, repo).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def stage_set(home, repo, value):
+    """`set check: [<id>=]<argv>` (7.5): split with shlex, never run through a shell.
+    Replaces the staged check with the same id (default id: test)."""
+    m = re.match(r"^([a-z0-9][a-z0-9_-]{0,31})=(.*)$", value.strip(), re.S)
+    cid, text = (m.group(1), m.group(2)) if m else ("test", value)
+    try:
+        argv = shlex.split(text)
+    except ValueError as e:
+        raise CheckError("cannot split %r: %s" % (text, e)) from None
+    check = make(repo, cid, argv)
+    doc = staged(home, repo)
+    doc["checks"] = [c for c in doc["checks"] if c["id"] != cid] + [check]
+    return stage(home, repo, doc["checks"])
+
+
+def approve(home, repo, shown_hash):
+    """The setup card was answered Approve: approve exactly the proposal it showed."""
+    if shown_hash is None or proposal_hash(home, repo) != shown_hash:
+        raise CheckError("the staged checks changed after the card was shown")
+    doc = staged(home, repo)
+    rec = {"repo": repo, "checks": doc["checks"],
+           "hashes": {c["id"]: check_hash(c) for c in doc["checks"]}, "approved_at": time.time()}
+    store.write_json(approved_path(home, repo), "checks", rec)
+    return rec
+
+
+def approved(home, repo):
+    return store.read_json(approved_path(home, repo), "checks") or {"checks": [], "hashes": {}}
+
+
+def has_approved(home, repo):
+    return bool(approved(home, repo)["checks"])
+
+
+# --- running ----------------------------------------------------------------------
+
+def run(home, repo, cid, worktree, args=(), *, tree=None, timeout_s=None, environ=None):
+    """Run one approved check. Returns evidence for a `check_run` event."""
+    rec = approved(home, repo)
+    check = next((c for c in rec["checks"] if c["id"] == cid), None)
+    if check is None:
+        raise CheckError("check %s is not approved for %s" % (cid, repo))
+    if rec["hashes"].get(cid) != check_hash(check):
+        raise CheckError("check %s changed since it was approved; it does not run" % cid)
+    argv = fill(check, args)
+    t = timeout_s or check["timeout_s"]
+    env = gitx.child_env(environ, ssh_command_set=True)
+    started = time.time()
+    try:
+        r = hostos.spawn(argv, cwd=os.fspath(worktree), env=env, timeout=t, grace=GRACE_S)
+        out = (r.stdout + (b"\n--- stderr ---\n" + r.stderr if r.stderr else b""))
+        exit_code, timed_out, duration = r.exit, r.timed_out, r.duration_s
+    except FileNotFoundError as e:
+        out, exit_code, timed_out, duration = str(e).encode(), 127, False, time.time() - started
+    capped = len(out) > LOG_CAP
+    if capped:
+        out = out[:LOG_CAP // 2] + b"\n... [log capped at 2 MB] ...\n" + out[-LOG_CAP // 2:]
+    log_hash = hashlib.sha256(out).hexdigest()
+    log = home.local("logs") / ("%s-%s-%d.log" % (repo, cid, int(started * 1000)))
+    store.write_bytes(log, out, durable=False)
+    return {"id": cid, "repo": repo, "argv": argv, "exit": exit_code, "timed_out": timed_out,
+            "duration_s": round(duration, 3), "tree": tree, "log_hash": log_hash,
+            "log": str(log), "capped": capped}
+
+
+def excerpt(evidence, limit=600):
+    """The tail of a check's log, for the one retry-with-feedback block (8.4)."""
+    try:
+        with open(evidence["log"], "rb") as f:
+            data = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    head = "check %s %s:\n" % (evidence["id"], "timed out" if evidence["timed_out"]
+                                else "exited %s" % evidence["exit"])
+    room = max(0, limit - len(head))
+    return head + data[-room:]

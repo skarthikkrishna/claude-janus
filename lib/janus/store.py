@@ -17,6 +17,7 @@ SCHEMAS = {
     "feature": 1,
     "lease": 1,
     "snapshot": 1,
+    "checks": 1,
 }
 
 # kind -> {from_version: fn(doc) -> doc at from_version + 1}

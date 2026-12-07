@@ -47,6 +47,41 @@ def _register_artifacts(environ, home, state):
 ARTIFACTS["register"] = _register_artifacts
 
 
+def _repo_path(home, repo):
+    loc = store.read_json(home.workspace_local_json, "workspace_local") or {}
+    return ((loc.get("repos") or {}).get(repo) or {}).get("path")
+
+
+def _setup_artifacts(environ, home, state):
+    from janus import checks
+    return {"checks": checks.proposal_hash(home, state["repo"])}
+
+
+def _setup_detail(environ, home, state):
+    """The checks the card shows: the staged proposal, staged from the repo's
+    manifests the first time (12)."""
+    from janus import checks
+    repo = state["repo"]
+    if not checks.proposal_path(home, repo).exists():
+        path = _repo_path(home, repo)
+        checks.stage(home, repo, checks.propose(repo, path) if path else [])
+    return {"repo": repo, "checks": [c["argv"] for c in checks.staged(home, repo)["checks"]]}
+
+
+def _setup_answered(environ, home, lease, state, option, answers):
+    if option == "Approve":
+        from janus import checks
+        checks.approve(home, state["repo"], state["cards"]["setup"]["artifacts"].get("checks"))
+
+
+ARTIFACTS["setup"] = _setup_artifacts
+# gate -> fn(environ, home, state) -> dict merged into the issued detail at show time
+DETAIL = {"setup": _setup_detail}
+# machine gate -> fn(environ, home, lease, state before the answer, option, answers):
+# side effects of an answer that the pure machine cannot do
+AFTER_ANSWER = {"setup": _setup_answered}
+
+
 # --- construction (9.1) ---------------------------------------------------------
 
 def build(rec, state):
@@ -139,6 +174,8 @@ def show(payload, ctx, lease):
         if rec["status"] == "shown":
             return Decision.deny("janus: the %s card is already on screen; the operator answers "
                                  "it. Wait." % gate)
+        if gate in DETAIL:
+            rec = dict(rec, detail=dict(rec.get("detail") or {}, **DETAIL[gate](ctx.environ, home, st)))
         doc = build(rec, st)
         canon = render.canonical(doc)
         arts = ARTIFACTS.get(gate, lambda *a: {})(ctx.environ, home, st)
@@ -205,8 +242,12 @@ def capture(payload, ctx, lease):
         except machine.Refused as e:
             return Decision(status=_status(ctx, payload, "janus: answer not recorded: %s" % e))
         names = [e["ev"] for e in evs]
-        if "card_answered" in names and gate in ON_ANSWER:
-            ON_ANSWER[gate](ctx.environ, home, lease, evs[0]["data"]["option"], by_header)
+        if "card_answered" in names:
+            opt = evs[0]["data"]["option"]
+            if gate in ON_ANSWER:
+                ON_ANSWER[gate](ctx.environ, home, lease, opt, by_header)
+            if gate in AFTER_ANSWER:
+                AFTER_ANSWER[gate](ctx.environ, home, lease, st, opt, by_header)
         return Decision(status=_status(ctx, payload, "janus: %s card: %s" % (
             gate, evs[0]["data"].get("option") or names[0].replace("card_", ""))))
     return Decision()
