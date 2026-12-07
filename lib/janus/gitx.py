@@ -1,0 +1,225 @@
+"""Every git call (spec 4, 11, D15, D21). argv only, never a shell.
+
+Each child runs through hostos.spawn: stdin closed, new session (no controlling
+terminal), process group killed on timeout. Prompting is off in every form git
+and ssh know. `--no-optional-locks` keeps read-only calls from refreshing a main
+checkout's index.
+
+Snapshots (11, D15) write objects only under the state home: GIT_OBJECT_DIRECTORY
+is objects/<repo>/ with the repository's own store as an alternate, and the
+index is a temp copy under local/ with assume-unchanged and skip-worktree bits
+cleared, so those files are seen.
+"""
+import hashlib
+import os
+import shutil
+
+from janus import hostos
+
+DEFAULT_TIMEOUT = 30
+STRIP = ("GIT_ASKPASS", "SSH_ASKPASS", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR",
+         "GIT_PREFIX", "GIT_NAMESPACE")
+
+
+class GitError(Exception):
+    def __init__(self, argv, exit_code, stderr):
+        self.argv, self.exit, self.stderr = argv, exit_code, stderr
+        first = (stderr.strip().splitlines() or [""])[0]
+        super().__init__("git %s: exit %s: %s" % (" ".join(argv[1:4]), exit_code, first))
+
+
+class GitTimeout(GitError):
+    pass
+
+
+class GitNotFound(GitError):
+    pass
+
+
+def child_env(base=None, *, ssh_command_set=False, extra=None):
+    """The prompt-free environment of spec 4."""
+    env = dict(os.environ if base is None else base)
+    for k in STRIP:
+        env.pop(k, None)
+    env.update(GIT_TERMINAL_PROMPT="0", SSH_ASKPASS_REQUIRE="never", GCM_INTERACTIVE="never")
+    if not ssh_command_set and "GIT_SSH_COMMAND" not in env:
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+    if extra:
+        env.update(extra)
+    return env
+
+
+def run(args, cwd, *, timeout=DEFAULT_TIMEOUT, extra_env=None, check=True, grace=5.0,
+        base_env=None):
+    """Run `git <args>` in cwd. Returns stdout as text; raises a typed GitError."""
+    argv = ["git", "--no-optional-locks", "-c", "credential.interactive=false"] + list(args)
+    try:
+        r = hostos.spawn(argv, cwd=os.fspath(cwd), env=child_env(base_env, extra=extra_env),
+                         timeout=timeout, grace=grace)
+    except FileNotFoundError as e:
+        raise GitNotFound(argv, None, str(e)) from None
+    err = r.stderr.decode("utf-8", "replace")
+    if r.timed_out:
+        raise GitTimeout(argv, r.exit, "timed out after %ss" % timeout)
+    if check and r.exit != 0:
+        raise GitError(argv, r.exit, err)
+    return r.stdout.decode("utf-8", "surrogateescape")
+
+
+def ok(args, cwd, **kw):
+    """True if git exits 0."""
+    try:
+        run(args, cwd, **kw)
+        return True
+    except GitTimeout:
+        raise
+    except GitError:
+        return False
+
+
+# --- small reads ----------------------------------------------------------------
+
+def rev(cwd, name):
+    """The object name of `name`, or None."""
+    out = run(["rev-parse", "--verify", "--quiet", name + "^{object}"], cwd, check=False).strip()
+    return out or None
+
+
+def head_branch(cwd):
+    """The checked-out branch name, or None when HEAD is detached."""
+    out = run(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd, check=False).strip()
+    return out or None
+
+
+def git_path(cwd, what):
+    p = run(["rev-parse", "--git-path", what], cwd).strip()
+    return os.path.normpath(os.path.join(os.fspath(cwd), p))
+
+
+def common_dir(cwd):
+    p = run(["rev-parse", "--git-common-dir"], cwd).strip()
+    return os.path.normpath(os.path.join(os.fspath(cwd), p))
+
+
+def config_get(cwd, key):
+    out = run(["config", "--get", key], cwd, check=False).strip()
+    return out or None
+
+
+# --- snapshots (spec 11, D15) ----------------------------------------------------
+
+def _object_env(cwd, objdir, index):
+    os.makedirs(os.path.join(objdir, "info"), exist_ok=True)
+    os.makedirs(os.path.join(objdir, "pack"), exist_ok=True)
+    return {"GIT_INDEX_FILE": os.fspath(index), "GIT_OBJECT_DIRECTORY": os.fspath(objdir),
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": os.path.join(common_dir(cwd), "objects")}
+
+
+def snapshot(worktree, objdir, index):
+    """Tree hash of the work tree as it is now, ignored files excluded.
+
+    Nothing is written into the repository: objects go to `objdir`, the index
+    is the temp file `index` (seeded from the work tree's own, flags cleared).
+    """
+    index = os.fspath(index)
+    os.makedirs(os.path.dirname(index), exist_ok=True)
+    own = git_path(worktree, "index")
+    if os.path.exists(own):
+        shutil.copyfile(own, index)
+    elif os.path.exists(index):
+        os.unlink(index)
+    env = _object_env(worktree, objdir, index)
+    if os.path.exists(index):
+        tagged = [(line[0], line[2:]) for line in
+                  run(["ls-files", "-v", "-z"], worktree, extra_env=env).split("\0") if line]
+        # one flag per call: update-index applies only the last mode option given
+        assumed = [p for t, p in tagged if t.islower()]
+        skipped = [p for t, p in tagged if t.upper() == "S"]
+        if assumed:
+            run(["update-index", "--no-assume-unchanged", "--"] + assumed, worktree, extra_env=env)
+        if skipped:
+            run(["update-index", "--no-skip-worktree", "--"] + skipped, worktree, extra_env=env)
+    run(["add", "-A", "--", "."], worktree, extra_env=env, timeout=120)
+    return run(["write-tree"], worktree, extra_env=env).strip()
+
+
+def diff_names(worktree, objdir, index, old, new):
+    """[(status letter, path)] between two snapshot trees."""
+    env = _object_env(worktree, objdir, index)
+    out = run(["diff-tree", "-r", "-z", "--no-renames", "--name-status", old, new],
+              worktree, extra_env=env)
+    parts = [p for p in out.split("\0") if p]
+    return list(zip(parts[0::2], parts[1::2]))
+
+
+def rollback(worktree, objdir, index, tree):
+    """Make the work tree equal `tree` (ignored files untouched). Work tree only."""
+    env = _object_env(worktree, objdir, index)
+    run(["read-tree", tree], worktree, extra_env=env)
+    run(["checkout-index", "-a", "-f"], worktree, extra_env=env, timeout=120)
+    extra = [p for p in run(["ls-files", "-z", "--others", "--exclude-standard"], worktree,
+                            extra_env=env).split("\0") if p]
+    top = os.fspath(worktree)
+    for rel in extra:
+        p = os.path.join(top, rel)
+        if os.path.islink(p) or os.path.isfile(p):
+            os.unlink(p)
+        d = os.path.dirname(p)
+        while d != top and os.path.isdir(d) and not os.listdir(d):
+            os.rmdir(d)
+            d = os.path.dirname(d)
+    # the work tree's own index stats are stale now; refresh without changing content
+    run(["update-index", "-q", "--refresh"], worktree, check=False)
+
+
+# --- worktrees ------------------------------------------------------------------
+
+def worktree_add(checkout, path, branch, base):
+    """New branch at `base`, checked out at `path`. --no-track: a remote-tracking
+    base must not set branch.<b>.remote/merge (a footprint, and D21 reads it as a push)."""
+    os.makedirs(os.path.dirname(os.fspath(path)), exist_ok=True)
+    run(["worktree", "add", "--quiet", "--no-track", "-b", branch, os.fspath(path), base],
+        checkout, timeout=300)
+
+
+def worktree_remove(checkout, path, *, force=False):
+    run(["worktree", "remove"] + (["--force"] if force else []) + [os.fspath(path)], checkout,
+        timeout=120)
+
+
+# --- digests (spec 11, D21) ------------------------------------------------------
+
+def ref_digest(cwd, branches, remotes):
+    """The feature's own branch refs, the remote-tracking refs named after them,
+    and the config keys branch.<b>.* and remote.*. Others' refs are not read."""
+    names = ["refs/heads/%s" % b for b in branches] + \
+        ["refs/remotes/%s/%s" % (r, b) for r in remotes for b in branches]
+    refs = dict.fromkeys(names)
+    if names:
+        out = run(["for-each-ref", "--format=%(refname) %(objectname)"] + names, cwd)
+        for line in out.splitlines():
+            name, obj = line.split(" ", 1)
+            if name in refs:
+                refs[name] = obj
+    keys = ["^remote\\."] + ["^branch\\.%s\\." % _re_escape(b) for b in branches]
+    cfg = run(["config", "--local", "--get-regexp", "|".join("(%s)" % k for k in keys)], cwd,
+              check=False)
+    return {"refs": refs, "config": hashlib.sha256(cfg.encode("utf-8", "surrogateescape")).hexdigest(),
+            "upstream": {b: config_get(cwd, "branch.%s.remote" % b) for b in branches}}
+
+
+def _re_escape(s):
+    return "".join("\\" + c if c in ".^$*+?()[]{}|\\" else c for c in s)
+
+
+def fingerprint(checkout):
+    """Main-checkout fingerprint (11 step 5): HEAD, the index (by its listing, so
+    nothing is written), and `status --porcelain --ignored`."""
+    h = rev(checkout, "HEAD")
+    idx = run(["ls-files", "--stage", "-z"], checkout)
+    st = run(["status", "--porcelain=v1", "--ignored", "-z", "--untracked-files=normal"], checkout)
+    return {"head": h, "branch": head_branch(checkout),
+            "index": hashlib.sha256(idx.encode("utf-8", "surrogateescape")).hexdigest(),
+            "status": hashlib.sha256(st.encode("utf-8", "surrogateescape")).hexdigest(),
+            "status_paths": sorted({e[3:] for e in st.split("\0") if len(e) > 3})}
