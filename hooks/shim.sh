@@ -15,7 +15,7 @@ if [ -z "$pass" ]; then
   case $input in
     *'janus order'*|*'janus prepare'*|*'janus commit'*|*'janus ship'*|\
     *'janus clean'*|*'janus leave'*|*'janus recover'*|*'janus restore'*|\
-    *'.janus/'*|*'JANUS_HOME'*) pass=1 ;;
+    *'.janus'*|*'JANUS_HOME'*) pass=1 ;;
   esac
 fi
 if [ -z "$pass" ] && [ -n "${JANUS_HOME:-}" ]; then

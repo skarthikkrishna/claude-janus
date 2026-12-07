@@ -1,8 +1,8 @@
 """Hook entry (spec 7.1-7.3): parse, heartbeat, dispatch, render, fail closed.
 
 A handler is a function of (payload, Context) returning a Decision; that is what
-makes replay possible (spec 20). Handlers register per event in HANDLERS; an
-event with no handler passes.
+makes replay possible (spec 20). The handlers live in janus.hook.handlers;
+HANDLERS overrides them per event (tests use it to inject failures).
 """
 import json
 import os
@@ -97,7 +97,8 @@ def run(event, raw, environ):
     if sid:
         heartbeat(environ, sid, event, "enter")
     ctx = Context(event, environ, start, start + deadline_for(event, payload.get("tool_name")))
-    fn = HANDLERS.get(event)
+    from janus.hook import handlers
+    fn = HANDLERS.get(event) or handlers.DEFAULT.get(event)
     try:
         result = render(event, fn(payload, ctx) if fn else Decision())
     except Exception:

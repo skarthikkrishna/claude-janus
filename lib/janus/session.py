@@ -1,0 +1,253 @@
+"""Binding, leases, detach, liveness, actors (spec 3, 4.3, 5.5, 16.1).
+
+A lease file under $CLAUDE_PLUGIN_DATA/sessions/ makes a session bound. It is
+`active` or `detached`; a detached lease is still bound and denies everything
+until /janus is typed. SessionEnd never releases a lease, so a resumed session
+id is still bound. Lease writes happen under one lock per plugin-data dir.
+"""
+import json
+import os
+import re
+import time
+
+from janus import __version__, hostos, ledger, machine, paths, store
+
+STALE_S = 15 * 60  # spec 3 "live agent" and 16.1 lease transfer
+JANUS_LINE = re.compile(r"^\s*/janus(?:\s+(.*))?\s*$", re.S)
+ENV_WORKSPACE = "JANUS_WORKSPACE"
+DEFAULT_WORKSPACE = "default"
+
+
+# --- workspace --------------------------------------------------------------------
+
+def workspace_name(environ):
+    """$JANUS_WORKSPACE, else the only workspace under the janus root, else 'default'."""
+    name = environ.get(ENV_WORKSPACE)
+    if name:
+        return paths.check_name("workspace", name)
+    root = paths.janus_root(environ)
+    try:
+        found = sorted(p.name for p in root.iterdir()
+                       if (p / "workspace.json").is_file() and paths.NAME.match(p.name))
+    except OSError:
+        found = []
+    return found[0] if len(found) == 1 else DEFAULT_WORKSPACE
+
+
+def open_features(home):
+    """[(slug, state)] of features whose stage is not terminal, newest ledger first."""
+    fdir = home.path / "features"
+    out = []
+    try:
+        dirs = [p for p in fdir.iterdir() if p.is_dir() and paths.NAME.match(p.name)]
+    except OSError:
+        return []
+    for d in sorted(dirs, key=lambda p: _mtime(p / "ledger.jsonl"), reverse=True):
+        st = ledger.Ledger(home.feature(d.name), fold=machine.FOLD).view().state
+        if st["feature"] is not None and st["stage"] not in machine.TERMINAL:
+            out.append((d.name, st))
+    return out
+
+
+def _mtime(p):
+    try:
+        return os.stat(p).st_mtime
+    except OSError:
+        return 0.0
+
+
+# --- leases ---------------------------------------------------------------------
+
+def read_lease(pd, sid):
+    try:
+        return store.read_json(pd.lease(sid), "lease")
+    except (store.StoreError, ValueError):
+        return None
+
+
+def write_lease(pd, sid, **fields):
+    doc = {"workspace": None, "feature": None, "operator": "local", "state": "active",
+           "transferable": False, "plugin_version": __version__, "bound_at": time.time()}
+    doc.update(fields)
+    return store.write_json(pd.lease(sid), "lease", doc)
+
+
+def leases(pd):
+    d = pd.path / "sessions"
+    out = {}
+    for p in sorted(d.glob("*.json")) if d.is_dir() else ():
+        lease = read_lease(pd, p.stem)
+        if lease:
+            out[p.stem] = lease
+    return out
+
+
+def lease_lock(pd):
+    p = pd.path / "sessions" / ".lock"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return hostos.lock(p, timeout=5)
+
+
+# --- liveness -------------------------------------------------------------------
+
+def last_heartbeat(pd, sid):
+    d = pd.path / "heartbeat" / sid
+    try:
+        return max((f.stat().st_mtime for f in d.iterdir()), default=0.0)
+    except OSError:
+        return 0.0
+
+
+def open_agents(pd, sid):
+    try:
+        with open(pd.agents(sid), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def agent_started(pd, sid, agent_id, agent_type):
+    with hostos.lock(_agents_lock(pd, sid), timeout=5):
+        agents = open_agents(pd, sid)
+        agents[agent_id] = {"type": agent_type, "at": time.time()}
+        store.write_text(pd.agents(sid), json.dumps(agents), durable=False)
+
+
+def agent_stopped(pd, sid, agent_id):
+    with hostos.lock(_agents_lock(pd, sid), timeout=5):
+        agents = open_agents(pd, sid)
+        if agents.pop(agent_id, None) is not None:
+            store.write_text(pd.agents(sid), json.dumps(agents), durable=False)
+
+
+def _agents_lock(pd, sid):
+    p = pd.agents(sid).with_suffix(".lock")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def is_live(pd, sid, now=None):
+    """A session is live while any of its hook heartbeats is younger than 15
+    minutes. bind() also keeps a lease whose session has an open agent (16.1)."""
+    now = time.time() if now is None else now
+    age = now - last_heartbeat(pd, sid)
+    return age < STALE_S
+
+
+# --- binding --------------------------------------------------------------------
+
+class Bound:
+    """What bind() decided, for the handler to render."""
+
+    def __init__(self, lease, message, *, feature=None, state=None):
+        self.lease, self.message, self.feature, self.state = lease, message, feature, state
+
+
+def parse_janus(prompt):
+    """'/janus [text]' -> text ('' for bare /janus); None if not a /janus line."""
+    m = JANUS_LINE.match(prompt or "")
+    if not m:
+        return None
+    return (m.group(1) or "").strip()
+
+
+def bind(environ, sid, text, *, now=None):
+    """Bind `sid` on a /janus line (spec 16.1). Returns Bound."""
+    pd = paths.plugin_data(environ)
+    ws = workspace_name(environ)
+    home = paths.state_home(ws, environ)
+    with lease_lock(pd):
+        mine = read_lease(pd, sid)
+        if not home.workspace_json.exists():
+            lease = write_lease(pd, sid, workspace=ws, feature=None, intake=text or None)
+            return Bound(lease, "no workspace yet: registration starts (workspace %s)" % ws)
+        features = open_features(home)
+        slug = None
+        first = text.split()[0] if text else ""
+        if first == "new":
+            features = []
+            text = text[len("new"):].strip()
+        elif first in dict(features):
+            slug, text = first, text[len(first):].strip()
+        elif len(features) == 1:
+            slug = features[0][0]
+        elif len(features) > 1 and not text:
+            names = ", ".join(s for s, _ in features[:4])
+            lease = write_lease(pd, sid, workspace=ws, feature=None)
+            return Bound(lease, "several open features: type /janus <slug> (%s)" % names)
+        if slug is None:
+            lease = write_lease(pd, sid, workspace=ws, feature=None, intake=text or None)
+            return Bound(lease, "no open feature: intake staged" if text else
+                         "no open feature: type /janus <what to change>")
+        holder = _holder(pd, ws, slug, exclude=sid)
+        if holder:
+            hsid, hlease = holder
+            if hlease.get("transferable") or not (is_live(pd, hsid, now) or open_agents(pd, hsid)):
+                write_lease(pd, hsid, **dict(hlease, state="detached"))
+                _record(home, slug, sid, "lease_transferred", {"from": hsid})
+            else:
+                lease = write_lease(pd, sid, workspace=ws, feature=slug, state="detached",
+                                    held_by=hsid)
+                return Bound(lease, "feature %s is held by another live session; this "
+                             "session is read-only" % slug, feature=slug)
+        lease = write_lease(pd, sid, workspace=ws, feature=slug, state="active")
+        if not (mine and mine.get("feature") == slug and mine.get("state") == "active"):
+            _record(home, slug, sid, "bound", {})
+        state = ledger.Ledger(home.feature(slug), fold=machine.FOLD).view().state
+        return Bound(lease, "bound to %s" % slug, feature=slug, state=state)
+
+
+def _holder(pd, ws, slug, *, exclude):
+    for s, lease in leases(pd).items():
+        if s != exclude and lease.get("workspace") == ws and lease.get("feature") == slug \
+                and lease.get("state") == "active":
+            return s, lease
+    return None
+
+
+def _record(home, slug, sid, ev, data):
+    ledger.Ledger(home.feature(slug), fold=machine.FOLD, session=sid).transact(
+        lambda st: ledger.event(ev, data))
+
+
+def summary(environ, lease, limit=3000):
+    """Rehydration text for SessionStart on a resumed, bound session (spec 7.2)."""
+    ws, slug = lease.get("workspace"), lease.get("feature")
+    if lease.get("state") == "detached":
+        text = "janus: this session's lease is detached; type /janus to re-bind."
+    elif not slug:
+        text = "janus: bound to workspace %s, no feature yet." % ws
+    else:
+        st = ledger.Ledger(paths.state_home(ws, environ).feature(slug), fold=machine.FOLD).view().state
+        a = machine.next_action(st)
+        park = " (parked: %s)" % st["park"]["reason"] if st["park"] else ""
+        text = "janus: bound to feature %s, stage %s%s. Next: %s." % (slug, st["stage"], park, a.text)
+    return text[:limit]
+
+
+# --- the state-home rule ---------------------------------------------------------
+
+DOT_JANUS = re.compile(r"\.janus(?![A-Za-z0-9_-])")
+JANUS_VERB = re.compile(r"^\s*janus(\s+[A-Za-z0-9_.:/=-]+)*\s*$")
+WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
+               "NotebookEdit": "notebook_path"}
+
+
+def touches_state_home(environ, payload):
+    """True if a tool call would write under the janus root (spec 4.3, 7.2)."""
+    tool, ti = payload.get("tool_name"), payload.get("tool_input") or {}
+    root = paths.janus_root(environ)
+    if tool in WRITE_TOOLS:
+        target = ti.get(WRITE_TOOLS[tool])
+        if not isinstance(target, str) or not target:
+            return False
+        if not os.path.isabs(target):
+            target = os.path.join(payload.get("cwd") or "/", target)
+        return paths.is_within(target, root)
+    if tool == "Bash":
+        cmd = ti.get("command") or ""
+        if JANUS_VERB.match(cmd):
+            return False
+        return os.fspath(root) in cmd or "JANUS_HOME" in cmd or DOT_JANUS.search(cmd) \
+            or os.fspath(root).replace(os.path.expanduser("~"), "~", 1) in cmd
+    return False
