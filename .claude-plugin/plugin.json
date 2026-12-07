@@ -1,8 +1,8 @@
 {
   "name": "janus",
   "displayName": "Janus",
-  "description": "Stage-gated SDLC harness: deterministic hook-enforced gates, operator-only sign-offs, and a legible per-feature record of requirements, design decisions, and verification evidence.",
-  "version": "0.1.0",
+  "description": "Hook-enforced harness for agent-built software changes: compiled orders for lean role agents, operator-only approval cards, zero footprint in your repositories.",
+  "version": "2.0.0-dev",
   "author": {
     "name": "Janus"
   },

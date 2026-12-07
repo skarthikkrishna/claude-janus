@@ -1,0 +1,15 @@
+#!/bin/sh
+# janus CLI shim. Never writes; request verbs are done by the hook (spec D5).
+# POSIX sh only: must behave the same under dash, bash and macOS sh.
+self=$0
+while [ -h "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+root=$(cd "$(dirname "$self")/.." && pwd -P)
+PYTHONPATH="$root/lib${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec "${PYTHON:-python3}" -m janus "$@"
