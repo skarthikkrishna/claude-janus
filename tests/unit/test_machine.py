@@ -1,0 +1,297 @@
+"""P1-05: the small-path machine. Unit tests per row, and the property test:
+random cause sequences never reach a stage with no legal next action, never pass
+a gate without card_shown and card_answered, never have two released orders,
+and every transition is a row of TABLE."""
+import copy
+import random
+import tempfile
+import unittest
+
+from janus import ledger, machine, paths
+from janus.machine import Refused
+
+
+class Sim:
+    """In-memory ledger: apply guard output with sequence numbers, keep the log."""
+
+    def __init__(self):
+        self.state, self.log = machine.FOLD.initial(), []
+
+    def do(self, guard, *a, **kw):
+        evs = guard(copy.deepcopy(self.state), *a, **kw)
+        for e in evs:
+            e = dict(e, seq=len(self.log) + 1)
+            self.log.append(e)
+            self.state = machine.apply(self.state, e)
+        return evs
+
+    def answer(self, option, tid="tu1"):
+        self.do(machine.show_card, tid)
+        return self.do(machine.answer_card, tid, option)
+
+    def names(self, evs):
+        return [e["ev"] for e in evs]
+
+
+def start(checks=True):
+    s = Sim()
+    s.do(machine.intake_small, feature_id="f1", slug="fix", repo="app", checks_approved=checks)
+    return s
+
+
+def to_diff(s):
+    s.do(machine.prepared, repo="app", ok=True)
+    tok = s.state["authorised"]
+    s.do(machine.release_order, tok, "ag1")
+    s.do(machine.order_done, tok, status="done", checks_green=True, reconciled=True, files=1, lines=3)
+    return s
+
+
+class SmallPathTest(unittest.TestCase):
+    def test_happy_path_with_commit_for_me(self):
+        s = start(checks=False)
+        self.assertEqual(s.state["stage"], "setup")
+        self.assertEqual(machine.next_action(s.state).verb, "AskUserQuestion")
+        s.answer("Approve")
+        self.assertEqual(s.state["stage"], "prepare")
+        self.assertEqual(machine.next_action(s.state).verb, "janus prepare")
+        s.do(machine.prepared, repo="app", ok=True)
+        self.assertEqual(s.state["authorised"], "f1.s0.t01.b1")
+        self.assertEqual(machine.next_action(s.state).text, "spawn janus:builder with prompt f1.s0.t01.b1")
+        s.do(machine.release_order, "f1.s0.t01.b1", "ag1")
+        self.assertEqual(machine.next_action(s.state).who, "agent")
+        s.do(machine.order_done, "f1.s0.t01.b1", status="done", checks_green=True, reconciled=True)
+        self.assertEqual(s.state["stage"], "diff_review")
+        s.answer("Approve and commit", "tu2")
+        self.assertEqual((s.state["stage"], s.state["commit_requested"]), ("ship_prep", True))
+        self.assertEqual(machine.next_action(s.state).verb, "janus commit")
+        s.do(machine.commit_seen, repo="app", commit="abc", tree_matches=True)
+        self.assertEqual(s.state["stage"], "done")
+        self.assertEqual(s.log[-2]["data"]["by"], "janus")
+        self.assertEqual(machine.next_action(s.state).who, "none")
+
+    def test_operator_commits(self):
+        s = to_diff(start())
+        s.answer("Approve")
+        self.assertEqual(machine.next_action(s.state).who, "operator")
+        s.do(machine.commit_seen, repo="app", commit="abc", tree_matches=True)
+        self.assertEqual(s.log[-2]["data"]["by"], "operator")
+
+    def test_request_changes_authorises_attempt_two(self):
+        s = to_diff(start())
+        s.answer("Request changes")
+        self.assertEqual((s.state["stage"], s.state["authorised"]), ("build", "f1.s0.t01.b2"))
+        with self.assertRaises(Refused):
+            s.do(machine.release_order, "f1.s0.t01.b1", "ag2")
+
+    def test_over_caps_parks_resize(self):
+        s = start()
+        s.do(machine.prepared, repo="app", ok=True)
+        s.do(machine.release_order, "f1.s0.t01.b1", "ag1")
+        s.do(machine.order_done, "f1.s0.t01.b1", status="done", checks_green=True,
+             reconciled=True, files=2, lines=200)
+        self.assertEqual(s.state["park"], {"reason": "resize", "stage": "build"})
+        self.assertEqual(s.state["cards"]["park"]["labels"], ["Resume", "Abandon"])
+
+    def test_needs_twice_parks_resize(self):
+        s = start()
+        s.do(machine.prepared, repo="app", ok=True)
+        s.do(machine.release_order, "f1.s0.t01.b1", "ag1")
+        s.do(machine.order_done, "f1.s0.t01.b1", status="needs_context")
+        self.assertEqual(s.state["park"]["reason"], "needs_context")
+        s.answer("Resume")
+        self.assertEqual(s.state["authorised"], "f1.s0.t01.b2")
+        s.do(machine.release_order, "f1.s0.t01.b2", "ag2")
+        s.do(machine.order_done, "f1.s0.t01.b2", status="needs_decision")
+        self.assertEqual(s.state["park"]["reason"], "resize")
+
+    def test_prepare_failure_and_resume(self):
+        s = start()
+        s.do(machine.prepared, repo="app", ok=False, reason="env_blocked")
+        self.assertEqual(s.state["park"], {"reason": "env_blocked", "stage": "prepare"})
+        self.assertEqual(machine.next_action(s.state).verb, "AskUserQuestion")
+        s.answer("Resume")
+        self.assertEqual((s.state["park"], s.state["stage"]), (None, "prepare"))
+        with self.assertRaises(Refused):
+            s.do(machine.prepared, repo="app", ok=False, reason="turn_cap")
+
+    def test_abandon_from_park(self):
+        s = to_diff(start())
+        s.answer("Park")
+        s.answer("Abandon", "tu9")
+        self.assertEqual(s.state["stage"], "abandoned")
+        with self.assertRaises(Refused):
+            s.do(machine.park, "operator_stop")
+
+    def test_commit_failed_parks(self):
+        s = to_diff(start())
+        s.answer("Approve and commit")
+        s.do(machine.commit_failed, repo="app", excerpt_hash="h")
+        self.assertEqual(s.state["park"]["reason"], "commit_failed")
+        self.assertFalse(s.state["commit_requested"])
+
+    def test_changed_tree_at_commit_parks(self):
+        s = to_diff(start())
+        s.answer("Approve")
+        s.do(machine.commit_seen, repo="app", commit="abc", tree_matches=False)
+        self.assertEqual(s.state["park"]["reason"], "changed_since_evaluation")
+
+
+class CardTest(unittest.TestCase):
+    def test_answer_without_show_is_refused(self):
+        s = start(checks=False)
+        with self.assertRaises(Refused):
+            s.do(machine.answer_card, "tu1", "Approve")
+        s.do(machine.show_card, "tu1")
+        with self.assertRaises(Refused):
+            s.do(machine.answer_card, "tu-other", "Approve")
+        with self.assertRaises(Refused):
+            s.do(machine.show_card, "tu2")
+
+    def test_no_answer_leaves_the_gate_pending_and_nothing_reasks(self):
+        s = start(checks=False)
+        for no_answer in (None, "[No preference]"):
+            s.do(machine.show_card, "tu1")
+            self.assertEqual(s.names(s.do(machine.answer_card, "tu1", no_answer)), ["card_unanswered"])
+            self.assertEqual(s.state["stage"], "setup")
+            self.assertEqual(machine.next_action(s.state).who, "operator")
+            with self.assertRaises(Refused):
+                s.do(machine.show_card, "tu1")
+            s.do(machine.reissue_card)
+        self.assertEqual(s.state["cards"]["setup"]["epoch"], 3)
+
+    def test_free_text_is_request_changes_or_no_answer(self):
+        s = to_diff(start())
+        s.do(machine.show_card, "tu1")
+        evs = s.do(machine.answer_card, "tu1", "please also rename it")
+        self.assertEqual(evs[0]["data"]["option"], "Request changes")
+        s2 = start(checks=False)
+        s2.do(machine.show_card, "tu1")
+        self.assertEqual(s2.names(s2.do(machine.answer_card, "tu1", "yes please")), ["card_unanswered"])
+
+    def test_epoch_change_voids(self):
+        s = start(checks=False)
+        s.do(machine.show_card, "tu1")
+        s.state["cards"]["setup"]["epoch"] += 1  # an artifact edit (bumped by P1-13)
+        self.assertEqual(s.names(s.do(machine.answer_card, "tu1", "Approve")), ["card_voided"])
+        self.assertEqual(s.state["stage"], "setup")
+        self.assertEqual(machine.next_action(s.state).who, "operator")
+
+
+class OrderTest(unittest.TestCase):
+    def test_single_authorised_order_released_once(self):
+        s = start()
+        s.do(machine.prepared, repo="app", ok=True)
+        with self.assertRaises(Refused):
+            s.do(machine.release_order, "f1.s0.t01.b9", "ag1")
+        s.do(machine.release_order, "f1.s0.t01.b1", "ag1")
+        with self.assertRaises(Refused):
+            s.do(machine.release_order, "f1.s0.t01.b1", "ag2")
+
+    def test_through_the_real_ledger(self):
+        with tempfile.TemporaryDirectory() as d:
+            L = ledger.Ledger(paths.StateHome(d).feature("fix"), fold=machine.FOLD)
+            L.transact(lambda st: machine.intake_small(st, feature_id="f1", slug="fix", repo="app",
+                                                       checks_approved=True))
+            L.transact(lambda st: machine.prepared(st, repo="app", ok=True))
+            L.transact(lambda st: machine.release_order(st, "f1.s0.t01.b1", "ag1"))
+            with self.assertRaises(Refused):
+                L.transact(lambda st: machine.release_order(st, "f1.s0.t01.b1", "ag2"))
+            v = L.view()
+            self.assertEqual(machine.live_orders(v.state), ["f1.s0.t01.b1"])
+            self.assertEqual(v.seq, 4)
+
+
+class PropertyTest(unittest.TestCase):
+    OPTIONS = ["Approve", "Approve and commit", "Request changes", "Park", "Not now",
+               "Resume", "Abandon", None, "[No preference]", "free text"]
+    STATUSES = ["done", "done", "done", "needs_context", "needs_decision", "test_defect",
+                "turn_cap", "bogus"]
+
+    def random_cause(self, rng, st):
+        """Mostly plausible causes (the current card's labels, the live token),
+        with a steady share of wrong ones: other labels, stale ids, bad tokens."""
+        tok = st["authorised"] or rng.choice(list(st["orders"]) or ["f1.s0.t01.b1"])
+        live = machine.live_orders(st)
+        gate = machine.current_gate(st)
+        labels = st["cards"].get(gate, {}).get("labels") if gate else None
+        option = rng.choice(labels) if labels and rng.random() < .75 else rng.choice(self.OPTIONS)
+        causes = [
+            (3, ("show", machine.show_card, ("tu%d" % rng.randrange(2),), {})),
+            (4, ("answer", machine.answer_card, ("tu%d" % rng.randrange(2), option), {})),
+            (1, ("reissue", machine.reissue_card, (), {})),
+            (2, ("prepared", machine.prepared, (), {"repo": "app", "ok": rng.random() < .8,
+                 "reason": rng.choice(["env_blocked", "fetch_stale", "x"])})),
+            (2, ("release", machine.release_order, (tok, "ag%d" % rng.randrange(9)), {})),
+            (3, ("order_done", machine.order_done, ((live or [tok])[0],),
+                 {"status": rng.choice(self.STATUSES), "checks_green": rng.random() < .9,
+                  "reconciled": rng.random() < .9, "files": rng.randrange(8),
+                  "lines": rng.randrange(200)})),
+            (2, ("commit_seen", machine.commit_seen, (), {"repo": "app", "commit": "c",
+                 "tree_matches": rng.random() < .8})),
+            (1, ("commit_failed", machine.commit_failed, (), {"repo": "app", "excerpt_hash": "h"})),
+            (.3, ("park", machine.park, (rng.choice(["operator_stop", "denials", "nope"]),), {})),
+        ]
+        return rng.choices([c for _, c in causes], weights=[w for w, _ in causes])[0]
+
+    def where(self, st):
+        return "parked" if st["park"] else st["stage"]
+
+    def test_random_sequences_keep_the_invariants(self):
+        seen_rows = set()
+        for seed in range(400):
+            rng = random.Random(seed)
+            s = start(checks=rng.random() < .5)
+            seen_rows.add((None, "intake"))
+            for _ in range(150):
+                name, guard, a, kw = self.random_cause(rng, s.state)
+                before = copy.deepcopy(s.state)
+                try:
+                    evs = s.do(guard, *a, **kw)
+                except Refused:
+                    self.assertEqual(s.state, before, (seed, name))  # refusal appends nothing
+                    continue
+                self.check(seed, name, before, s, evs, seen_rows)
+                if s.state["stage"] in machine.TERMINAL:
+                    break
+        missing = set(machine.TABLE) - seen_rows
+        self.assertEqual(missing, set(), "rows never exercised")
+
+    def check(self, seed, name, before, s, evs, seen_rows):
+        st, ctx = s.state, (seed, name, [e["ev"] for e in evs])
+        # 1. a legal next action always exists
+        a = machine.next_action(st)
+        self.assertIn(a.who, ("main", "agent", "operator", "none"), ctx)
+        if a.who == "none":
+            self.assertIn(st["stage"], machine.TERMINAL, ctx)
+        # 2. never two released orders
+        self.assertLessEqual(len(machine.live_orders(st)), 1, ctx)
+        # 3. a gate passes only after this card was shown and answered with a label
+        for i, e in enumerate(evs):
+            if e["ev"] == "gate_passed":
+                answered = [x for x in evs[:i] if x["ev"] == "card_answered"
+                            and x["data"]["gate"] == e["data"]["gate"]]
+                self.assertTrue(answered, ctx)
+                tid = answered[-1]["data"]["tool_use_id"]
+                shown = [x for x in s.log if x["ev"] == "card_shown"
+                         and x["data"]["tool_use_id"] == tid and x["data"]["gate"] == e["data"]["gate"]]
+                self.assertTrue(shown, ctx)
+                self.assertIn(answered[-1]["data"]["option"],
+                              machine.LABELS[e["data"]["gate"]], ctx)
+        # 4. every move is a row of TABLE
+        b, after = self.where(before), self.where(st)
+        cause = {"answer": "card:%s" % next((e["data"]["option"] for e in evs
+                                             if e["ev"] == "card_answered"), "")}.get(name, name)
+        if name in ("show", "reissue") or (name == "answer" and cause == "card:"):
+            self.assertEqual(b, after, ctx)
+            return
+        if name == "park" or (b != "parked" and after == "parked" and (b, cause) not in machine.TABLE):
+            self.assertEqual(after, "parked", ctx)  # a park may wrap any live stage
+            return
+        self.assertIn((b, cause), machine.TABLE, ctx)
+        self.assertIn(after, machine.TABLE[(b, cause)], ctx)
+        seen_rows.add((b, cause))
+
+
+if __name__ == "__main__":
+    unittest.main()
