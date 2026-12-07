@@ -18,10 +18,10 @@ At the very end, remove it with `claude plugin uninstall probe@janus-probe-kit` 
 
 ## Per surface
 
-1. From the `janus-v2` worktree: `tests/probes/operator.sh start <terminal|desktop|ide>`. It prints the session directory (`~/janus-probe-runs/<surface>/work`) and an outside worktree (`…/wt`).
+1. From any directory: `~/Documents/Development/GitHub/claude-janus/.claude/worktrees/janus-v2/tests/probes/operator.sh start <terminal|desktop|ide>`. (The scripts exist only on the `janus-v2` branch; the main checkout is on `main` and still has v1.) It prints the session directory (`~/janus-probe-runs/<surface>/work`) and an outside worktree (`…/wt`).
 2. Open a **new** session in the session directory: terminal `cd ~/janus-probe-runs/terminal/work && claude`; desktop, a new Code session on that folder; IDE, open that folder and start Claude there. Default permission mode.
 3. Run the steps below in order, typing the prompts as written. Fill the result table as you go.
-4. `tests/probes/operator.sh finish <surface>`. It disarms the kit, records the footprint, and copies sanitised evidence into `tests/probes/evidence/p06-<surface>/`.
+4. `~/Documents/Development/GitHub/claude-janus/.claude/worktrees/janus-v2/tests/probes/operator.sh finish <surface>`. It disarms the kit, records the footprint, and copies sanitised evidence into `tests/probes/evidence/p06-<surface>/`.
 
 | Step | Probe | Type this | Look for |
 |---|---|---|---|
