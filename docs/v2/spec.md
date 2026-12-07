@@ -885,6 +885,8 @@ Runs from a terminal or as a main-thread verb. Writes only machine-local files. 
 
 What is still open after the documentation check, what consumes it, and the design on each side. "Blocks" is the first phase that cannot start without the answer.
 
+**Status 2026-12-06:** the headless probes are answered in [tests/probes/report.md](../../tests/probes/report.md) and their sides recorded in [tests/probes/decisions.md](../../tests/probes/decisions.md): 0.5, 0.7, 0.14, 0.15, 0.16, 0.18 on the default side; 0.8 on the default side with a proposed change to 7.6 for workflow resume; 0.17 proposed default. 0.1–0.4, 0.9, 0.11 wait for the operator sitting (P0-06). This table is rewritten in place when P0-09 closes.
+
 | Probe | Question | Default side (in the spec) | Other side | Blocks |
 |---|---|---|---|---|
 | 0.1 | Hook deny holds in bypass, auto, accept-edits, don't-ask | Bound sessions refuse those modes | Modes allowed | soft |

@@ -13,8 +13,9 @@ KIT = Path(__file__).resolve().parent / "kit"
 DUMP = KIT / "plugin" / "hooks" / "dump.py"
 
 
-def run_dump(event, payload, out=None):
+def run_dump(event, payload, out=None, home=None):
     env = {k: v for k, v in os.environ.items() if k != "PROBE_OUT"}
+    env["HOME"] = str(home or KIT)  # no ~/.janus-probe-out pointer unless a test makes one
     if out:
         env["PROBE_OUT"] = str(out)
     return subprocess.run([sys.executable, str(DUMP), event], input=json.dumps(payload),
@@ -25,6 +26,18 @@ class DumpHookTest(unittest.TestCase):
     def test_inert_without_probe_out(self):
         r = run_dump("PreToolUse", {"tool_name": "Bash"})
         self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_pointer_file_enables_recording(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as out:
+            Path(home, ".janus-probe-out").write_text(out + "\n")
+            run_dump("Stop", {"session_id": "s"}, home=home)
+            meta = json.loads((Path(out) / "Stop-0.meta.json").read_text())
+            self.assertIn("git", meta["tools"])
+
+    def test_env_view_from_bash(self):
+        r = subprocess.run([sys.executable, str(DUMP), "--env"], capture_output=True,
+                           text=True, timeout=30)
+        self.assertIn("PATH", json.loads(r.stdout)["env_present"])
 
     def test_records_payload_and_meta(self):
         with tempfile.TemporaryDirectory() as d:

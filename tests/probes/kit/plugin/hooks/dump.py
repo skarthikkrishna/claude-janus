@@ -1,6 +1,8 @@
 """Probe-kit hook: record the payload, then answer as control.json says.
 
-Inert (exit 0, no output) unless PROBE_OUT names a directory. For every event:
+Inert (exit 0, no output) unless PROBE_OUT, or the file ~/.janus-probe-out (for
+GUI surfaces that cannot be given an environment variable), names a directory.
+`dump.py --env` prints the environment view from wherever it is run. For every event:
   <PROBE_OUT>/<Event>-<n>.json        the raw payload, byte for byte
   <PROBE_OUT>/<Event>-<n>.meta.json   what the hook could see at that moment:
       transcript existence and tail (shape only), cwd, env names present,
@@ -22,6 +24,27 @@ ENV_NAMES = ["PATH", "HOME", "SHELL", "SSH_AUTH_SOCK", "GPG_TTY", "GPG_AGENT_INF
              "CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA", "CLAUDE_PROJECT_DIR",
              "CLAUDE_ENV_FILE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "TERM",
              "VSCODE_PID", "TERM_PROGRAM", "NVM_DIR", "VIRTUAL_ENV", "JANUS_HOME"]
+
+
+TOOLS = ["git", "node", "npm", "python3", "ssh", "gpg", "gh", "make"]
+POINTER = os.path.join(os.path.expanduser("~"), ".janus-probe-out")
+
+
+def out_dir():
+    """PROBE_OUT, else the directory named in ~/.janus-probe-out (for GUI surfaces)."""
+    out = os.environ.get("PROBE_OUT")
+    if not out and os.path.isfile(POINTER):
+        with open(POINTER) as f:
+            out = f.read().strip()
+    return out if out and os.path.isdir(out) else None
+
+
+def environment():
+    """What a hook process can see: env names present (never values), toolchain on PATH."""
+    import shutil
+    return {"env_present": {k: (k in os.environ) for k in ENV_NAMES},
+            "path_entries": len(os.environ.get("PATH", "").split(os.pathsep)),
+            "tools": {t: bool(shutil.which(t)) for t in TOOLS}}
 
 
 def claim(path_fmt):
@@ -103,9 +126,12 @@ def lookup(obj, dotted):
 
 
 def main():
-    out = os.environ.get("PROBE_OUT")
     event = sys.argv[1] if len(sys.argv) > 1 else "Unknown"
-    if not out or not os.path.isdir(out):
+    if event == "--env":  # the same view from the Bash tool, for probe 0.11
+        print(json.dumps(environment(), indent=1, sort_keys=True))
+        return 0
+    out = out_dir()
+    if not out:
         return 0
     started = time.time()
     raw = sys.stdin.read()
@@ -118,9 +144,7 @@ def main():
         payload = {}
     idx, rule = pick_rule(out, event, payload, raw)
     meta = {"event": event, "n": n, "t_start": started, "pid": os.getpid(),
-            "cwd": os.getcwd(),
-            "env_present": {k: (k in os.environ) for k in ENV_NAMES},
-            "path_entries": len(os.environ.get("PATH", "").split(os.pathsep)),
+            "cwd": os.getcwd(), **environment(),
             "transcript": transcript_tail(payload.get("transcript_path")),
             "agent_transcript": transcript_tail(payload.get("agent_transcript_path"), 2)
             if payload.get("agent_transcript_path") else None,
