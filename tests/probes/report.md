@@ -107,6 +107,6 @@ Run by the agent, authorised by the operator ("anything to do with terminal, jus
 
 | Probe | Why | Where |
 |---|---|---|
-| Desktop 0.9 in manual mode (steps 8–10); all of IDE | Need the operator's hands: the desktop app is the agent's own host, and an IDE accepts clicks only from the agent | `operator-sheet.md` (P0-06) |
+| Desktop 0.9 in manual mode (steps 8–10); all of IDE | Not run: the operator closed Phase 0 without them (2026-12-07). The agent could not run them: the desktop app is its own host, and an IDE accepts only clicks from it. Assumptions and their safety checks: spec 19 and 21. | — |
 | 0.13, gateway half of 0.12 | Need a managed machine and a gateway | P0-07: not available yet as of 2026-12-06 |
 | 0.10, local half of 0.12 | Start of Phase 2 (P2-01) | — |

@@ -888,47 +888,27 @@ Runs from a terminal or as a main-thread verb. Writes only machine-local files. 
 
 ## 19. Platform forks
 
-What is still open after the documentation check, what consumes it, and the design on each side. "Blocks" is the first phase that cannot start without the answer.
+Closed with Phase 0 on 2026-12-07. Evidence: [tests/probes/report.md](../../tests/probes/report.md); one row per fork with what became dead and which conditional tasks were struck: [tests/probes/decisions.md](../../tests/probes/decisions.md). Terminal and headless rows were run by the agent, desktop rows by the operator. **The IDE was not probed, and desktop 0.9 ran only in auto mode**: the operator closed the phase without those runs. Where a cell rests on another surface's evidence it says "assumed", and section 21 carries the risk and the check that catches it.
 
-**Results, 2026-12-07** (evidence in [tests/probes/report.md](../../tests/probes/report.md), sides in [tests/probes/decisions.md](../../tests/probes/decisions.md); this table is rewritten once the IDE run closes P0-09):
-
-| Probe | Result | Side |
-|---|---|---|
-| 0.1 | hook deny holds in auto, acceptEdits, dontAsk, bypassPermissions, main thread and agent | other side: modes allowed |
-| 0.2 | terminal, desktop: replacement works with `updatedInput` only; `allow` skips the dialog; dismissal differs by surface (9.2); no timeout | default; IDE open |
-| 0.3 | terminal, desktop: row never present at hook time | default: typed verbs raise a confirm card, no typed approve |
-| 0.4 | terminal: operator-only; desktop: shown to nobody | split: terminal default, desktop other side |
-| 0.5 | confirmed for unstartable, timed-out and exit-1 hooks | default |
-| 0.7 | block continues plain and workflow agents; a 240 s hook honoured | default; P1-23(c) struck up to 180 s checks |
-| 0.8 | args visible; resume arrives without `name` | default; every platform resume denied, grants restart from the ledger (operator, 2026-12-07) |
-| 0.9 | terminal: allow suppresses prompts outside the session directory; desktop untested (auto mode) | default on terminal; desktop, IDE open |
-| 0.11 | terminal, desktop: hook environment equals the Bash tool's | default; IDE open |
-| 0.14 | sound on ext4 under `~`; `/mnt/c` loses appends | default; `/mnt/c` refused |
-| 0.15 | `/janus` reaches the hook verbatim | default |
-| 0.16 | hooks for parallel calls run concurrently | default |
-| 0.17 | one-step workflow ≈ 1.0k more main-session tokens than a direct spawn | default (operator, 2026-12-07): two drivers, direct kept for machines without workflows |
-| 0.18 | agent shell starts in the session directory; no caller identity | default |
-| 0.10, 0.12, 0.13 | not run (Phase 2; managed machine) | — |
-
-| Probe | Question | Default side (in the spec) | Other side | Blocks |
-|---|---|---|---|---|
-| 0.1 | Hook deny holds in bypass, auto, accept-edits, don't-ask | Bound sessions refuse those modes | Modes allowed | soft |
-| 0.2 | `AskUserQuestion`: replacement works on each surface; `PostToolUse` payload for click, free text, timeout | Replace [docs]; cards withheld while the timeout setting is on | Verify mode on a surface where replacement fails; timeout setting tolerated if distinguishable | P1 |
-| 0.3 | Transcript row present at `UserPromptSubmit`; fields per surface, for typed, scheduled, cross-session | Typed state-changing verbs raise a confirm card; no typed approve | Verbs act directly; typed approve available | P3 |
-| 0.4 | `systemMessage` shown to the operator and not the model, on desktop and IDE; session title | Status by `systemMessage` [probed headless; docs say "shown to the user"] | Status only through cards and `janus status` | soft |
-| 0.5 | `onFailure: "block"` | Answered [docs]: works on `PreToolUse`, not on `Stop`/`SubagentStop`. Confirm with one run. | — | soft |
-| 0.7 | For plain and workflow agents: a `SubagentStop` block continues the agent; the longest a hook may run | In-hook checks; in-context retry [docs] | Detached checks; retry as a new attempt | P1 |
-| 0.8 | Workflow: `args` visible to `PreToolUse`; agents' hook payloads; what wakes the main session when it ends; resume | Args verified | Runner role | P1 (moved up: it changes the order and stop code) |
-| 0.9 | Hook allow suppresses prompts for edits and shell in a worktree outside the session's directories; nothing is written into a repo | Worktrees under the state home | Session started with the state home as an added directory; doctor checks it | P1 |
-| 0.10 | Repo instruction files reaching an `omitClaudeMd` agent | Not loaded | Role start-up budgets include them | P2 |
-| 0.11 | Hook processes have the Bash tool's toolchain environment on desktop and IDE, including what fetch and commit need: `SSH_AUTH_SOCK`, credential helpers, `GPG_TTY` or a signing agent | Checks, fetch and commit inherit | Environment capture order (section 12); fetch and commit use the captured names too; a surface where they still fail gets `fetch.enabled: false` and no `Approve and commit` | P1 |
-| 0.12 | Context sensor self-test; gateway usage shape | Sensor from transcript | Byte counters; role-ceiling charging | P2 |
-| 0.13 | Managed policy and distribution | Install as a user plugin | Managed distribution | asked now; reported before P2; blocks P7 |
-| 0.14 | Locking and atomic rename on the state-home path | — | Doctor refuses the path | P1 |
-| 0.15 | `/janus` text arrives in `UserPromptSubmit` | Bind there [docs] | Bind by a request verb `janus open` | P1 |
-| 0.16 | Hooks for parallel tool calls: concurrency, ordering | `transact()` makes order irrelevant | — | soft |
-| 0.17 | Main-session cost of a one-step workflow against a direct spawn | Two drivers | One driver; delete the direct path | P1 (moved up: it decides what Phase 1 builds) |
-| 0.18 | An agent's shell working directory; whether the CLI can learn its caller | `cd` prefix rule (D13); denials instead of caller-specific output | Rule relaxed if the platform sets the directory | P1 |
+| Probe | Question | Result | Side taken |
+|---|---|---|---|
+| 0.1 | Hook deny holds in bypass, auto, accept-edits, don't-ask | Holds in all four, main thread and agent | Other side: modes allowed (7.7) |
+| 0.2 | `AskUserQuestion` replacement; answer payloads | Terminal, desktop: replacement works with `updatedInput` only; `allow` skips the dialog; dismissal fires nothing (terminal) or `[No preference]` (desktop); no timeout. IDE assumed as terminal. | Default (9.2); verify mode struck |
+| 0.3 | Transcript row present at `UserPromptSubmit` | Never present at hook time (terminal, desktop) | Default: typed verbs raise a confirm card; no typed approve (7.4) |
+| 0.4 | `systemMessage` operator-only | Terminal: yes. Desktop: shown to nobody. IDE assumed as desktop. | Split: terminal default; elsewhere status only through cards and `janus status` |
+| 0.5 | `onFailure: "block"` | Blocks unstartable, timed-out and exit-1 hooks, main and agent | Default |
+| 0.7 | `SubagentStop` block continues; hook duration | Continues plain and workflow agents; 240 s hook honoured | Default; detached checks struck for time boxes up to 180 s |
+| 0.8 | Workflow args, payloads, wake, resume | Args visible; resume arrives without `name` | Default; every platform resume denied, grants restart (16.2) |
+| 0.9 | Hook allow suppresses prompts outside the session directories; no repo writes | Terminal: yes, including the `Workflow` confirmation; nothing written. Desktop: `Workflow` confirmation shown despite `allow` (auto mode); other tools untested. IDE assumed as terminal. | Default: worktrees under the state home; added-directory mode struck |
+| 0.10 | Instruction files in `omitClaudeMd` agents | Not run | Phase 2 (P2-01) |
+| 0.11 | Hook environment equals the Bash tool's | Terminal, desktop: identical `PATH` and toolchain. IDE assumed. | Default: checks, fetch and commit inherit; environment capture struck |
+| 0.12 | Context sensor; gateway usage | Not run | Phase 2 (P2-01); gateway half not available |
+| 0.13 | Managed policy and distribution | Not available as of 2026-12-07 | Install as a user plugin; blocks P7 |
+| 0.14 | Locking and atomic rename on the state-home path | Sound on ext4 under `~`; `/mnt/c` loses concurrent appends | Default; `/mnt/c` refused (P1-01) |
+| 0.15 | `/janus` in `UserPromptSubmit` | Arrives verbatim, with or without a skill | Default: bind there |
+| 0.16 | Parallel tool calls | Hooks run concurrently | Default: `transact()` |
+| 0.17 | One-step workflow vs direct spawn | Workflow about 1.0k more main-session tokens | Default: two drivers (operator) |
+| 0.18 | Agent shell directory; caller identity | Starts in the session directory, `cd` not kept; no caller identity | Default: `cd` prefix rule |
 
 Dropped: 0.6 (D2).
 
@@ -978,6 +958,7 @@ A phase's exit is met when its replay scenario and one recorded live run both pa
 | Subset readers | correctness | Wrong becomes `unknown`, which parks. Expect Gradle to be mostly `unparsed` on real builds. |
 | Single operator (Q6) | scope | Two people on one state home break leases and the meter. |
 | Nested probe runs (P0-01) | decided | Standing consent given by the operator on 2026-12-06 for nested `claude -p` probe runs from an agent session, Phase 0 onward. Scope: the probe kit under `tests/probes/kit/`, on economy-tier models, in throwaway directories under the session scratchpad; no pushes, no writes to a registered repository's main checkout. On 2026-12-07 the operator extended it to everything on the terminal surface, 0.1 included. |
+| Unprobed surfaces | platform | The IDE was never probed and desktop 0.9 ran only in auto mode (operator decision, 2026-12-07). Assumed: the IDE behaves as terminal for 0.2, 0.9 and 0.11, and as desktop for 0.4. What catches a wrong assumption: card capture accepts only an option label, so a different dismissal shape cannot approve; the footprint check (section 3) and the doctor fail on any `.claude/settings.local.json` or other write in a main checkout, so an unsuppressed prompt answered with "don't ask again" is caught; checks, fetch and commit report a missing tool instead of failing silently. P1-T2 (live tracer two) runs on the operator's primary surface and exercises 0.2 there. |
 | Documentation facts were read through an extractor | evidence | Every [docs] tag that code depends on is re-confirmed by a probe or the live tracer before the code relies on it. |
 
 ---
