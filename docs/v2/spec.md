@@ -1,9 +1,9 @@
 # Janus v2 — implementation spec
 
-Status: revision 2, 2026-12-06, after adversarial review. Operator answers recorded in section 1, not yet folded into the rest. Nothing built.
+Status: revision 3, 2026-12-06, accepted by the operator. Revision 3 had one adversarial review, recorded in [review.md](review.md). Nothing built.
 Companion files: [plan.md](../../plan.md) (why and what), [tasks.md](tasks.md) (work breakdown), [review.md](review.md) (the review's findings and what was done with each).
 
-**How to read this.** plan.md stays the source for needs (N1–N10, M1–M3), operator decisions (U1–U10) and architecture. This file does not repeat it. It pins down what plan.md leaves loose enough that two builders would build different things: schemas, hook contracts, algorithms, and what happens on each side of every platform fork. Where this file departs from plan.md the departure is listed in section 2 and needs the operator's yes.
+**How to read this.** plan.md stays the source for needs (N1–N10, M1–M3), operator decisions (U1–U16) and architecture. This file does not repeat it. It pins down what plan.md leaves loose enough that two builders would build different things: schemas, hook contracts, algorithms, and what happens on each side of every platform fork. It agrees with plan.md; section 2 records why the less obvious rules are what they are.
 
 Tags: **[probed]** run against Claude Code 2.1.332 during planning; **[docs]** read in the official documentation by a review agent on 2026-12-06 (through a page extractor, so re-check wording before quoting); **[estimate]**; **[assumed]** nobody has checked. Anything about the platform not tagged [probed] has a fallback in section 19 or is marked as a blocker.
 
@@ -11,53 +11,61 @@ Tags: **[probed]** run against Claude Code 2.1.332 during planning; **[docs]** r
 
 ## 1. Operator answers to the open questions
 
-Answered by the operator on 2026-12-06. Amendments AM1–AM19 were accepted in outline the same day ("look overall OK"); a line-by-line ruling is still P0-01.
+Answered by the operator on 2026-12-06; recorded in plan.md as U11–U16. Decisions D20–D26 in section 2 carry them.
 
-**Not yet folded into the sections below.** The "Changes" column lists what each answer overturns in this revision. That rework is the first job of the next session, before any build task.
+The last column says where each answer lives in this file.
 
-| Q | Answer | Changes to this spec |
+| Q | Answer | Where it landed |
 |---|---|---|
-| 1 OpenAI route | Ignore OpenAI. Later, janus should work with Codex; not now. | None now. Keep model ids and the agent-spawn path behind interfaces so a second agent CLI can be added. |
-| 2 Conductor tier | Opus 5.5 at medium effort by default; the operator can choose differently. | 5.1 `conductor.tier` default becomes strong, medium effort. Section 15: the main session is now the largest cost line, so the context thresholds, the price-step guard and the projected cost must be recomputed for it. Verify mode's "weak conductor" risk in section 21 shrinks. |
-| 3 Base ref, fetch | Base is the default remote branch. Janus fetches by itself. | Section 3 point 3 ("never contacts a remote") is wrong: `git fetch` of registered repos is allowed, and nothing else. `fresh()` (13.3) gains a fetch step with a timeout; a failed fetch is `UNVERIFIED`. Fetching moves remote-tracking refs, so the ref digest in section 11 must exclude janus's own fetches. The `release` card (6.2) no longer needs the operator to fetch. |
-| 4 Where changes are made | Never on `main`. If the operator is already on a separate branch, ask whether a worktree is needed at all. | New in-place mode: when the main checkout is on a non-default branch, the intake card asks `Work here` or `Use a worktree`. In-place work breaks section 3 point 1 by design for that checkout, and needs its own reconciliation rules (the operator and the builder share a tree). Refuse in-place on the default branch always. |
-| 5 Who commits | The operator runs `git commit`, or asks janus to. | Ship prep (17) gains `Commit for me` on a card: janus commits the evaluated tree with the drafted message, on the feature branch, never pushes. Removes "harness-made commits" from the not-in-any-task list; pushes and pull requests stay out. |
-| 6 Sharing | Single operator for now; sharing may come later. | None. Keep the session, lease and meter records keyed so an operator id can be added. |
-| 7 Python floor | 3.11. | Drop the bundled TOML subset reader and the no-`tomllib` test switch; `tomllib` is used directly. P0-08's 3.9 interpreter is not needed; the doctor's floor is 3.11. |
+| 1 OpenAI route | Ignore OpenAI. Later, janus should work with Codex; not now. | No design change. Spawning a role and reading its usage sit behind one seam in `orders.py` and `meter.py` (section 4), so a second agent CLI is an addition, not a rewrite. The HTTP judge backend is dropped from the plan. |
+| 2 Conductor tier | Opus 5.5 at medium effort by default; the operator can choose differently. | D25. 5.1 `conductor`; 15 cost model, thresholds by cache-rewrite cost, write prices per cache lifetime; 16.1 drift check warns, never refuses unless `enforce` is set. |
+| 3 Base ref, fetch | Base is the default remote branch. Janus fetches by itself. | D20, D21. Section 3 (footprint definition); 13.5 (fetching); 11 (push detection no longer trips on fetches); 6.2 (`release` card); 18 (git floor and a fetch check). `fresh()` itself stays local and fast; fetches feed it. |
+| 4 Where changes are made | Never on `main`. If the operator is already on a separate branch, ask whether a worktree is needed at all. | D22, D23. 17.1 (never on the default branch, as an invariant); 17.2 (in-place mode, asked only when it is possible); 9.1 (`Where` question); 11 (in-place reconciliation); 6.3 (new parks). Phase 2, not Phase 1. |
+| 5 Who commits | The operator runs `git commit`, or asks janus to. | D24. 17.4 (commit for me); 9.1 (`Approve and commit`); 6.1, 6.2. Pushes and pull requests stay out. |
+| 6 Sharing | Single operator for now; sharing may come later. | No design change. Leases, ledger envelopes and meter rows carry an `operator` field, always `local` for now (5.3, 5.5). |
+| 7 Python floor | 3.11. | D26. `tomllib` replaces the TOML subset reader (13.2); the no-`tomllib` test switch and the 3.9 run are gone (20). |
 
 Three facts about where this is being built, which shape Phase 0:
 
-- **The development machine is personal Linux on WSL2** with Python 3.14 only. Managed-policy probes and macOS behaviour cannot be checked here, and nothing here exercises the 3.9 code path unless an interpreter is added.
+- **The development machine is personal Linux on WSL2** with Python 3.14, and WSL2 is where every phase is built and gated (U17, D27). Managed-policy probes cannot be checked here; macOS, raw Linux and native Windows are tested in Phase 7.
 - **No remote push is allowed for this work**, so CI cannot run. Until that changes the platform matrix is a script the operator runs.
 - **The planning evidence** (`scratch/v2-recon/`) is gitignored and exists only in the `janus-v2` worktree on this machine.
 
 ---
 
-## 2. Proposed amendments to plan.md
+## 2. Decision record
 
-Each is a change, not a clarification. The second group came out of the review.
+Decisions taken while writing this spec, all accepted by the operator on 2026-12-06 and folded into plan.md. They are the design, not departures from it; the ids are kept so the rest of this file, tasks.md and review.md can point at the reason for a rule.
 
-| id | Amendment | Why | If rejected |
+| id | Decision | Why | plan.md |
 |---|---|---|---|
-| AM1 | **Split Phase 0.** Probes whose answer changes Phase 1 code block Phase 1. The rest block the phase that consumes them (section 19). Probe 0.13 (managed policy) is asked for at once and reported before Phase 2, but does not block Phase 1. | Several probes need the operator's hands on three surfaces and one needs a managed machine. Every fork has a design on both sides. | Phase 0 stays one gate. |
-| AM2 | **Orders are released by a hook-written file**, not a nonce injected with `updatedInput`. | Drops the dependency on probe 0.6 with the same fail-closed property. | Keep the nonce. |
-| AM3 | **Verify is the baseline, rewrite where documented or probed.** Where a model relays harness content, the hook compares it with what it expects and denies a mismatch. Rewriting with `updatedInput` is used for `Agent` [probed] and `AskUserQuestion` [docs]; elsewhere only after a probe. | Verification needs nothing unprobed. | Each rewrite site waits for its probe. |
-| AM4 | **No runner role.** The hook issues the grant's full token list; it reaches the workflow as `args` and is checked by the hook. | One fewer role; plan.md already made it conditional. | Keep the runner. |
-| AM5 | **Request verbs.** The CLI never writes. A few exact command lines are recognised by `PreToolUse(Bash)`, which does the write and leaves output for the CLI to print. Those that change enforcement (`leave`, `recover`) only raise a card. | Reconciles "hooks are the only writers" with "agents call `janus order`". | No alternative found. |
-| AM6 | **Role outputs are files in a draft directory, including the status.** | The final message is not the report once a hand-back tool is used [docs], and weak models decorate prose. | Parse the last message. |
-| AM7 | **Turn caps are counted by the hook** per `agent_id`; frontmatter `maxTurns` [docs] is set as well. | Deterministic. | Frontmatter only. |
-| AM8 | **`janus doctor` writes only machine-local files.** Model profiles are captured from the first real spawn of each role. | A doctor that spawns a session costs tokens and nests a session. | Doctor runs a headless spawn. |
-| AM9 | **Main-checkout changes during an order are reported, not failed**, and must be acknowledged on the next approval card. Hard failures are limited to this feature's worktrees, refs and git config. | The operator works in main checkouts while a grant runs. | Every operator edit during a grant parks the task. |
-| AM10 | **The v1 tree is deleted from this branch in the first build task.** | v1 and v2 collide on `hooks/hooks.json`, `skills/`, `plugin.json`; two enabled plugins with one name lose one set of hooks [docs]. | Build v2 in a subdirectory and move it. |
-| AM11 | **Probes added:** 0.15 confirm `/janus` text in `UserPromptSubmit`; 0.16 parallel tool calls and hook ordering; 0.17 main-session cost of a one-agent workflow; 0.18 what the CLI process can learn about its caller, and an agent's shell working directory. | Binding, the ledger transaction, the stepwise driver and the builder's shell rule depend on them. | — |
-| AM12 | **Every role gets `Bash` and `Write`**, fenced by the hook: non-builders may run only an exact `janus` verb and write only under their draft directory. | plan 4.5 gives reviewer, judge and cartographer read-only tools, with which they cannot fetch an order or return a result. | No workable alternative. |
-| AM13 | **Builder shell commands must begin with `cd '<worktree>' && `**, and a short list of words (`push`, `commit`, `gh`, `remote`, `fetch`, `pull`) is denied. Both are string checks that fail closed. | An agent's shell starts in the session's directory, often a main checkout. Without the prefix an ordinary `npm test` breaks N4. This is a guard rail in front of reconciliation, not the boundary plan.md dropped. | Rely on reconciliation alone and accept writes into main checkouts being caught late. |
-| AM14 | **Tests lock when the judge approves the task, and the lock is feature-wide.** | Locking at first green stops the builder acting on a judge's "tests are meaningless" reject; a per-task lock lets a later task weaken an earlier task's tests. | First green, per task. |
-| AM15 | **Snapshot objects live in an object directory under the state home**, with the repository's store as an alternate. | Loose objects in the target repository are pruned by ordinary gc after about two weeks, losing rollback points; and it removes one N4 carve-out. | Loose objects in the repo, plus a keep-alive ref (which N4 forbids). |
-| AM16 | **Size is chosen on the intake card**, with a recommended default, instead of computed. Medium against large is computed after design. | Nothing deterministic can size free text. It costs no extra touch. | A strong-tier sizing step, at token cost. |
-| AM17 | **Line estimate is 11–13k**, not 9–10k. Phase 1 is about 3.3k, not 1.5k. | Summing the tasks, and adding what the review found missing. | — |
-| AM18 | **`janus doctor` is built in stages** across Phases 1, 2, 3 and 7, not delivered whole in Phase 0. | Most of its checks have nothing to check until the thing they check exists. | — |
-| AM19 | **Touch-saving merges:** one card for plan approval plus grant; one card per challenge round; ship confirmation detected from git instead of asked. | The walkthrough of the first draft gave about 26 touches on a 12-task feature against a target of 12–15. | Separate cards; targets missed. |
+| D1 | **Phase 0 is split.** Probes whose answer changes Phase 1 code block Phase 1; the rest block the phase that consumes them (section 19). Probe 0.13 (managed policy) is asked for at once and reported before Phase 2. | Several probes need the operator's hands on three surfaces and one needs a managed machine. Every fork has a design on both sides. | 7, Phase 0 |
+| D2 | **Orders are released by a hook-written file.** | Needs no probe of input rewriting on `Bash`, with the same fail-closed property. | 4.4 |
+| D3 | **Verify is the baseline; rewrite where documented or probed.** Where a model relays harness content, the hook compares it with what it expects and denies a mismatch. Rewriting with `updatedInput` is used for `Agent` [probed] and `AskUserQuestion` [docs]; elsewhere only after a probe. | Verification needs nothing unprobed. | 4.1 (5) |
+| D4 | **No relay role.** The hook issues the grant's full token list; it reaches the workflow as `args` and is checked by the hook. | One fewer role and nothing for a model to mis-relay. | 4.4, 4.5 |
+| D5 | **Request verbs.** The CLI never writes. A few exact command lines are recognised by `PreToolUse(Bash)`, which does the work and leaves output for the CLI to print. Those that weaken enforcement (`leave`, `recover`) only raise a card. | Reconciles "hooks are the only writers" with "agents call `janus order`". | 4.1 (2) |
+| D6 | **Role outputs are files in a draft directory, including the status.** | The final message is not the report once a hand-back tool is used [docs], and weak models decorate prose. | 4.4 |
+| D7 | **Turn caps are counted by the hook** per `agent_id`; frontmatter `maxTurns` [docs] is set as well. | Deterministic. | 4.5 |
+| D8 | **`janus doctor` writes only machine-local files and never spawns a session.** Model profiles are captured from the first real spawn of each role, and the conductor's at bind. | A doctor that spawns a session costs tokens and nests a session. | 4.5 |
+| D9 | **Main-checkout changes during an order are reported, not failed**, and must be acknowledged on the next approval card. Hard failures are limited to the feature's own work trees, branch refs and config. | The operator works in main checkouts while a grant runs. | 4.8 |
+| D10 | **The v1 tree is deleted from this branch in the first build task.** | v1 and v2 collide on `hooks/hooks.json`, `skills/`, `plugin.json`; two enabled plugins with one name lose one set of hooks [docs]. | 5, Phase 1 |
+| D11 | **Probes 0.15–0.18:** `/janus` text in `UserPromptSubmit`; parallel tool calls and hook ordering; main-session cost of a one-agent workflow; an agent's shell working directory and what the CLI can learn about its caller. | Binding, the ledger transaction, the stepwise driver and the builder's shell rule depend on them. | 7, Phase 0 |
+| D12 | **Every role has `Bash` and `Write`**, fenced by the hook: non-builders may run only an exact `janus` verb and write only under their draft directory. | Without them a role cannot fetch its order or return a result. | 4.5 |
+| D13 | **Builder shell commands must begin with `cd '<work tree>' && `**, and a short list of words (`push`, `commit`, `gh`, `remote`, `fetch`, `pull`) is denied; in place, more (8.5). String checks that fail closed. | An agent's shell starts in the session's directory, often a main checkout; without the prefix an ordinary `npm test` breaks N4. A guard rail in front of reconciliation, not a boundary. | 4.1 (4) |
+| D14 | **Tests lock when the judge approves the task, and the lock is feature-wide.** | Locking at first green stops the builder acting on a judge's "tests are meaningless" reject; a per-task lock lets a later task weaken an earlier task's tests. | 4.8 |
+| D15 | **Snapshot objects live in an object directory under the state home**, with the repository's store as an alternate. | Loose objects in the target repository are pruned by ordinary gc after about two weeks, losing rollback points, and they would be a footprint. | 4.8 |
+| D16 | **Size is chosen on the intake card**, with a recommended default. Medium against large is computed after the first design. | Nothing deterministic can size free text. It costs no extra touch. | 4.4 |
+| D17 | **About 13k lines; Phase 1 about 3.8k.** | Summing the tasks. | 7, 10 |
+| D18 | **`janus doctor` is built in stages** across Phases 1, 2, 3 and 7. | Most of its checks have nothing to check until the thing they check exists. | 7, Phase 0 |
+| D19 | **Touch-saving merges:** one card for plan approval plus grant; one card per challenge round; a commit detected from git instead of confirmed. | Without them a 12-task feature took about 26 touches against a target of 12–15. | 4.6 |
+| D20 | **Janus fetches.** The hook process runs one fixed `git fetch` per registered repo, for the default branch only, in the background, rate-limited (13.5). `fresh()` never touches the network. A failed fetch parks only where a fresh base is needed and the last good fetch is older than a day. | U13. Fetching inside the gate would put network time on every order. | 4.9 |
+| D21 | **Push detection is keyed on the feature's own branches**, in worktree mode, until the repo ships. | Any other rule parks on the operator's own fetches, an editor's auto-fetch, janus's fetch, or the operator's deliberate push after ship. | 4.8 |
+| D22 | **In-place mode** (17.2). When a repo's main checkout is clean and on a branch that is not the default, the card where the repo first enters build asks `Where`: here, or a new worktree. Not asked when it is not possible. Lands in Phase 2. | U14. Saves a worktree and its provisioning on the commonest small change. | 4.13 |
+| D23 | **Never on the default branch, as an invariant** checked at every write release and stop (17.1). | U14. | 4.8, 4.13 |
+| D24 | **Commit for me** (17.4): an option on the last approval card of a repo. Janus runs the repository's own `git commit`, with its hooks, under the operator's git identity, then checks the committed tree. Never pushes, amends or adds a trailer. | U15. | 4.13 |
+| D25 | **Conductor defaults to Opus 5.5 at medium effort.** A different model or effort is a warning, not a refusal, unless the operator sets `enforce`. Rotation follows cache state, not a price step (15). | U12. The main session is most of the bill. | 3, 4.3, 4.12 |
+| D26 | **Python 3.11 floor.** `tomllib` is used directly. | U16. | 4.9 |
+| D27 | **WSL2 first, behind a platform seam.** Every phase is built and gated on WSL2. Locking, child processes and the null device live in `hostos.py`, paths in `paths.py`; nothing else touches them, and a test enforces it. macOS is run once a working implementation exists; raw Linux and native Windows when machines exist; Windows adds a native shim and its side of the seam. | U17. Only WSL2 is available now, and a seam drawn on day one is cheap where a port later is not. | 4.16 |
 
 ---
 
@@ -65,11 +73,11 @@ Each is a change, not a clarification. The second group came out of the review.
 
 **Zero footprint (N4), made testable.** For every registered repository with main checkout `C`:
 
-1. The set of paths under `C` outside `C/.git/`, and their content hashes, are identical before and after any janus operation. Ignored and untracked files included.
-2. `C/.git/config`, `C/.git/info/exclude`, `C/.git/hooks/` are byte-identical, and no ref outside the operator's branch pattern is created, moved or deleted. Remote-tracking refs do not change.
-3. Janus never runs a command that contacts a remote, and denies agents the obvious ones (AM13).
+1. The set of paths under `C` outside `C/.git/`, and their content hashes, are identical before and after any janus operation. Ignored and untracked files included. **Exception, in-place mode only (17.2):** the change itself, meaning paths the feature owns or declared new, and ignored paths that an approved check created. Nothing of the harness is ever among them.
+2. `C/.git/config`, `C/.git/info/exclude`, `C/.git/hooks/` are byte-identical, and no local ref outside the operator's branch pattern is created, moved or deleted, except the operator's own branch in in-place mode, which moves only by a commit the operator asked for (17.4). Of remote-tracking refs, janus moves exactly one per repo: `refs/remotes/<remote>/<default>`, by its fetch.
+3. Janus contacts a remote in two ways only, both from the hook process: the fetch of 13.5, and `git ls-remote --symref <remote> HEAD` once at registration when the default branch is not known locally. It never pushes. Agents are denied fetch, pull, push and the rest of the D13 list.
 
-Janus adds, inside `C/.git/` only: worktree registrations (`worktrees/<name>/`) and local branch refs matching the operator's branch pattern. Both show in `git worktree list` and `git branch`; neither reaches the remote. Snapshot objects do not go there (AM15). **[assumed]** this reading of N4 is acceptable; see section 21.
+Janus adds, inside `C/.git/` only: worktree registrations (`worktrees/<name>/`), local branch refs matching the operator's branch pattern, objects that its fetch downloads, and, after `Commit for me`, the commit on the feature's branch. All of it is what the operator's own `git worktree add`, `git fetch` and `git commit` would leave; none of it reaches the remote. Snapshot objects do not go there (D15). **[assumed]** this reading of N4 is acceptable; see section 21.
 
 **Threat model.** As plan.md 4.15: a weak model cutting corners and a tired operator. Not in scope: a model deliberately attacking the harness as the same OS user, another plugin's hook answering a question, a second OS user.
 
@@ -87,7 +95,8 @@ Standard library only, no network.
 
 | Module | Responsibility | Budget |
 |---|---|---|
-| `paths.py` | State-root resolver. The only place a state path is built. | 120 |
+| `paths.py` | State-root resolver; the only place a state path is built. Real paths, compared the way git does (`core.ignorecase`), so case-insensitive file systems and macOS's `/var` symlink behave (D27). | 150 |
+| `hostos.py` | The platform seam (D27): file lock, atomic replace, null device, start / detach / terminate a child. POSIX side now; Windows side in Phase 7. | 150 |
 | `store.py` | Atomic JSON, JSONL append, schema versions, migration runner. | 300 |
 | `ledger.py` | Event envelope, `transact()`, fold, snapshot cache. | 300 |
 | `machine.py` | The transition table of section 6 as data plus guards. Pure. | 550 |
@@ -96,22 +105,27 @@ Standard library only, no network.
 | `orders.py` | Tokens, authorisation, release, compile, budgets, recovery. | 500 |
 | `cards.py` | Construction within the tool's limits, canonical form, allow records, capture, epochs. | 450 |
 | `gitx.py` | Every git call: argv only, timeouts, typed errors, snapshot object directory. | 400 |
-| `reconcile.py` | Section 11. | 350 |
+| `fetch.py` | Section 13.5: the background fetcher, its result files, the wait points. | 200 |
+| `reconcile.py` | Section 11, including in-place rules. | 450 |
+| `ship.py` | Section 17: where a change is made, ship prep, commit for me, commit detection, abandon. | 450 |
 | `checks.py` | Check runner; the only other caller of `subprocess`. | 300 |
 | `pushback.py` | Items, admission, topics, budget, decisions, undo. | 700 |
 | `graph/` | Registry, extractors, subset readers, facts, edges, `fresh()`. | 2,600 |
 | `knowledge.py` | Cards, citations, staleness. | 300 |
 | `compat.py` | Exported surface, prediction, obligations, consumer search. | 850 |
 | `meter.py` | Usage, prices, month roll-up, context sensor, profiles. | 600 |
-| `render.py` | Eval card, status, digests, ship prep. | 400 |
+| `render.py` | Eval card, status, digests. | 300 |
 | `cli.py` | Read-only verbs and request-verb output. | 300 |
 | `doctor.py` | Section 18. | 450 |
 
-About 10,900 lines of Python; with agents, skill, workflow, shim and probe kit, 11–13k (AM17).
+About 11,600 lines of Python (the TOML reader leaves, D26; fetch, in-place and commit arrive); with agents, skill, workflow, shim and probe kit, about 13k (D17).
 
 Rules that hold across modules:
 
-- `subprocess` is called only from `gitx.py` and `checks.py`, always with an argv list, never through a shell.
+- Nothing outside `hostos.py` imports `fcntl`, `msvcrt` or `signal`, calls a process-group function, or names a device path; nothing outside `paths.py` builds a path from separators. A test greps for it (D27).
+- `subprocess` is called only from `gitx.py` and `checks.py` (through `hostos.py`'s spawn and terminate), always with an argv list, never through a shell. Spawning the detached fetcher (13.5) is a `gitx.py` function. Every child runs with stdin closed, in a new session (no controlling terminal), and with prompting turned off in every form git and ssh know: `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS` and `SSH_ASKPASS` removed from the environment (an editor's terminal exports its own helper, which hooks inherit), `SSH_ASKPASS_REQUIRE=never`, `GCM_INTERACTIVE=never`, `-c credential.interactive=false`, and `GIT_SSH_COMMAND='ssh -o BatchMode=yes'` when the repo sets no `core.sshCommand`. Each has a time box. On timeout: a polite stop to the child's group (`SIGTERM` on POSIX), then a hard kill after a grace period (5 s for checks and fetches; 30 s for a commit, 17.4).
+- A detached child gets stdin, stdout and stderr on `/dev/null` and `close_fds`, so the hook that started it returns at once instead of holding its pipes open.
+- Spawning a role agent and reading an agent's usage each go through one function (`orders.spawn_spec`, `meter.read_usage`). A second agent CLI (answer 1) would replace those two, not the hooks.
 - Nothing outside `paths.py` joins a path under the state home.
 - A hook handler is a function of `(payload, state home, environment)` returning a decision. That is what makes replay possible (section 20).
 - Every guard that reads state and then appends does so inside `ledger.transact()` (5.3).
@@ -129,12 +143,17 @@ All JSON files carry `"schema": <int>`. Code whose schema is lower than the data
 ```json
 { "schema": 1, "name": "acme",
   "repos": [ { "id": "billing-api", "remote": "github.com/acme/billing-api",
+               "remote_name": "origin", "default_branch": "main",
                "role": "service | library | infra | contract",
-               "external_consumers": false, "base_ref": "origin/main",
-               "branch_pattern": "feature/{slug}", "test_roots": ["src/test/"] } ],
-  "conductor": { "tier": "economy", "enforce": false },
+               "external_consumers": false,
+               "branch_pattern": "feature/{slug}", "test_roots": ["src/test/"],
+               "fetch": { "enabled": true } } ],
+  "fetch": { "min_interval_s": 600, "max_age_s": 86400, "timeout_s": 30 },
+  "conductor": { "model": "opus", "effort": "medium", "enforce": false },
   "budget": { "monthly_usd": 2000, "share": 1.0 } }
 ```
+
+The base ref is always `refs/remotes/<remote_name>/<default_branch>`; it is derived, not stored. A repo with no remote has `remote_name: null`, `fetch.enabled: false`, and the operator names a local base branch with `set base:`. At registration the default branch is read from `refs/remotes/<remote>/HEAD`; if that is absent, from `git ls-remote --symref` (section 3 point 3); if that fails, the register card asks for `set base:`. The remote is `origin` if present, else the only remote, else `set remote:`.
 
 `workspace.local.json` (never tracked): machine paths per repo. If a recorded path no longer holds a repository whose normalised remote matches, the disk wins: the repo is `missing` and anything touching it parks.
 
@@ -146,11 +165,14 @@ All JSON files carry `"schema": <int>`. Code whose schema is lower than the data
 
 ```json
 { "schema": 1, "id": "f3", "slug": "retry-budget", "size": "S | M | L", "preset": "standard",
-  "repos": { "billing-api": { "worktree": "wt/retry-budget/billing-api", "branch": "feature/retry-budget", "base_commit": "<sha>" } },
+  "repos": { "billing-api": { "mode": "worktree | in_place",
+                              "worktree": "wt/retry-budget/billing-api", "branch": "feature/retry-budget",
+                              "base_commit": "<sha>", "base_fetched_at": "2026-12-06T21:00:00Z",
+                              "excluded": [] } },
   "delegation": { "standing": [] } }
 ```
 
-Created by the intake card's answer: the id is the next integer, the slug is derived from the intake text's first words and made unique. A repo entry is added, and its worktree created, when the first slice that touches the repo enters `build`; not before. `base_commit` is the base ref at that moment, which is what lets a consumer repo start from a base that already contains the provider's release.
+Created by the intake card's answer: the id is the next integer, the slug is derived from the intake text's first words and made unique. A repo entry is added, and its worktree created, when the first slice that touches the repo enters `build`; not before. In worktree mode `base_commit` is the base ref at that moment, which is what lets a consumer repo start from a base that already contains the provider's release. In in-place mode `worktree` is absent (the path is the main checkout's, from `workspace.local.json`), `branch` is the operator's branch, and `base_commit` is that branch's `HEAD` when the feature started there. `excluded` lists in-place paths the operator declared as theirs (11).
 
 ### 5.3 Ledger
 
@@ -158,10 +180,10 @@ Created by the intake card's answer: the id is the next integer, the slug is der
 
 ```json
 { "seq": 41, "ts": "2026-12-06T21:11:04Z", "ev": "order_released",
-  "session": "<session_id>", "actor": "main | <agent_id>", "code": "2.0.0", "data": { } }
+  "session": "<session_id>", "actor": "main | <agent_id>", "operator": "local", "code": "2.0.0", "data": { } }
 ```
 
-**`transact(guard)`** is the only way to append. It takes an exclusive `fcntl.flock` on `ledger.lock`, folds to the tail, runs `guard(state)`, and if the guard returns events, appends them, `fsync`s, and releases. A guard that fails appends nothing. Slow work (`fresh()`, compiling an order, running checks) happens outside the lock; its result is re-validated by the guard inside it. Two hook processes that both think an order is free therefore cannot both release it.
+**`transact(guard)`** is the only way to append. It takes an exclusive lock on `ledger.lock` through `hostos.py` (`fcntl.flock` on POSIX), folds to the tail, runs `guard(state)`, and if the guard returns events, appends them, `fsync`s, and releases. A guard that fails appends nothing. Slow work (`fresh()`, compiling an order, running checks) happens outside the lock; its result is re-validated by the guard inside it. Two hook processes that both think an order is free therefore cannot both release it.
 
 - Only an appender holding the lock may treat an unparseable last line as a torn tail and move it to `local/torn/`. Readers ignore a partial last line.
 - The state is a fold over the ledger. `local/snapshot.json` caches it with the sequence number it covers; deleting it is always safe.
@@ -179,11 +201,11 @@ Event catalogue. Every state change in section 6 is one of these.
 | Gates | `card_issued` (gate, epoch, card hash), `card_shown` (tool_use_id), `card_answered` (option), `card_unanswered`, `card_voided`, `gate_passed` (artifact hashes) |
 | Pushback | `items_ingested`, `item_demoted`, `decision_recorded`, `decision_undone`, `topic_closed` |
 | Orders | `order_authorised`, `order_released` (agent_id), `order_refused`, `order_completed` (status), `order_orphaned` |
-| Build | `reconciled` (tree, verdict), `check_run` (id, tree, exit, duration, log hash), `tests_locked`, `stop_blocked`, `task_done`, `task_stale` |
+| Build | `base_taken` (repo, mode, commit, fetched_at), `reconciled` (tree, verdict), `check_run` (id, tree, exit, duration, log hash), `tests_locked`, `stop_blocked`, `task_done`, `task_stale`, `rollback_point` (repo, tree), `paths_excluded` (repo, paths), `prepared` (repo) |
 | Grants | `grant_issued` (shape), `grant_ended` (reason) |
 | Graph | `fresh_verdict` |
 | Compat | `obligation_predicted`, `obligation_acknowledged`, `obligation_armed`, `obligation_discharged` |
-| Ship | `ship_prepped` (repo, tree), `ship_committed` (repo, commit), `release_confirmed` (repo) |
+| Ship | `ship_prepped` (repo, tree, message hash), `commit_requested` (repo), `commit_failed` (repo, excerpt hash), `ship_committed` (repo, commit, by: operator \| janus), `release_confirmed` (repo, how: ancestry \| card) |
 | Spend | `usage_recorded` |
 
 ### 5.4 Slice and task
@@ -204,9 +226,9 @@ The planner's design draft is `design.md` plus `slices.json` (`[{ "n": 1, "repo"
 
 ### 5.5 Machine-local
 
-`$CLAUDE_PLUGIN_DATA/` (deleted when the plugin is uninstalled [docs]; nothing durable lives here): `sessions/<session_id>.json` = `{ workspace, feature, state: active | detached, transferable, plugin_version }`; `heartbeat/<session_id>/<event>`; `agents/<session_id>.json` (open `SubagentStart`s).
+`$CLAUDE_PLUGIN_DATA/` (deleted when the plugin is uninstalled [docs]; nothing durable lives here): `sessions/<session_id>.json` = `{ workspace, feature, operator: "local", state: active | detached, transferable, plugin_version }`; `heartbeat/<session_id>/<event>`; `agents/<session_id>.json` (open `SubagentStart`s).
 
-State home `local/`: `orders/`, `drafts/<token>/`, `cards/`, `approved/` (copies of approved artifacts), `out/`, `logs/`, `meter/<yyyy-mm>.jsonl`, `profiles/<model>.json`, `torn/`, `env/<repo>.json`. State home `objects/<repo>/`: snapshot object directories (AM15).
+State home `local/`: `orders/`, `drafts/<token>/`, `cards/`, `approved/` (copies of approved artifacts), `out/`, `logs/`, `meter/<yyyy-mm>.jsonl`, `profiles/<model>.json`, `torn/`, `env/<repo>.json`, `fetch/<repo>.json` and `fetch/<repo>.lock` (13.5), `ship/<feature>/<repo>.msg` (the drafted commit message). State home `objects/<repo>/`: snapshot object directories (D15).
 
 ---
 
@@ -218,17 +240,21 @@ A feature has: one **stage**, a **slice cursor**, a **ship record per repo** (`n
 
 | Stage | Cause | Guard | Next |
 |---|---|---|---|
-| — | intake card: `Start` with size S | workspace registered; repo resolved | `setup` if the repo has no approved recipe and checks, else `build` |
-| `setup` | repo setup card: `Approve` | recipe ran; checks ran once | `build` |
+| — | intake card: `Start` with size S, and `Where` if asked (17.2) | workspace registered; repo resolved; never-on-default holds (17.1) | `setup` if the repo has no approved checks (or, in worktree mode, no approved recipe), else `prepare` |
+| `setup` | repo setup card: `Approve` | — | `prepare` |
+| `prepare` | `janus prepare` request verb completed (17.3): base taken at a wait point, worktree created, recipe and first check run | each step green | `build` |
+| `prepare` | a step failed | — | park `fetch_stale` or `env_blocked` |
 | `build` | builder's order completed `done`, checks green | reconciled; diff within S caps | `diff_review` |
 | `build` | diff over S caps, or `needs_decision` / `needs_context` twice | — | park `resize` |
-| `diff_review` | diff card: `Approve` | no unacknowledged main-checkout change | `ship_prep` |
+| `diff_review` | diff card: `Approve` | no unacknowledged main-checkout change | `ship_prep` (the operator commits) |
+| `diff_review` | diff card: `Approve and commit` | as `Approve` | `ship_prep` with `commit_requested`; the commit runs (17.4) |
 | `diff_review` | diff card: `Request changes` | — | `build`, attempt n+1, operator's text in the order |
-| `ship_prep` | git shows a commit on the branch | committed tree equals evaluated tree, or checks re-run green on it | `done` |
+| `ship_prep` | a commit appears on the branch (the operator's, or janus's after `commit_requested`) | committed tree equals evaluated tree, or checks re-run green on it | `done` |
+| `ship_prep` | the commit janus ran failed | — | park `commit_failed` |
 
 The S task is synthesised by the hook: `owns: ["."]`, `checks` are the repo's approved defaults, no pointers. Its guard is the cap, not the ownership set. S caps: one repo, at most 5 files, at most 150 changed lines **[assumed]**; tuned in the beta. No planner, reviewer, judge or converge on the S path under the `standard` preset; `strict` adds the judge.
 
-**Touches for S**, repo already set up: `/janus <description>` (1), intake card (2), diff card (3). First use on a machine adds the `register` card; first use of a repo adds the setup card. Those are per machine and per repo, and are not counted against plan 4.6's target of three.
+**Touches for S**, repo already set up: `/janus <description>` (1), intake card (2), diff card (3). `Where` is a question on the intake card and `Approve and commit` an option on the diff card, so neither adds a touch. First use on a machine adds the `register` card; first use of a repo adds the setup card. Those are per machine and per repo, and are not counted against plan 4.6's target of three.
 
 ### 6.2 Feature path (M, L)
 
@@ -241,15 +267,20 @@ The S task is synthesised by the hook: `owns: ["."]`, `checks` are the repo's ap
 | `spec` | spec card: `Approve` | epoch current; no open P0/P1 | `design` for slice 1 (planner order) |
 | `spec` | spec card: `Request changes` | — | `spec`: next operator prompt is staged as the change text; planner attempt n+1 |
 | `design` | design draft ingested | schema; pointers stamp; compat prediction run | `design` (challenge at slice 1, and later only if a topic the spec did not settle appears) |
-| `design` | plan card: `Approve and run …` (9.1) | epoch; predicted obligations acknowledged on this card; `fresh()` current; budget and context gates open | `build` with the chosen grant |
+| `design` | plan card: `Approve and run …` (9.1), with `Where` answered for any repo entering build for the first time | epoch; predicted obligations acknowledged on this card; `fresh()` current; budget and context gates open; never-on-default holds | `build` with the chosen grant, after `janus prepare` (17.3) for each repo entering build for the first time |
 | `design` | plan card: `Request changes` | — | `design`, planner attempt n+1 |
 | `build` | every task of the slice `task_done` | — | `converge` (reviewer order), or `slice_ready` when preset `prototype` |
 | `converge` | verdict: nothing remaining | no armed obligation | `slice_ready` |
 | `converge` | verdict: remaining work | — | `design`, delta: the planner turns findings into tasks; the plan card's digest is the delta only. Always a card. |
 | `slice_ready` | slice card: `Approve` (or automatic under a one-shot grant with no stop condition) | no unacknowledged main-checkout change | next slice `design`; or `ship_prep(repo)` if this was the repo's last slice |
+| `slice_ready` | slice card: `Approve and commit` (offered only on a repo's last slice) | as `Approve` | `ship_prep(repo)` with `commit_requested` (17.4) |
 | `slice_ready` | slice card: `Request changes` | — | `design`, delta from the operator's text |
-| `ship_prep(repo)` | git shows a commit on the branch | committed tree equals evaluated tree, or checks re-run green | `awaiting_external(repo)` if a later slice lists this repo in `depends_on_release_of`; else next slice, or `done` when none remain |
-| `awaiting_external(repo)` | release card: `Released and fetched` | the consumer repo's base ref moved since `ship_committed`, or the operator confirms no pin change is needed | next slice `design` |
+| `ship_prep(repo)` | — (entered under a one-shot grant, where the last slice card was passed automatically) | — | `ship` card: `Commit for me` · `I'll commit` · `Park` (`Park` parks `operator_stop`). One-shot grants never commit. |
+| `ship_prep(repo)` | a commit appears on the branch | committed tree equals evaluated tree, or checks re-run green | `awaiting_external(repo)` if a later slice lists this repo in `depends_on_release_of`; else next slice, or `done` when none remain |
+| `ship_prep(repo)` | the commit janus ran failed | — | park `commit_failed` |
+| `ship_prep(repo)` → `awaiting_external(repo)` | on entry | — | the `release` card is issued at once: `Released` · `Released, no pin change needed` · `Park` |
+| `awaiting_external(repo)` | a fetch shows the release landed: the shipped commit reachable from the provider's base ref, or a commit there whose `git cherry` patch-id or tree matches it (squash and rebase merges) | — | `release_confirmed (ancestry)`; the pending card is answered for the operator as `Released` and the pin question alone stays |
+| `awaiting_external(repo)` | release card: `Released` · `Released, no pin change needed` | for `Released`: a fetch of the consumer repo that **finished after the answer** (the `Released` wait point ignores `min_interval_s`) | next slice `design`; the consumer's worktree base is taken from that fetch |
 
 Medium against large is computed when the first design is ingested: more than 15 tasks, or more than one repo, is L. An L feature cannot be given a one-shot grant (U6).
 
@@ -273,10 +304,19 @@ A park records `(reason, stage)`. Each reason has a fixed card. `Abandon` is on 
 | `artifact_edited` (approved artifact changed on disk) | `Re-open the gate with my edit` · `Restore the approved version` |
 | `scope_changed` | none: goes straight to `spec` with a planner delta order (7.5) |
 | `budget_80` | `Continue` · `Switch strong roles to economy` |
-| `budget_100`, `context_hard`, `permission_mode` | `Re-check` after the operator has acted |
+| `budget_100`, `context_hard`, `permission_mode`, `conductor_drift` | `Re-check` after the operator has acted |
 | `resize` | `Re-size to a feature` (diff kept, go to `spec`) · `Raise the cap for this change` |
 | `operator_stop`, `denials` | `Resume` |
 | `worktree_missing` | `Re-create at the last snapshot` |
+| `fetch_stale` (a wait point found no successful fetch younger than `max_age_s`) | `Try again` · `Use the base fetched <age> ago` |
+| `default_branch` (a write release or stop found the target on the default branch or detached; 17.1). Takes precedence over `in_place_moved`. | `Re-check` (after the operator switches back) · `Move the work to a worktree` (worktree from the last snapshot; janus leaves the checkout alone and prints the exact command for the operator to clear the carried-over edits) |
+| `head_moved` (worktree `HEAD` moved) | `Adopt the new HEAD` · `Roll back to the base` (snapshot first) |
+| `outside_ownership`, `test_edited` (second time for the same order, after the one block) | `Retry with a note` · `Accept the paths into this task` (recorded as an override) |
+| `foreign_change` (another feature work tree, or the feature branch's ref or `branch.<feature>.*` config changed) | `Re-check` · `Adopt it` (new snapshot, recorded as an override) |
+| `in_place_moved` (the in-place checkout's branch or `HEAD` changed) | `Adopt the new HEAD` (new base and snapshot; only if the branch is the same) · `Re-check` (after the operator puts it back) |
+| `in_place_foreign` (second outside-ownership change in an in-place checkout) | `They are mine: leave them out` (paths join `excluded`) · `Roll back those paths` (snapshot first) |
+| `commit_failed` | `Try again` · `I'll commit` (excerpt of the hook or git error on the card) |
+| `changed_since_evaluation` (the tree to commit is not the evaluated tree) | `Re-run checks on it` · `They are mine: leave them out` (in place; paths join `excluded`) · `Restore the evaluated tree` (snapshot first) |
 
 A card that gets no answer leaves the gate pending. The next action becomes "wait for the operator"; nothing re-asks until the operator sends a prompt. That is what "silence parks" means here: nothing moves, and nothing loops.
 
@@ -286,7 +326,7 @@ A card that gets no answer leaves the gate pending. The next action becomes "wai
 
 ### 7.1 The shim
 
-`hooks/hooks.json` routes every event to `hooks/shim.sh <event>`, located through `CLAUDE_PLUGIN_ROOT`. POSIX `sh`:
+`hooks/hooks.json` routes every event to `hooks/shim.sh <event>`, located through `CLAUDE_PLUGIN_ROOT`. POSIX `sh` with no GNU-only or BSD-only flags (it must behave the same with dash, bash and macOS's `sh` and BSD `sed`); its Python half is `python3 -m janus.hook`, so the native Windows shim of Phase 7 is a small file calling the same module:
 
 1. Read stdin once into a variable.
 2. Pass to Python if any holds: a lease file exists for the payload's `session_id` (extracted with `sed`); the event is `UserPromptSubmit` and the prompt begins `/janus`; the payload contains `janus ` followed by a request verb; the payload contains the state home's path, `.janus/` or `JANUS_HOME`.
@@ -294,7 +334,7 @@ A card that gets no answer leaves the gate pending. The next action becomes "wai
 
 The check in step 2 is conservative on purpose: a false positive costs one Python start, a false negative loses enforcement. Target under 10 ms median on the exit path; a test reports the figure and fails above 30 ms.
 
-`hooks.json` sets `onFailure: "block"` on `PreToolUse` entries: a hook that crashes, times out, cannot start or prints bad output then denies the call [docs]. It has no effect on `Stop` and `SubagentStop` [docs]; those rely on 7.3. Hook timeouts are set explicitly: 15 s for `PreToolUse`, `PostToolUse`, `UserPromptSubmit`; for `SubagentStop`, the largest approved check time box plus 60 s. The handler keeps its own deadline 30 s inside the hook's, because a hook that times out lets the action proceed [docs].
+`hooks.json` sets `onFailure: "block"` on `PreToolUse` entries: a hook that crashes, times out, cannot start or prints bad output then denies the call [docs]. It has no effect on `Stop` and `SubagentStop` [docs]; those rely on 7.3. Hook timeouts are set explicitly: 15 s for `PostToolUse` and `UserPromptSubmit`; 15 s for `PreToolUse` except the `Bash` entry, which gets the commit time box plus 60 s because the `janus commit` request verb runs there (17.4); for `SubagentStop`, the largest approved check time box plus 60 s. Janus's own network waits never exceed the 10 s of 13.5, and only happen inside the long `Bash` entry (the `janus prepare` and `janus commit` request verbs); a repository's commit hooks may do their own network work inside the commit time box. `PostToolUse` only records answers and never waits on git beyond a snapshot. The handler's own deadline is `max(hook timeout − 5 s, hook timeout × 0.7)`, because a hook that times out lets the action proceed [docs].
 
 ### 7.2 Handlers
 
@@ -324,7 +364,7 @@ Each handler writes `heartbeat/<session_id>/<event>` on entry and on clean exit.
 
 A handler that raises is caught at the top level, logged, and denies (`PreToolUse`) or blocks (`Stop`, `SubagentStop`). A handler killed mid-run leaves an order released and not completed; that is an orphan with a recovery path that does not discard work (8.2).
 
-What this does **not** cover, stated plainly: a session whose lease was removed by `leave` is unenforced by design; an agent's `Bash` is fenced only by the string rules of AM13 and by reconciliation afterwards.
+What this does **not** cover, stated plainly: a session whose lease was removed by `leave` is unenforced by design; an agent's `Bash` is fenced only by the string rules of D13 and by reconciliation afterwards.
 
 ### 7.4 Provenance
 
@@ -341,7 +381,7 @@ Whole message, exact grammar, no prefix matching. Read-only verbs block the prom
 | `status`, `why <id>` | Show. | no |
 | `stop` | End the grant; park `operator_stop`. | no (fails safe) |
 | `go` | Stepwise: authorise the next task. Never crosses a gate. | yes, else confirm card |
-| `set <field>: <value>` | Stage an operator-supplied value: repo path, base ref, branch pattern, role, check argv (split with `shlex`, never run through a shell), recipe file, migration note, discovery list. Shown back on the card that consumes it. | yes, else confirm card |
+| `set <field>: <value>` | Stage an operator-supplied value: repo path, remote, base branch, branch pattern, role, check argv (split with `shlex`, never run through a shell), recipe file, migration note, commit message (`set message: <text>`), discovery list. Shown back on the card that consumes it. A value that changes a pending card's artifact (a commit message on the diff card) bumps its epoch and re-issues the card. | yes, else confirm card |
 | `scope: <text>` | Confirm card; on yes: `scope_changed`, grant ended, spec epoch bumped, stage `spec`, planner delta order, tasks whose `requirement_ids` the delta touches marked stale. | the card is the commitment |
 | `undo <id>`, `defer <id>` | Confirm card. | the card is the commitment |
 | `approve <gate>` | Typed fallback, plan 4.7. Off unless the doctor holds a passing provenance self-test for this surface and version. | yes |
@@ -360,7 +400,7 @@ Reading code in the bound main session is not allowed; that is how a conductor f
 
 ### 7.7 Permission prompts
 
-For an in-scope call the handler returns `permissionDecision: "allow"`, which skips the prompt [docs] and keeps "don't ask again" from writing a settings file into a repository [docs]. Exceptions the platform always prompts for (recursive deletion of critical paths, explicit ask rules) [docs] surface to the operator; that is acceptable. Builder shell commands that hit the AM13 word list are denied, not allowed.
+For an in-scope call the handler returns `permissionDecision: "allow"`, which skips the prompt [docs] and keeps "don't ask again" from writing a settings file into a repository [docs]. Exceptions the platform always prompts for (recursive deletion of critical paths, explicit ask rules) [docs] surface to the operator; that is acceptable. Builder shell commands that hit the D13 word list are denied, not allowed.
 
 Until probe 0.1 shows hook denials hold in bypass, auto, accept-edits and don't-ask modes, a bound session in one of those modes parks with `permission_mode`.
 
@@ -444,8 +484,8 @@ Fences, enforced in `PreToolUse` for an agent holding an order:
 
 | | Builder | Planner, reviewer, judge, cartographer |
 |---|---|---|
-| File-tool writes | real path under its worktree and inside `owns` or `new`, or under its draft directory | under its draft directory only |
-| `Bash` | must start with `cd '<worktree>' && `; must not contain a word from the AM13 list; otherwise unparsed | exactly one `janus` verb |
+| File-tool writes | real path under its work tree (the worktree, or the main checkout in in-place mode) and inside `owns` or `new` and not in `excluded`, or under its draft directory | under its draft directory only |
+| `Bash` | must start with `cd '<work tree>' && `; must not contain a word from the D13 list; in place, also not `checkout`, `restore`, `reset`, `stash`, `clean`, `switch`, `rebase`, `rm`, `mv` (the builder must not undo or move anything in the operator's checkout); otherwise unparsed | exactly one `janus` verb |
 | Reads | anywhere under its worktree and the feature's state directory | the worktrees of the feature, read-only, and the feature's state directory |
 | Turn cap (hook-counted) | 40 | planner 30, reviewer 25, judge 12, cartographer 30 |
 
@@ -462,13 +502,18 @@ A card is the canonical JSON of one `AskUserQuestion` call. The tool's limits bo
 | Kind | Questions and fixed option labels |
 |---|---|
 | `register` | `Register these` · `Not now` |
-| `intake` | Size: `Small fix` · `Feature`. Preset: `Standard` · `Prototype` · `Strict`. Standing delegation: `Ask me` · `Decide reversible things for me`. |
-| `setup` | Recipe and checks for one repo, shown as argv: `Approve` · `Not now` |
+| `intake` | Size: `Small fix` · `Feature`. Preset: `Standard` · `Prototype` · `Strict`. Standing delegation: `Ask me` · `Decide reversible things for me`. Fourth question, whenever the intake text resolved one repo and 17.2 allows in-place there: `Where`: `Here, on <branch>` · `New worktree`. If the answer is `Feature`, the `Where` answer becomes the default on the plan card for that repo. |
+| `setup` | Checks, and in worktree mode the recipe, for one repo, shown as argv: `Approve` · `Not now` |
 | `challenge` | Up to 3 reviewer questions (each: up to 3 options plus `You decide`, the last only if reversible), and a fourth question when more items remain: `Accept all recommendations` · `Go through them` |
-| `approve` (spec, diff, slice) | `Approve` · `Request changes` · `Park` |
-| `plan` | `Approve and run to ship prep` (S, M) · `Approve and run this slice` · `Approve, stepwise` · `Request changes`. The digest lists predicted compatibility obligations and reopened test locks; approving acknowledges them. |
+| `approve` (spec) | `Approve` · `Request changes` · `Park` |
+| `approve` (diff; slice when it is the repo's last) | `Approve and commit` · `Approve` · `Request changes` · `Park`. The digest shows the drafted commit message's first line and the branch it would land on. |
+| `approve` (other slices) | `Approve` · `Request changes` · `Park` |
+| `plan` | `Approve and run to ship prep` (M only) · `Approve and run this slice` · `Approve, stepwise` · `Request changes`. The digest lists predicted compatibility obligations and reopened test locks; approving acknowledges them. Up to three more questions, one per repo entering build for the first time where 17.2 allows in-place: header `Where 1`, `Where 2`, `Where 3`, with the repo id in the question text. A fourth such repo gets a worktree and the digest says so. |
+| `ship` | `Commit for me` · `I'll commit` · `Park` (only after a one-shot grant) |
 | `park` | per reason, 6.3 |
-| `recover`, `confirm`, `release`, `takeover`, `abandon` | two or three fixed labels each |
+| `recover`, `confirm`, `release`, `takeover`, `abandon` | two or three fixed labels each; `abandon` in in-place mode is `Keep the changes` · `Roll back the change` |
+
+`Here` is listed first on the intake card, because the size is answered on the same card and cannot steer it; the plan card lists `New worktree` first, because a feature's builder works for longer while the operator keeps using the checkout.
 
 Irreversible items always take interactive question slots first and never appear behind `Accept all recommendations`. If there are more than three, further challenge cards follow.
 
@@ -524,21 +569,34 @@ A builder's `needs_decision` carries only a note. The hook authorises a small re
 
 Run in the stop pipeline for a builder, before an order is released, and at ship prep.
 
-Recorded at `order_released`: base commit; last snapshot tree; tree hashes of the feature's other worktrees; for each repo of the feature, a digest of `git for-each-ref` over all namespaces and a hash of `.git/config`; for each main checkout, `HEAD`, index tree, and a hash of `status --porcelain --ignored`.
+Recorded at `order_released`: base commit; last snapshot tree; tree hashes of the feature's other work trees; for each repo of the feature, a digest of the feature's own branch refs, of the remote-tracking refs named after them (D21, while the repo's ship record is `none` and the repo is in worktree mode), and of the config keys `branch.<feature branch>.*` and `remote.*`; for each main checkout that is not an in-place work tree, `HEAD`, index tree, and a hash of `status --porcelain --ignored`. Everything else the operator does in their repositories (commits on their own branches, `git stash`, new branches and their config, an editor's config keys, anyone's fetches) is not compared; if it changes the main checkout it shows up as `main_checkout_changed` and is acknowledged, never parked.
 
-Snapshots: with `GIT_INDEX_FILE` pointing at a fresh file under `local/`, `GIT_OBJECT_DIRECTORY` at `objects/<repo>/` under the state home and `GIT_ALTERNATE_OBJECT_DIRECTORIES` at the repository's own store, `read-tree <base>`, `add -A`, `write-tree`. Nothing is written into the repository; assume-unchanged and skip-worktree files are seen.
+Snapshots: with `GIT_INDEX_FILE` pointing at a file under `local/` that starts as a copy of the work tree's own index with its assume-unchanged and skip-worktree bits cleared (so stat data lets `add -A` skip unchanged files instead of re-hashing the repository), or as a fresh file when there is no index to copy, `GIT_OBJECT_DIRECTORY` at `objects/<repo>/` under the state home and `GIT_ALTERNATE_OBJECT_DIRECTORIES` at the repository's own store, `read-tree <base>`, `add -A`, `write-tree`. Nothing is written into the repository; assume-unchanged and skip-worktree files are seen.
 
 At stop:
 
 1. Worktree `HEAD` equals the base commit, else `head_moved`.
 2. Take the snapshot. `diff-tree -r --name-status <previous snapshot> <tree>`: every path under `owns`, or under `new` and an addition, else `outside_ownership`.
 3. No path in the **feature's** test lock changed, unless this task's plan line reopened it, else `test_edited`.
-4. The feature's other worktrees are unchanged; the ref digest and config hash of each feature repo are unchanged, else `foreign_change`. A new remote-tracking ref or changed config parks at once as `irreversible`: something was pushed or reconfigured.
-5. Main-checkout fingerprints: a difference is recorded as `main_checkout_changed` with the paths `status` shows, appears on the eval card, and must be acknowledged on the next approval card (AM9). It catches new untracked and newly ignored top-level paths; it does not see content changes inside directories that were already ignored. The doctor's full inventory check does.
+4. The feature's other work trees are unchanged; the ref digest and config hash of each feature repo are unchanged, else `foreign_change`. A remote-tracking ref for a feature branch that appeared or moved, or `branch.<feature branch>.remote` / `.merge` set in config, parks at once as `irreversible`: something was pushed. This check runs only in worktree mode and only until the repo's ship record leaves `none`, because after ship the operator pushes on purpose (a provider must be pushed to be released), and an in-place branch is the operator's, often already tracking a pull-request branch that colleagues push to. A push that updates no remote-tracking ref (to a URL, or with a refspec naming another branch) is not seen; the word list is what stops it.
+5. Main-checkout fingerprints, for checkouts that are not in-place work trees: a difference is recorded as `main_checkout_changed` with the paths `status` shows, appears on the eval card, and must be acknowledged on the next approval card (D9). It catches new untracked and newly ignored top-level paths; it does not see content changes inside directories that were already ignored. The doctor's full inventory check does.
 
 Rollback to a snapshot: `read-tree`, `checkout-index -a -f`, and removal of paths not in the tree, in the worktree only.
 
 **Hand edits.** If the worktree differs from the last snapshot when an order is about to be released, a `confirm` card offers adopt (new snapshot) or exclude (roll back).
+
+**In-place work trees** (17.2). The builder and the operator share the tree, so attribution is weaker and rollback is narrower:
+
+- Step 1 becomes: the checkout is on the recorded branch and its `HEAD` equals the recorded head, else park `in_place_moved`. Checked at release as well as at stop.
+- **Ownership in place is what the builder wrote.** A small-path task in place does not own `.`: it owns the paths its builder wrote through file tools, which `PreToolUse` records per order, plus files a builder's shell command created that are named in its `status.json` note under `created:`. Feature tasks keep their planned `owns`, narrowed the same way for directory prefixes. So operator edits elsewhere never count toward S caps, never appear in the diff as the builder's, and are never staged.
+- Step 2: a changed path outside that ownership is **never handed to the builder to revert**; the builder cannot know whose it is. The stop records it and, if it is still there at the next release or at the diff card, the `in_place_foreign` card asks the operator.
+- Paths in `excluded` are left out of every later diff, staging and check of ownership. They stay in the tree; they are the operator's.
+- **Rollback in place touches only the task's own paths**, and is always preceded by a snapshot recorded as `rollback_point`. A `rollback_point` is also taken at **every** in-place release, so the operator's edits made before the order can always be got back. Ignored files are not in any snapshot; rollback never touches them. `janus restore <feature> <point>` is a request verb that raises a confirm card and restores the named paths from a point.
+- The builder's shell is denied the commands that undo or move files (8.5), so nothing but janus's own rollback, and the operator, can revert anything in the checkout.
+- Hand edits between orders inside owned paths raise the same adopt-or-exclude card; exclude means rollback as above.
+- The main-checkout fingerprint (step 5) does not apply to this checkout; it is the work tree.
+
+**Never on the default branch** (17.1) is checked in the release transaction for every order that may write, and again at stop: the target work tree's branch is not the default branch and `HEAD` is not detached. Failure denies the release (or blocks the stop) and parks `default_branch`.
 
 **Test lock.** When the judge approves a task (or at `task_done` where the preset has no judge), the blob shas of files under the repo's `test_roots` that the task added or changed join the feature's lock set.
 
@@ -550,7 +608,7 @@ A check is `{ id, repo, argv, slots, timeout_s }`, approved on the repo's `setup
 
 - **Proposal.** At a repo's first touch the hook proposes checks from its manifests with a small table: `package.json` scripts `test`, `lint`, `typecheck`; Maven wrapper or `mvn` with `test`; Gradle wrapper with `test`; `pytest` when configured in `pyproject.toml` or `pytest.ini`. Nothing found: the card says so and the operator supplies one with `set check: <argv>`.
 - `argv` is a list. Slots are filled from the task's `check_args`, one whole argv element each, validated against `[A-Za-z0-9_./:#-]+`.
-- Run in the worktree as its own process group; on timeout `SIGTERM`, then `SIGKILL` after 5 s.
+- Run in the worktree as its own process group, through `hostos.py`; on timeout a polite stop, then a hard kill after 5 s.
 - Output to `local/logs/`, capped at 2 MB; the ledger gets exit code, duration, tree hash and log hash.
 - **Environment.** If probe 0.11 shows hook processes lack the toolchain environment on a surface, the repo's setup includes one fixed builder order that runs `cd '<worktree>' && env -0 > <draft>/env` ; the hook stores it as `local/env/<repo>.json` (names on an allow-list pattern only, no values logged) and replays it for checks.
 
@@ -571,7 +629,7 @@ Assertion-presence: a per-ecosystem pattern over added test files, at least one 
 | XML | `pom.xml`: coordinates, in-workspace parent chain, modules, dependencies, dependencyManagement, same-file and parent properties | environment-activated profiles; BOM imports from outside the workspace |
 | Gradle (patterns over known forms) | settings includes; version catalogs; `group`/`version`; string and catalog dependency notations | dependencies declared through code |
 | JSON | `package.json`, workspaces, lockfile, `tsconfig` paths | — |
-| TOML subset | `pyproject.toml` (PEP 621, Poetry), catalogs | multiline literal edge cases, dates |
+| TOML (`tomllib`, D26) | `pyproject.toml` (PEP 621, Poetry), Gradle version catalogs | a file `tomllib` rejects |
 | Requirements | `requirements*.txt`, includes, VCS and path references | — |
 | YAML subset | OpenAPI (`info`, `servers`, `paths` keys, `$ref`), compose (`services`, `image`, `depends_on`, `environment` keys) | anchors, aliases, tags, nested flow style, multi-document |
 | HCL subset | Terraform `module` (`source`, `version`), `required_providers` | expressions, `for_each`, heredocs |
@@ -582,28 +640,61 @@ A reader that meets anything outside its subset stops and emits one `unparsed` f
 
 ### 13.3 `fresh(scope)`
 
+`fresh()` is local: it reads refs and objects already on disk and never fetches. What keeps the base ref current is the fetcher (13.5), which runs beside it.
+
 ```
 for repo in scope (feature repos + graph neighbours):
     base = rev-parse <base_ref>                        # any git error -> UNVERIFIED
+    age  = now - last successful fetch of repo         # reported in the stamp, never a verdict by itself
     if base != index[repo].commit:
         if index.commit is an ancestor of base:
             re-extract the graph-relevant paths in diff-tree(index.commit, base)
         else:
             re-extract the repo in full
-    if repo has a feature worktree:
-        tree = snapshot tree of the worktree
-        if tree != overlay[repo].tree: re-extract changed graph-relevant paths into the overlay
+    if repo has a feature work tree (worktree or in place):
+        anchor = feature.repos[repo].base_commit        # not the moving base ref
+        tree   = snapshot tree of the work tree
+        if (anchor, tree) != overlay[repo]:
+            overlay = facts at anchor (blob cache) + re-extract graph-relevant paths in diff-tree(anchor, tree)
 mark knowledge-card lines stale where the cited path@blob no longer matches
-verdict CURRENT, stamp {repo: (commit, overlay tree)}
+verdict CURRENT, stamp {repo: (commit, overlay tree, fetched_at)}
 ```
 
-The stamp is re-checked inside the release transaction with one `rev-parse` per repo and one tree hash per worktree.
+`CURRENT` means "the graph matches what is on disk", and the status line shows the fetch age next to it, so a stale base is visible without being called unverified.
+
+A feature's own repos are seen through their overlay, anchored at the feature's `base_commit` (the worktree's start, or the operator's `HEAD` in place), so an upstream move after the worktree was cut never shows the builder facts its tree does not have. The base layer, following the base ref, serves graph neighbours and the consumer search.
+
+The stamp is re-checked inside the release transaction with one tree hash per work tree. A base ref that the background fetcher moved between `fresh()` and the transaction does **not** refuse the release: the stamp names the base sha it was computed for, the order is valid for that sha, and the next `fresh()` catches up. Only a work-tree change refuses, because that is what the builder will actually read.
 
 **Before the graph exists** (Phases 1–3) `fresh()` has the same interface and a smaller body: scope is the feature's repos, it resolves the base ref and the worktree tree, returns `UNVERIFIED` on any git error, and produces the stamp. Phase 4 replaces the body.
 
 ### 13.4 Knowledge cards
 
 `knowledge/<repo>/<kind>.md`, kinds `commands`, `tests`, `style`, `rules`, `reuse`; at most 40 lines; every line ends `[path@blob]`. `commands` and `tests` come from manifests and the approved checks. `style`, `rules`, `reuse` are written by the cartographer, whose order is authorised once per repo when a feature-path slice first touches it, before that slice's design. A line without evidence is rejected at ingest; a line whose citation no longer matches is withheld. Re-derivation is a cartographer order the operator asks for from the status line, never automatic.
+
+### 13.5 Fetching (D20)
+
+**The command**, exactly, run by `gitx.py` in the repo's main checkout:
+
+```
+git -c gc.auto=0 -c maintenance.auto=false -c credential.interactive=false \
+    fetch --no-tags --no-prune --no-recurse-submodules --no-write-fetch-head --refmap= \
+    <remote> +refs/heads/<default>:refs/remotes/<remote>/<default>
+```
+
+The explicit refspec plus `--refmap=` (empty) means the repo's own `remote.<name>.fetch` setting can neither widen nor remap it: without `--refmap=`, git's opportunistic update also moves any other remote-tracking ref the configured refspecs map the same branch to [checked by the reviewer on git 2.55, review.md R9]. One ref moves, and objects arrive. While the fetch runs it holds that ref's lock, so an operator's own `git pull` or an editor's auto-fetch in the same second can fail with "cannot lock ref" and should simply be retried; the fetch is kept short for that reason. Auto-gc and maintenance are off for this call so janus never repacks the operator's repository. The child runs under the rules of section 4 (no terminal, no prompt, time box `fetch.timeout_s`, process group killed). Credentials come from whatever the operator's git already uses non-interactively (an ssh agent, a credential helper); anything that would need to ask fails, and the failure is recorded with its first line of stderr.
+
+**When.** The fetcher is a detached process (`python3 -m janus.fetch <workspace> <repo>`, started through `gitx.py` with the detached-child rules of section 4) started by a hook, never waited for by default. It holds `local/fetch/<repo>.lock` and writes `local/fetch/<repo>.json`: `{ started, finished, exit, old, new, err }`. A hook starts it for a repo when the last start is older than `fetch.min_interval_s`, at these moments: the session binds; an intake or plan card is issued; an order is authorised for a feature that touches the repo or its graph neighbours; ship prep begins; a feature is in `awaiting_external`. Fetch results are machine-local and are not ledger events; the ledger records what was used (`base_taken`, freshness stamps).
+
+**Wait points.** Two moments need a base that is not merely what happens to be on disk: taking a worktree base (17.3) and the `Released` answer. Both run inside the `janus prepare` request verb, in the long `Bash` hook entry, never in `PostToolUse`. A wait point ignores `min_interval_s`, starts a fetch for every repo it needs at once (in parallel, not one after another) unless one is already running, and waits at most 10 s in total. Then:
+
+- `Released`: only a fetch that **finished after the answer** counts.
+- Worktree base: a fetch finished successfully within `max_age_s`: use the base ref as it now stands.
+- Otherwise: park `fetch_stale`, with the age of the last good fetch on the card. `Use the base fetched <age> ago` proceeds. Being offline costs one card per wait point, never a stop in the middle of a grant.
+
+Ship prep also waits up to 10 s, but never parks: the fetch only feeds the note "your branch is N commits behind `<base>` (fetched <age> ago)". In-place mode has no base to take (it starts from the operator's `HEAD`) and janus rebases nothing.
+
+**What fetching never does:** update the operator's local branches, touch the working tree, fetch tags or other branches, prune, run in an agent, or happen inside `fresh()` or a ledger transaction. `fetch.enabled: false` on a repo turns it off; then the operator's own fetches are what move the base ref, as in revision 2, and wait points use whatever is on disk with its age shown.
 
 ---
 
@@ -619,11 +710,29 @@ The stamp is re-checked inside the release transaction with one `rev-parse` per 
 
 ## 15. Meter, context and routing
 
-- **Usage** from transcripts: the agent's at `SubagentStop` step 1, the main thread's at `Stop`. De-duplicated by message id. Cost from `lib/janus/data/prices.json`, keyed by resolved model and token class including the prompt-size step, with a "checked on" date. No price appears in logic.
-- **Projected cost** is shown on the plan card: tasks × the role profile's measured mean, per tier.
+- **Usage** from transcripts: the agent's at `SubagentStop` step 1, the main thread's at `Stop`. De-duplicated by message id. Cost from `lib/janus/data/prices.json`, keyed by resolved model and token class: input, output, cache read, cache write for the 5-minute and the 1-hour lifetime separately (the API's usage splits writes by lifetime [docs, API]; whether Claude Code's transcript keeps that split is checked by the doctor's transcript-schema test, and if it does not, writes are charged at the 1-hour price), and the prompt-size step where a model has one. "Checked on" date in the file. No price appears in logic.
+- **Projected cost** is shown on the plan card: tasks × the role profile's measured mean, per tier, plus the conductor's share from the model below.
 - **Month roll-up** in `local/meter/`. Gates at 80% and 100% of `monthly_usd × share`. Strong-tier runs are count-capped per stage (2 challenge rounds at spec, 2 at design, 2 converge per slice); a revision the operator asked for is metered but not counted.
 - The meter sees this machine's bound sessions and their agents only, and its 5% accuracy claim covers the direct route only; a gateway's usage shape is unknown until probe 0.12's second part. `status` says both.
 - **Context sensor**: `input + cache_read + cache_creation` of the last main-thread assistant row [probed], behind a schema self-test at bind. Fallback: hook-kept byte counters times the profile's factor. Soft threshold warns on the status line. Hard threshold appends `rotation_required`, marks the lease transferable, denies new spawns and workflows, and tells the operator to open a new session and type `/janus`.
+
+**The conductor (D25).** Default Opus 5.5 at medium effort. List prices checked 2026-12-06 from the platform's model table: 4 USD per million input tokens, 20 output, 0.20 cache read, cache writes at 1.25× input (5 USD) for the 5-minute lifetime and 2× (8 USD) for the 1-hour one. No prompt-size step. The weak tier's model (Haiku 5.5) is 0.10 / 0.50 up to a 100k-token prompt and 0.50 / 2.50 above it.
+
+What a main-session turn costs at context `C` [estimate]:
+
+| Turn | Cost | At C = 50k |
+|---|---|---|
+| Warm (the previous turn started under 5 minutes ago, or under an hour on the 1-hour lifetime) | `C × 0.20/M` plus output, about 1k tokens with medium thinking | about 0.03 USD |
+| Cold (the cache expired while the operator was away) | `C × 5/M` or `C × 8/M` plus output | 0.27 – 0.42 USD |
+
+So the conductor's cost is driven by **operator pauses longer than the cache lifetime, times context size**. Cold turns are about ten times warm ones. Two consequences:
+
+- **Rotation is triggered by cache state, not by a fixed size.** A fresh session costs one cold write of the base (about 39k tokens with rehydration, 0.19–0.31 USD), which is what any cold turn above 39k costs anyway; warm turns never justify rotating. What a rotation really costs is one operator action (open a session, type `/janus`). So: at `UserPromptSubmit`, when the gap since the last main-thread turn is longer than the cache lifetime and the context is above 1.5 times the base (about 60k), the status line suggests rotating now, before this prompt's cold write is paid; that is advice, not a park. The hard threshold stays as a quality and runaway guard, default 150k for this model, and refuses new spawns as before. Both live in the conductor's profile, which is created at bind from `conductor` (it is never spawned, so the first-spawn rule does not apply to it). A model with a price step keeps the old rule (both thresholds below the step).
+- **Cards are worth batching for money as well as attention.** Each card answered after a pause is one cold turn.
+
+For agents the price-step guard stays: a role agent's order plus its base is far below 100k, and the meter flags any agent row past a model's step, which on the weak tier means a builder that read too much.
+
+**Drift.** At the first `Stop` after binding (the first prompt of a session has no assistant row yet), the hook compares the transcript's `message.model` and the payload's `effort.level` with `conductor` (`effort.level` on hook stdin was probed during planning, but not on the `Stop` event specifically; probe 0.12 confirms it, and without it only the model is compared). A difference is one line on the status channel and on the next card's digest. With `enforce: true` it parks `conductor_drift` until the operator switches.
 - **Profiles** `local/profiles/<model>.json`, captured at the first spawn that resolves to the model: price class, step size, thresholds, characters-per-token factor, calibration results.
 - A role whose (model, effort) has no passing calibration runs with an "uncalibrated" mark on the eval card.
 
@@ -642,6 +751,7 @@ The main session, held to 7.6. The skill is at most 4,000 characters: do what `j
 - No workspace: start registration.
 - `/janus <text>` with no open feature, or with `new` as the first word: stage the text as intake and issue the intake card. If the text names exactly one registered repo id, that is the repo; otherwise the card's digest asks for `set repo: <id>`.
 - One open feature: bind to it. Several: a choosing card (the four most recent; others by `/janus <slug>`).
+- Binding starts background fetches for the feature's repos (13.5) and schedules the conductor drift check for the first `Stop` (15).
 - Another session holds the lease: if it is `transferable`, or has no heartbeat for 15 minutes and no live agent, the lease moves without a card. Otherwise a `takeover` card; on yes the old lease becomes `detached`, and its session denies everything.
 
 ### 16.2 Grant driver
@@ -679,13 +789,67 @@ No parallelism.
 
 ---
 
-## 17. Worktrees, shipping, lifecycle
+## 17. Where work happens, shipping, lifecycle
 
-- **Create**, when a slice first builds in a repo: `git worktree add -b <branch> <state home>/wt/<slug>/<repo> <base commit>`. Then the approved provisioning recipe: copy listed ignored files from the main checkout, run the setup argv through `checks.py`. Failure parks `env_blocked`.
-- **Ship prep** for a repo, when its last slice is ready: `janus ship <feature>` prints the path list, check results at the evaluated tree, a commit message in the repo's convention (read from the base's `git log`, no mention of the harness), acknowledged compatibility notes, and the exact commands. The operator runs them.
-- **Commit detection.** At the next operator prompt the hook compares the branch tip with the evaluated tree. Equal: `ship_committed`, no card. Different (a formatter, a hand edit): the repo's checks re-run on the committed tree; green continues, red parks.
-- **Base drift.** If the base ref moved since the worktree was created, ship prep says so. Rebasing is the operator's; afterwards the hand-edit card adopts the result and slice-level checks re-run.
-- **Abandon** (card): `git worktree remove --force`; delete the local branch only if it has no upstream and no commits; archive `features/<slug>/` under `features/.archive/`; remove `objects/<repo>/` entries for the feature. A branch with operator commits is kept and named.
+### 17.1 Never on the default branch (D23)
+
+Janus never writes to a work tree whose branch is the repo's default branch or whose `HEAD` is detached. A branch whose upstream is the base ref is allowed (`git switch -c fix origin/main` sets that upstream by default, and janus never pushes); the card digest notes it, because a plain `git push` from that branch would target the default branch. Worktree branches are created from the operator's branch pattern, and a pattern that would produce the default branch's name is rejected at `set`. The rule is checked in every write release (11), not only at setup, because the operator can switch a checkout's branch at any time.
+
+### 17.2 In-place mode (D22)
+
+**When it is offered.** For a repo entering build, in-place is offered only if all hold: the main checkout passes 17.1; the checkout's branch is not checked out by any janus worktree; `git status --porcelain` (without ignored files) is empty; no other open feature is in place in that checkout; the repo's base ref is known. Otherwise the card does not ask; if the only reason was uncommitted changes, its digest says "`<repo>` has uncommitted changes, so a worktree will be used".
+
+**What changes in place:**
+
+| | Worktree mode | In place |
+|---|---|---|
+| Work tree | `wt/<slug>/<repo>` | the main checkout |
+| Branch | new, from the pattern, at the fetched base | the operator's current branch, never created or deleted by janus |
+| Base commit | base ref at worktree creation | the branch's `HEAD` at start |
+| Provisioning recipe | required | none: it is the operator's own environment |
+| Checks | in the worktree | in the checkout; their ignored outputs are the operator's usual build outputs |
+| Reconciliation | 11 | 11 plus the in-place rules |
+| Rollback | whole tree | owned and new paths only, after a `rollback_point` snapshot |
+| Abandon | remove the worktree; delete the branch if it has no commits | `Keep the changes` or `Roll back the change` (owned paths, snapshot first); the branch is untouched |
+| Footprint test | section 3 point 1 exactly | point 1 with its in-place exception |
+
+While an order is live in an in-place checkout, the status line says so: `builder editing <path> — don't switch branch here`. That is the only prevention; switching is detected at the next release or stop and parks `in_place_moved`.
+
+The operator's own commits on the branch during a feature are allowed: they move `HEAD`, park `in_place_moved`, and `Adopt the new HEAD` takes the commit as the new base. If that commit contains the builder's work, the evaluated tree still matches at ship time and nothing is lost.
+
+### 17.3 Preparing a repo: `janus prepare`
+
+Card answers are only recorded in `PostToolUse`. Anything slow that follows, for every repo entering build for the first time, runs in the request verb `janus prepare <feature>`, which the main session is told to run next and which `PreToolUse(Bash)` executes under the long timeout (7.1: the largest of the commit and recipe time boxes, plus 60 s). Each step appends its event, so a killed run resumes from the ledger.
+
+1. Worktree mode: take the base at a fetch wait point (13.5), all repos in parallel; `base_taken`.
+2. Worktree mode: `git worktree add -b <branch> <state home>/wt/<slug>/<repo> <base commit>`; then the approved provisioning recipe: copy listed ignored files from the main checkout, run the setup argv through `checks.py`. If the repo sets `core.hooksPath`, check it resolves to an existing directory in the new worktree (husky points it at a generated, ignored directory); if not, the recipe must recreate it, else `Approve and commit` is withheld for this repo and the card says why.
+3. In place: record `base_taken` with the branch `HEAD`; nothing else.
+4. Run the repo's first check once, if `setup` has not.
+
+Failure parks `fetch_stale` or `env_blocked`.
+
+### 17.4 Ship prep and commit for me (D24)
+
+**Ship prep** for a repo, when its last slice is ready, or at `diff_review` on the small path: a short fetch wait that never parks (13.5); `ship.py` drafts a commit message in the repo's convention (subject style and body read from the base's `git log`; no mention of the harness, no trailer) into `local/ship/<feature>/<repo>.msg`; the card digest shows its first line, the branch, check results at the evaluated tree, acknowledged compatibility notes, and how far the branch is behind the base. `janus ship <feature>` prints the full text and the exact commands for the operator who commits by hand.
+
+**Commit for me.** Answering `Approve and commit` (or `Commit for me` on the `ship` card) appends `commit_requested`. The main session's next action is the request verb `janus commit <feature> <repo>`, which `PreToolUse(Bash)` executes:
+
+1. Inside `transact()`: the gate passed at the current epoch; no order is live; the repo has a `commit_requested` and no `ship_committed`; 17.1 holds.
+2. Snapshot the work tree. It must equal the evaluated tree (after leaving out `excluded` paths in place), else park `changed_since_evaluation`.
+3. Stage. Worktree mode: `git add -A` into the worktree's own index. In place, `Commit for me` is offered only when the checkout holds **nothing but the change**: `excluded` is empty, nothing is staged (`diff --cached --quiet`), and `status --porcelain` lists only the change's paths. Otherwise the card offers `I'll commit` alone and says why. The reason: commit tooling such as the pre-commit framework stashes unstaged changes and checks out the tree before its hooks run, and lint-staged moves `refs/stash`; with operator edits present, a killed or failed commit could leave them only in a tool's cache. When allowed: `git add -- <path list>` with literal pathspecs.
+4. Take a `rollback_point`. Then `git commit -F <message file>` in the work tree, under the rules of section 4, `GIT_EDITOR=true`, time box `commit.timeout_s` (default 300, since a first run of pre-commit installs its environments). On timeout: `SIGTERM`, then 30 s, then `SIGKILL`; with step 3's rule nothing but the change can be lost, and the snapshot holds the change. The repository's own hooks run; janus never passes `--no-verify`, never sets signing either way, never amends.
+5. Read the result. No new commit: park `commit_failed` with the first 600 characters of output; if a hook rewrote files before failing, the next release sees a hand edit. New commit whose parent is the old `HEAD`: append `ship_committed (by: janus)`; if its tree differs from the evaluated tree (a hook formatted something), the repo's checks re-run on it under the commit-detection rule below.
+
+The commit carries the operator's git identity, because the operator asked for it; the eval card says `committed as <user.name> on <branch>` and prints the push command. Janus never pushes and never opens a pull request. A one-shot grant never commits by itself: the commit is always its own answer on a card.
+
+**Commit detection** (the operator commits by hand). At the next operator prompt the hook compares the branch tip with the evaluated tree. Equal: `ship_committed (by: operator)`, no card. Different (a formatter, a hand edit, a partial commit): the repo's checks re-run on the committed tree; green continues, red parks.
+
+**Base drift.** If the base ref moved since the worktree was created, ship prep says so. Rebasing is the operator's; afterwards the hand-edit card adopts the result and slice-level checks re-run.
+
+### 17.5 Lifecycle
+
+- **Abandon** (card): worktree mode as in the table above; archive `features/<slug>/` under `features/.archive/`; remove `objects/<repo>/` entries for the feature. A branch with operator commits is kept and named.
+- **Done** leaves worktrees in place, because a pull request may come back with review comments. While a worktree exists its branch cannot be checked out in the main checkout (git refuses a branch checked out twice); the eval card says so. The status line offers `janus clean <feature>`, a request verb that raises a confirm card and removes the feature's worktrees (branches stay).
 - **Deleted worktree directory**: found at the next release; park `worktree_missing`.
 - **Leases** are never deleted by time. A stale one is taken over under the rule in 16.1.
 
@@ -693,15 +857,19 @@ No parallelism.
 
 ## 18. Doctor
 
-Runs from a terminal or as a main-thread verb. Writes only machine-local files. Built in stages (AM18); the phase is in the last column.
+Runs from a terminal or as a main-thread verb. Writes only machine-local files. Built in stages (D18); the phase is in the last column.
 
 | Check | Fails when | Phase |
 |---|---|---|
-| Python | below the floor, or not found by the shim | 1 |
+| Python | below the floor, or not found by the shim; names the interpreter found (macOS's system `python3` is 3.9) | 1 |
 | Plugin | hooks not registered; a second enabled plugin named `janus` (one set of hooks is dropped [docs]); code older than state schema | 1 |
 | Heartbeats | no handler has run in a bound session; an entry without its exit | 1 |
-| Locking | `flock` or atomic rename misbehave on the state home | 1 |
-| Git | too old for the plumbing used; a registered repo missing or its remote changed | 1 |
+| Locking | the lock or atomic rename misbehave on the state home | 1 |
+| WSL2 drives | on WSL2: the state home is on a Windows drive under `/mnt/` (fails); a registered repo is (warns, because locking, rename and speed differ there) | 1 |
+| Git | older than 2.29 (`--no-write-fetch-head`); a registered repo missing or its remote changed | 1 |
+| Fetch | per repo: the last fetch failed, with its first stderr line (credentials that need a prompt are the usual cause); fetch disabled is reported, not failed | 1 |
+| Conductor | the last bound session's model or effort differs from `conductor` | 2 |
+| Commit hooks | a repo's `core.hooksPath` does not resolve inside its worktrees | 1 |
 | Permission mode | session in a mode probe 0.1 has not cleared; plan mode | 1 |
 | Answer timeout | `askUserQuestionTimeout` set and not cleared by probe 0.2 | 1 |
 | Footprint | full inventory of a registered main checkout differs from its baseline | 1 |
@@ -728,22 +896,22 @@ What is still open after the documentation check, what consumes it, and the desi
 | 0.8 | Workflow: `args` visible to `PreToolUse`; agents' hook payloads; what wakes the main session when it ends; resume | Args verified | Runner role | P1 (moved up: it changes the order and stop code) |
 | 0.9 | Hook allow suppresses prompts for edits and shell in a worktree outside the session's directories; nothing is written into a repo | Worktrees under the state home | Session started with the state home as an added directory; doctor checks it | P1 |
 | 0.10 | Repo instruction files reaching an `omitClaudeMd` agent | Not loaded | Role start-up budgets include them | P2 |
-| 0.11 | Hook processes have the Bash tool's toolchain environment on desktop and IDE | Checks inherit | Environment capture order (section 12) | P1 |
+| 0.11 | Hook processes have the Bash tool's toolchain environment on desktop and IDE, including what fetch and commit need: `SSH_AUTH_SOCK`, credential helpers, `GPG_TTY` or a signing agent | Checks, fetch and commit inherit | Environment capture order (section 12); fetch and commit use the captured names too; a surface where they still fail gets `fetch.enabled: false` and no `Approve and commit` | P1 |
 | 0.12 | Context sensor self-test; gateway usage shape | Sensor from transcript | Byte counters; role-ceiling charging | P2 |
 | 0.13 | Managed policy and distribution | Install as a user plugin | Managed distribution | asked now; reported before P2; blocks P7 |
 | 0.14 | Locking and atomic rename on the state-home path | — | Doctor refuses the path | P1 |
 | 0.15 | `/janus` text arrives in `UserPromptSubmit` | Bind there [docs] | Bind by a request verb `janus open` | P1 |
 | 0.16 | Hooks for parallel tool calls: concurrency, ordering | `transact()` makes order irrelevant | — | soft |
 | 0.17 | Main-session cost of a one-step workflow against a direct spawn | Two drivers | One driver; delete the direct path | P1 (moved up: it decides what Phase 1 builds) |
-| 0.18 | An agent's shell working directory; whether the CLI can learn its caller | `cd` prefix rule (AM13); denials instead of caller-specific output | Rule relaxed if the platform sets the directory | P1 |
+| 0.18 | An agent's shell working directory; whether the CLI can learn its caller | `cd` prefix rule (D13); denials instead of caller-specific output | Rule relaxed if the platform sets the directory | P1 |
 
-Dropped: 0.6 (AM2).
+Dropped: 0.6 (D2).
 
 ---
 
 ## 20. Testing
 
-Runner: `python3 -m unittest` through `tests/run.sh`, which takes `PYTHON=` and a switch that hides `tomllib`.
+Runner: `python3 -m unittest` through `tests/run.sh`, which takes `PYTHON=` (3.11 or later). Every layer runs on WSL2 in every phase; the same suite runs on each other platform in Phase 7 (D27), with payload fixtures recorded per platform. Fetch is tested against a local bare repository as the remote, never the network.
 
 | Layer | What | Tokens |
 |---|---|---|
@@ -767,16 +935,21 @@ A phase's exit is met when its replay scenario and one recorded live run both pa
 
 | Item | Kind | Note |
 |---|---|---|
-| N4 reading: branch refs and worktree registrations inside `.git/` | needs operator yes | The alternative is full clones under the state home. |
-| Amendments AM1–AM19 | needs operator yes | AM12, AM13, AM14 and AM16 change behaviour the plan described. |
-| Touch counts | estimate | Paper count after AM19: S 3; 12-task M under one grant about 8 plus parks; 60-task, 8-slice L about 35 plus parks. To be measured in replay (Phase 5) and in the beta. |
+| N4 reading: branch refs, worktree registrations, fetched objects and one remote-tracking ref per repo inside `.git/`; in-place edits and commits by request | decided | Accepted with D15, D20, D22 and D24. The alternative was full clones under the state home. |
+| Fetch credentials | platform | Every prompting route git and ssh know is switched off (section 4), so a fetch that needs a person fails instead. A credential helper that ignores all of those could still open a window; the first fetch per repo is run by the doctor at registration so that would happen once, in front of the operator. |
+| In-place attribution | detection gap | Operator and builder edits in the same file the builder wrote, during one order, cannot be told apart; the diff card is where the operator sees it. Rollback in place is limited to the task's own paths and always recoverable from a snapshot, but ignored files are in no snapshot. |
+| In-place builder shell | reliability | The extra deny list (8.5) may cost a weak builder turns; it is calibrated with the rest in Phase 2. |
+| Commit hooks | portability | A repository hook that needs a terminal or a long time fails the commit; the card falls back to `I'll commit`. Signing that needs a pinentry fails the same way. |
+| Conductor cost | estimate | Section 15's figures assume about 1k output tokens per turn at medium effort and one cold turn per answered card. To be measured in the Phase 1 live run. |
+| Release by patch-id | correctness | A squash merge that combines the provider change with other commits matches neither ancestry, patch-id nor tree; the operator answers the `release` card instead, which was issued at once. |
+| Touch counts | estimate | Paper count after D19: S 3; 12-task M under one grant about 8 plus parks; 60-task, 8-slice L about 35 plus parks. To be measured in replay (Phase 5) and in the beta. |
 | Bound main session cannot read code | usability | Strict by design; the beta measures how often the operator leaves the session. |
 | `cd` prefix and word list on builder shell | reliability | A weak builder may burn turns on denials. Calibrated in Phase 2; relaxed if probe 0.18 shows the platform sets the directory. |
 | Main-checkout fingerprint misses writes inside already-ignored directories | detection gap | Covered only by the doctor's inventory, which is not run per task. |
 | Answer-timeout setting | platform | Cards are withheld while it is on and unproven. If it is set by managed policy, janus cannot be used until probe 0.2 clears it. |
 | Session-ending by hook | platform | The documentation mentions a `continue: false` output that "stops processing"; whether it helps forced rotation is unknown and nothing relies on it. |
 | Check environment on GUI surfaces | portability | Fork in section 12. |
-| No Mac, no CI, no 3.9 interpreter in the loop | coverage | Phase 1's exit requires macOS; it is an operator task and the exit is not met without it. |
+| Only WSL2 until Phase 7; no CI | coverage | Phases 1–6 are gated on WSL2 alone (D27). What only a real machine shows (GUI-launched hooks and `PATH`, case-insensitive file systems, line endings, Keychain and Windows credential managers) waits for the Phase 7 platform runs; the seam keeps the fixes local. |
 | Subset readers | correctness | Wrong becomes `unknown`, which parks. Expect Gradle to be mostly `unparsed` on real builds. |
 | Single operator (Q6) | scope | Two people on one state home break leases and the meter. |
 | Documentation facts were read through an extractor | evidence | Every [docs] tag that code depends on is re-confirmed by a probe or the live tracer before the code relies on it. |
@@ -790,7 +963,7 @@ A phase's exit is met when its replay scenario and one recorded live run both pa
 | N1 | 8.3, 16, 7.6 | Role start-up budgets; main-session growth per slice (P5 exit) |
 | N2 | 10, 9 | Seeded-gap recall, one card per round (P3 exit) |
 | N3 | 8.5, 15, 16.1 | Builder 8 of 10 on economy (P2 exit); meter within 5% |
-| N4 | 3, 11, 17, AM13, AM15 | Footprint layer on every scenario, including the badly behaved actor |
+| N4 | 3, 11, 17, D13, D15 | Footprint layer on every scenario, including the badly behaved actor |
 | N5 | 5.2, 5.4, 6.2 | Multi-repo replay (P6 exit) |
 | N6 | 13.4 | Evidence and staleness tests |
 | N7 | 13, 14 | Fixture edges; provider change blocked until acknowledged (P4, P6 exits) |
