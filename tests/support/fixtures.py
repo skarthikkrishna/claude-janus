@@ -93,6 +93,12 @@ REQUIRED = [
     ("SubagentStop workflow agent", lambda p: p.event == "SubagentStop" and p.scenario == "workflow", 2),
     ("PreToolUse workflow agent", lambda p: p.event == "PreToolUse" and p.scenario == "workflow"
         and p.is_agent, 2),
+    ("PostToolUse AskUserQuestion click", lambda p: p.event == "PostToolUse"
+        and p.data.get("tool_name") == "AskUserQuestion"
+        and "Alpha" in p.data.get("tool_response", {}).get("answers", {}).values(), 1),
+    ("PostToolUse AskUserQuestion free text", lambda p: p.event == "PostToolUse"
+        and p.data.get("tool_name") == "AskUserQuestion"
+        and "free text answer" in p.data.get("tool_response", {}).get("answers", {}).values(), 1),
     ("PreToolUse parallel Bash", lambda p: p.event == "PreToolUse" and p.scenario == "parallel"
         and p.data.get("tool_name") == "Bash", 3),
 ]

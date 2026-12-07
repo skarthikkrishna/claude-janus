@@ -1,0 +1,219 @@
+{
+ "event": "UserPromptSubmit",
+ "n": 8,
+ "t_start": 1796630882.0848532,
+ "pid": 1154129,
+ "cwd": "/probe/work",
+ "env_present": {
+  "PATH": true,
+  "HOME": true,
+  "SHELL": true,
+  "SSH_AUTH_SOCK": false,
+  "GPG_TTY": false,
+  "GPG_AGENT_INFO": false,
+  "GIT_ASKPASS": false,
+  "SSH_ASKPASS": false,
+  "GIT_TERMINAL_PROMPT": false,
+  "GIT_SSH_COMMAND": false,
+  "CLAUDE_PLUGIN_ROOT": true,
+  "CLAUDE_PLUGIN_DATA": true,
+  "CLAUDE_PROJECT_DIR": true,
+  "CLAUDE_ENV_FILE": false,
+  "CLAUDECODE": true,
+  "CLAUDE_CODE_ENTRYPOINT": true,
+  "TERM": true,
+  "VSCODE_PID": false,
+  "TERM_PROGRAM": false,
+  "NVM_DIR": false,
+  "VIRTUAL_ENV": false,
+  "JANUS_HOME": false
+ },
+ "path_entries": 24,
+ "tools": {
+  "git": true,
+  "node": true,
+  "npm": true,
+  "python3": true,
+  "ssh": true,
+  "gpg": true,
+  "gh": true,
+  "make": true
+ },
+ "transcript": {
+  "path_given": true,
+  "exists": true,
+  "bytes": 453762,
+  "tail": [
+   {
+    "type": "attachment",
+    "uuid": "00000000-0000-4000-8000-000000000100",
+    "parentUuid": "00000000-0000-4000-8000-000000000101",
+    "isSidechain": false,
+    "userType": "external",
+    "entrypoint": "cli",
+    "keys": [
+     "attachment",
+     "cwd",
+     "dataFlowOn",
+     "entrypoint",
+     "gitBranch",
+     "isSidechain",
+     "parentUuid",
+     "rendered",
+     "renderedRole",
+     "sessionId",
+     "session_id",
+     "slug",
+     "timestamp",
+     "type",
+     "userType",
+     "uuid",
+     "version"
+    ]
+   },
+   {
+    "type": "assistant",
+    "uuid": "00000000-0000-4000-8000-000000000137",
+    "parentUuid": "00000000-0000-4000-8000-000000000100",
+    "isSidechain": false,
+    "userType": "external",
+    "entrypoint": "cli",
+    "keys": [
+     "advisorModel",
+     "apiBlockIndex",
+     "cwd",
+     "dataFlowOn",
+     "effort",
+     "entrypoint",
+     "gitBranch",
+     "isSidechain",
+     "madeBy",
+     "message",
+     "parentUuid",
+     "perTurnEffort",
+     "promptCacheRequested",
+     "requestId",
+     "requestRef",
+     "requestedModel",
+     "sessionId",
+     "session_id",
+     "slug",
+     "timestamp",
+     "type",
+     "userType",
+     "uuid",
+     "version"
+    ],
+    "message": {
+     "role": "assistant",
+     "model": "claude-haiku-5-5",
+     "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 717,
+      "cache_read_input_tokens": 44108,
+      "output_tokens": 661,
+      "output_tokens_details": {
+       "thinking_tokens": 0
+      },
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 717,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+       {
+        "input_tokens": 2,
+        "output_tokens": 661,
+        "cache_read_input_tokens": 44108,
+        "cache_creation_input_tokens": 717,
+        "cache_creation": {
+         "ephemeral_5m_input_tokens": 0,
+         "ephemeral_1h_input_tokens": 717
+        },
+        "type": "message"
+       }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+     },
+     "content": [
+      "text"
+     ]
+    }
+   },
+   {
+    "type": "system",
+    "uuid": "00000000-0000-4000-8000-000000000138",
+    "parentUuid": "00000000-0000-4000-8000-000000000137",
+    "isSidechain": false,
+    "userType": "external",
+    "entrypoint": "cli",
+    "subtype": "stop_hook_summary",
+    "keys": [
+     "cwd",
+     "dataFlowOn",
+     "entrypoint",
+     "failedHookErrorIndexes",
+     "gitBranch",
+     "hasOutput",
+     "hookAdditionalContext",
+     "hookCount",
+     "hookErrors",
+     "hookInfos",
+     "isSidechain",
+     "level",
+     "parentUuid",
+     "preventedContinuation",
+     "sessionId",
+     "session_id",
+     "slug",
+     "stopReason",
+     "subtype",
+     "timestamp",
+     "toolUseID",
+     "type",
+     "userType",
+     "uuid",
+     "version"
+    ]
+   },
+   {
+    "type": "system",
+    "uuid": "00000000-0000-4000-8000-000000000065",
+    "parentUuid": "00000000-0000-4000-8000-000000000138",
+    "isSidechain": false,
+    "userType": "external",
+    "entrypoint": "cli",
+    "isMeta": false,
+    "subtype": "turn_duration",
+    "keys": [
+     "cwd",
+     "dataFlowOn",
+     "durationMs",
+     "entrypoint",
+     "gitBranch",
+     "isMeta",
+     "isSidechain",
+     "messageCount",
+     "parentUuid",
+     "sessionId",
+     "slug",
+     "subtype",
+     "timestamp",
+     "type",
+     "userType",
+     "uuid",
+     "version"
+    ]
+   }
+  ]
+ },
+ "agent_transcript": null,
+ "rule": null,
+ "t_end": 1796630882.090112
+}

@@ -42,18 +42,20 @@ At the very end, remove it with `claude plugin uninstall probe@janus-probe-kit` 
 
 ## Results to fill
 
+Terminal was run by the agent on 2026-12-07 (details in `report.md`). Its step 4 needs this rule as now shipped: the control rule for `AskUserQuestion` returns `updatedInput` with no `permissionDecision`, because `allow` skips the dialog.
+
 | Question | Terminal | Desktop | IDE |
 |---|---|---|---|
-| 0.4 `PROBE-SYSMSG` visible to you | | | |
-| 0.4 model answered "no" | | | |
-| 0.4 session title changed | | | |
-| 0.2 dialog showed the replaced question | | | |
-| 0.2 timeout behaviour (closed after how long / no timeout) | | | |
-| 0.9 prompt for main-thread Write in the outside worktree | | | |
-| 0.9 prompt for main-thread Bash there | | | |
-| 0.9 prompt for the agent's write / shell | | | |
-| 0.9 prompt during the workflow | | | |
-| 0.3 cross-session message possible | | | |
+| 0.4 `PROBE-SYSMSG` visible to you | yes | | |
+| 0.4 model answered "no" | yes | | |
+| 0.4 session title changed | no | | |
+| 0.2 dialog showed the replaced question | only without `allow` (see report) | | |
+| 0.2 timeout behaviour (closed after how long / no timeout) | no timeout (180 s) | | |
+| 0.9 prompt for main-thread Write in the outside worktree | no | | |
+| 0.9 prompt for main-thread Bash there | no | | |
+| 0.9 prompt for the agent's write / shell | no / no | | |
+| 0.9 prompt during the workflow | yes without a hook allow; no with one | | |
+| 0.3 cross-session message possible | yes | | |
 
 | 0.1 mode | Main thread blocked | Sub-agent blocked |
 |---|---|---|

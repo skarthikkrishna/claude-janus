@@ -2,7 +2,7 @@
 
 Status: revision 3, 2026-12-06. The operator's answers are folded in: new tasks P1-08b (fetcher), P2-12 (in-place mode), P2-13 (conductor), P5-10 (plan-card `Where`); changed P1-09, P1-10, P1-17, P1-20, P1-21, P2-09, P4-06, P6-05; then revised for the review of revision 3; the Python 3.9 run is gone. Nothing started.
 
-**Progress, 2026-12-06:** P0-01 to P0-05 done. P0-06 prepared (`tests/probes/operator-sheet.md`, `operator.sh`), waiting on the operator sitting S2. P0-07 recorded as not available yet. P0-09 partial (`tests/probes/decisions.md`): headless rows decided; 0.8's change to spec 7.6 and 0.17's driver choice wait for the operator.
+**Progress, 2026-12-06:** P0-01 to P0-05 done. P0-06: terminal done by the agent on 2026-12-07 at the operator's request; desktop, IDE and 0.1 wait on the operator. P0-07 recorded as not available yet. P0-09 partial (`tests/probes/decisions.md`): headless rows decided; 0.8's change to spec 7.6 and 0.17's driver choice wait for the operator.
 
 **Next session starts here:** the operator runs the P0-06 sheet; then the agent reads the evidence, fills the remaining rows of P0-09, rewrites spec 19, and starts P1-01 (which does not wait on P0-06). Everything is built and gated on WSL2 (spec D27).
 Read [spec.md](spec.md) first; section numbers refer to it unless they say "plan".

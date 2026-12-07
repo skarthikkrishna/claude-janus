@@ -1,0 +1,124 @@
+{
+ "event": "SessionEnd",
+ "n": 0,
+ "t_start": 1796631102.8347588,
+ "pid": 1156755,
+ "cwd": "/probe/work",
+ "env_present": {
+  "PATH": true,
+  "HOME": true,
+  "SHELL": true,
+  "SSH_AUTH_SOCK": false,
+  "GPG_TTY": false,
+  "GPG_AGENT_INFO": false,
+  "GIT_ASKPASS": false,
+  "SSH_ASKPASS": false,
+  "GIT_TERMINAL_PROMPT": false,
+  "GIT_SSH_COMMAND": false,
+  "CLAUDE_PLUGIN_ROOT": true,
+  "CLAUDE_PLUGIN_DATA": true,
+  "CLAUDE_PROJECT_DIR": true,
+  "CLAUDE_ENV_FILE": false,
+  "CLAUDECODE": true,
+  "CLAUDE_CODE_ENTRYPOINT": true,
+  "TERM": true,
+  "VSCODE_PID": false,
+  "TERM_PROGRAM": false,
+  "NVM_DIR": false,
+  "VIRTUAL_ENV": false,
+  "JANUS_HOME": false
+ },
+ "path_entries": 24,
+ "tools": {
+  "git": true,
+  "node": true,
+  "npm": true,
+  "python3": true,
+  "ssh": true,
+  "gpg": true,
+  "gh": true,
+  "make": true
+ },
+ "transcript": {
+  "path_given": true,
+  "exists": true,
+  "bytes": 834457,
+  "tail": [
+   {
+    "type": "system",
+    "uuid": "00000000-0000-4000-8000-000000000068",
+    "parentUuid": "00000000-0000-4000-8000-000000000069",
+    "isSidechain": false,
+    "userType": "external",
+    "entrypoint": "cli",
+    "isMeta": false,
+    "subtype": "turn_duration",
+    "keys": [
+     "cwd",
+     "dataFlowOn",
+     "durationMs",
+     "entrypoint",
+     "gitBranch",
+     "isMeta",
+     "isSidechain",
+     "messageCount",
+     "parentUuid",
+     "sessionId",
+     "slug",
+     "subtype",
+     "timestamp",
+     "type",
+     "userType",
+     "uuid",
+     "version"
+    ]
+   },
+   {
+    "type": "cost-state",
+    "keys": [
+     "hasUnknownModelCost",
+     "modelUsage",
+     "sessionId",
+     "startTime",
+     "totalAPIDuration",
+     "totalAPIDurationWithoutRetries",
+     "totalCostUSD",
+     "totalDuration",
+     "totalLinesAdded",
+     "totalLinesRemoved",
+     "totalToolDuration",
+     "type"
+    ]
+   },
+   {
+    "type": "last-prompt",
+    "keys": [
+     "lastPrompt",
+     "leafUuid",
+     "sessionId",
+     "type"
+    ]
+   },
+   {
+    "type": "cost-state",
+    "keys": [
+     "hasUnknownModelCost",
+     "modelUsage",
+     "sessionId",
+     "startTime",
+     "totalAPIDuration",
+     "totalAPIDurationWithoutRetries",
+     "totalCostUSD",
+     "totalDuration",
+     "totalLinesAdded",
+     "totalLinesRemoved",
+     "totalToolDuration",
+     "type"
+    ]
+   }
+  ]
+ },
+ "agent_transcript": null,
+ "rule": null,
+ "t_end": 1796631102.8405075
+}

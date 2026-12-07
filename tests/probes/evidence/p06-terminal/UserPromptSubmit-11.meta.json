@@ -1,0 +1,136 @@
+{
+ "event": "UserPromptSubmit",
+ "n": 11,
+ "t_start": 1796630921.7056353,
+ "pid": 1154598,
+ "cwd": "/probe/work",
+ "env_present": {
+  "PATH": true,
+  "HOME": true,
+  "SHELL": true,
+  "SSH_AUTH_SOCK": false,
+  "GPG_TTY": false,
+  "GPG_AGENT_INFO": false,
+  "GIT_ASKPASS": false,
+  "SSH_ASKPASS": false,
+  "GIT_TERMINAL_PROMPT": false,
+  "GIT_SSH_COMMAND": false,
+  "CLAUDE_PLUGIN_ROOT": true,
+  "CLAUDE_PLUGIN_DATA": true,
+  "CLAUDE_PROJECT_DIR": true,
+  "CLAUDE_ENV_FILE": false,
+  "CLAUDECODE": true,
+  "CLAUDE_CODE_ENTRYPOINT": true,
+  "TERM": true,
+  "VSCODE_PID": false,
+  "TERM_PROGRAM": false,
+  "NVM_DIR": false,
+  "VIRTUAL_ENV": false,
+  "JANUS_HOME": false
+ },
+ "path_entries": 24,
+ "tools": {
+  "git": true,
+  "node": true,
+  "npm": true,
+  "python3": true,
+  "ssh": true,
+  "gpg": true,
+  "gh": true,
+  "make": true
+ },
+ "transcript": {
+  "path_given": true,
+  "exists": true,
+  "bytes": 500843,
+  "tail": [
+   {
+    "type": "system",
+    "uuid": "00000000-0000-4000-8000-000000000055",
+    "parentUuid": "00000000-0000-4000-8000-000000000054",
+    "isSidechain": false,
+    "userType": "external",
+    "entrypoint": "cli",
+    "subtype": "stop_hook_summary",
+    "keys": [
+     "cwd",
+     "dataFlowOn",
+     "entrypoint",
+     "failedHookErrorIndexes",
+     "gitBranch",
+     "hasOutput",
+     "hookAdditionalContext",
+     "hookCount",
+     "hookErrors",
+     "hookInfos",
+     "isSidechain",
+     "level",
+     "parentUuid",
+     "preventedContinuation",
+     "sessionId",
+     "session_id",
+     "slug",
+     "stopReason",
+     "subtype",
+     "timestamp",
+     "toolUseID",
+     "type",
+     "userType",
+     "uuid",
+     "version"
+    ]
+   },
+   {
+    "type": "system",
+    "uuid": "00000000-0000-4000-8000-000000000056",
+    "parentUuid": "00000000-0000-4000-8000-000000000055",
+    "isSidechain": false,
+    "userType": "external",
+    "entrypoint": "cli",
+    "isMeta": false,
+    "subtype": "turn_duration",
+    "keys": [
+     "cwd",
+     "dataFlowOn",
+     "durationMs",
+     "entrypoint",
+     "gitBranch",
+     "isMeta",
+     "isSidechain",
+     "messageCount",
+     "parentUuid",
+     "pendingBackgroundAgentCount",
+     "sessionId",
+     "slug",
+     "subtype",
+     "timestamp",
+     "type",
+     "userType",
+     "uuid",
+     "version"
+    ]
+   },
+   {
+    "type": "data-flow-records",
+    "keys": [
+     "records",
+     "sessionId",
+     "type",
+     "v"
+    ]
+   },
+   {
+    "type": "data-flow-records",
+    "keys": [
+     "records",
+     "sessionId",
+     "type",
+     "v"
+    ]
+   }
+  ]
+ },
+ "agent_transcript": null,
+ "rule": null,
+ "t_end": 1796630921.7106183
+}

@@ -1,0 +1,11 @@
+== work status
+== wt status
+?? probe-09-agent.txt
+?? probe-09.txt
+== .claude dirs
+/probe/work/.claude
+== work config
+core.repositoryformatversion=0
+core.filemode=true
+core.bare=false
+core.logallrefupdates=true

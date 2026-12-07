@@ -36,10 +36,30 @@ Also observed, not asked:
 
 **Answer: the default state home under `~` is safe** for the lock, atomic replace and append the ledger needs. **A state home under `/mnt/c` must be refused**, as P1-01 already says: concurrent appends lose data there even though both lock calls report success, and the file system ignores case. The single `fsync` on ext4 took 82 ms; the ledger's per-append `fsync` cost is to be measured in P1-02's 4,000-append test.
 
+## Operator sheet, terminal surface (P0-06), 2026-12-07
+
+Run by the agent at the operator's request, driving a real interactive `claude` (2.1.332, Haiku 5.5, manual permission mode) in tmux with a clean terminal-like environment (none of the host desktop session's variables; transcripts say `entrypoint: cli`). The kit was installed as a user plugin and armed through `PROBE_OUT` only, so no other session recorded or obeyed the probe rules. Evidence: `evidence/p06-terminal/`; the `AskUserQuestion` payloads are also fixtures under `fixtures/payloads/2.1.332/ask-user-question/`.
+
+| Probe | Answer on terminal |
+|---|---|
+| 0.2 replacement | **Works, but only without a decision.** `updatedInput` with `permissionDecision: "allow"` replaced the question **and skipped the dialog**: the tool completed in 1 ms with `answers: {}`. `updatedInput` with no `permissionDecision` showed the dialog with the replaced question and options. |
+| 0.2 click | `tool_response.answers = {"<question text>": "Alpha"}` (the option label), `annotations: {}`. |
+| 0.2 free text | Same shape: `answers = {"<question text>": "free text answer"}`. A free-text answer is told apart only by not matching an option label. |
+| 0.2 timeout | **No timeout**: the dialog stayed open 180 s. Dismissing it with Esc fired **no `PostToolUse` and no `PostToolUseFailure`**; the transcript says "Declined", and that line shows the model's original question text, not the replacement. |
+| 0.3 transcript row at hook time | **Never present.** In all 19 `UserPromptSubmit` firings (typed, `/loop`, cross-session, task notification) the row for that prompt was not yet in the transcript; on the first prompt the file did not exist. Written afterwards: typed rows carry `origin.kind: human`, `promptSource: typed`; the `/loop` tick `promptSource: system`, `isMeta: true`, no `origin`; the cross-session message `origin.kind: peer` with the sender's session and pid, `promptSource: system`; task notifications `origin.kind: task-notification`. |
+| 0.3 payload | The hook payload carries nothing beyond the usual keys in any case. The `/loop` tick arrives as bare text, indistinguishable from a typed prompt; cross-session messages arrive wrapped in `<cross-session-message from="…">`, task notifications in `<task-notification>`. |
+| 0.4 `systemMessage` | Shown to the operator (`UserPromptSubmit says: PROBE-SYSMSG-4471 …`); the model answered "No". The terminal title (auto-named from the first prompt) did not change; no hook output sets it. |
+| 0.9 hook allow outside the session directory | **Suppresses the prompt** for the main thread's Write and Bash and for a plugin agent's Write and Bash in a worktree outside the session directory. The `Workflow` tool has its own confirmation ("Run a dynamic workflow?"), and a hook `allow` suppresses that too. Nothing of the probe or of consent was written into either repository; the session repo gained an empty `.claude/` directory at the moment the `/loop` cron job was deleted (most likely its job store), which is the cron tools' footprint, not the hooks'. |
+| 0.11 hook environment | Identical to the Bash tool's: same 24 `PATH` entries, same toolchain (git, node, npm, python3, ssh, gpg, gh, make). The only differences are the hook-only `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `CLAUDE_PROJECT_DIR`. No `SSH_AUTH_SOCK` in either on this machine. |
+| 0.1 | Not run: reserved for the operator. |
+
+Also observed: a plugin agent's reply carried an instruction to create a Claude Docs document, most likely from a claude.ai connector's server instructions, so connector instructions appear to reach role agents and count against their start-up budget (spec 8.5, P2 calibration). Notification hooks fired while the dialog waited.
+
 ## Not run here
 
 | Probe | Why | Where |
 |---|---|---|
-| 0.1, 0.2, 0.3, 0.4, 0.9, 0.11 | Need the operator's hands on terminal, desktop and IDE | `operator-sheet.md` (P0-06) |
+| 0.1 | The operator's alone | `operator-sheet.md` |
+| 0.2, 0.3, 0.4, 0.9, 0.11 on desktop and IDE | Need the operator's hands: the desktop app is the agent's own host, and an IDE accepts clicks only from the agent | `operator-sheet.md` (P0-06) |
 | 0.13, gateway half of 0.12 | Need a managed machine and a gateway | P0-07: not available yet as of 2026-12-06 |
 | 0.10, local half of 0.12 | Start of Phase 2 (P2-01) | — |
