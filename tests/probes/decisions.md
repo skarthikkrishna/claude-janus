@@ -24,7 +24,7 @@ One entry per row of spec 19. "Dead" means spec text that no longer applies; "Ta
 | 0.17 one-step workflow vs direct spawn | P1 | **Proposed: default (two drivers).** A one-step workflow cost the main session about 1.0k tokens more than a direct spawn (35,798 vs 34,776 final context, one sample each, Haiku main). Over a 12-task stepwise run that is about 12k of extra conductor context. | If the operator prefers one driver: the direct-spawn path in P5-04 and its fork lines. | P5-04 keeps the stepwise driver. | proposed; operator to confirm |
 | 0.18 agent shell directory; caller identity | P1 | **Default: `cd` prefix rule (D13); denials, not caller-specific output.** An agent's shell starts in the session directory and `cd` does not persist between calls; agent and main-thread environments carry the same variable names. | Spec 19 "other side" (relax the rule). | None. | decided |
 
-**Spec changes found by the probes, beyond the fork rows** (to fold into the spec with the rows):
+**Spec changes found by the probes, beyond the fork rows** (folded into the spec on 2026-12-07, each tagged with a pointer to `report.md`; 0.8's resume rule and 0.17 are still the operator's to confirm):
 
 - 7.6: the main-thread allowlist must pass host-app UI tools (desktop adds `mcp__ccd_turn__update_plan` and `mcp__ccd_turn__wrap_up`, called every turn), or a bound desktop session parks on `denials` at once.
 - 7.6: `Workflow` calls carrying `scriptPath`, `script` or `resumeFromRunId` (0.8).

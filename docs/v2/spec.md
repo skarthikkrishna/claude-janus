@@ -368,7 +368,7 @@ What this does **not** cover, stated plainly: a session whose lease was removed 
 
 ### 7.4 Provenance
 
-`UserPromptSubmit` also fires for a finishing background agent, a scheduled task, a loop iteration and a message from another session, with no origin field in the payload [docs, probed]. A prompt is **operator-origin** only when all hold: no `agent_id`; the text does not begin with a platform wrapper tag; **and the transcript row for this prompt is found at hook time** and carries no `origin.kind` and no `promptSource: system`. A row that is absent or late means "not operator".
+`UserPromptSubmit` also fires for a finishing background agent, a scheduled task, a loop iteration and a message from another session, with no origin field in the payload [docs, probed]. A prompt is **operator-origin** only when all hold: no `agent_id`; the text does not begin with a platform wrapper tag; **and the transcript row for this prompt is found at hook time** and carries `origin.kind: human`. A row that is absent or late means "not operator". [probed 2026-12-07, tests/probes/report.md]: on terminal and desktop the row is **never** present at hook time, so no prompt there is operator-origin and the confirm-card path of the next paragraph always applies. Written afterwards, an operator row carries `origin.kind: human` with `promptSource: typed` (terminal) or `sdk` (desktop); a scheduled prompt `promptSource: system`, `isMeta: true` and no `origin`; a cross-session message `origin.kind: peer`. A scheduled prompt's hook payload is bare text, indistinguishable from a typed one.
 
 Until probe 0.3 passes on a surface, typed state-changing verbs on that surface raise a confirm card instead of acting. Read-only verbs and `stop` always act.
 
@@ -392,7 +392,7 @@ Free text that is not a verb goes to the main session. The skill tells it to ans
 
 ### 7.6 Main-thread allowlist in a bound session
 
-Allowed: `Bash` whose command is exactly one `janus` verb with arguments from `[A-Za-z0-9_.:/=-]`; `Agent` with a janus role and a prompt equal to the authorised token; `Workflow` named `janus:slice` with args equal to the current grant's; `AskUserQuestion` when a card is pending (its content is replaced, section 9); `Read` under the feature's state directory.
+Allowed: `Bash` whose command is exactly one `janus` verb with arguments from `[A-Za-z0-9_.:/=-]`; `Agent` with a janus role and a prompt equal to the authorised token; `Workflow` named `janus:slice` with args equal to the current grant's, carrying no `script`, `scriptPath` or `resumeFromRunId` except a resume of the grant's own recorded run (a resume arrives as `{scriptPath, resumeFromRunId, args}` with no `name` [probed 2026-12-07, tests/probes/report.md]); `AskUserQuestion` when a card is pending (its content is replaced, section 9); `Read` under the feature's state directory; the host app's own UI tools, which change nothing in a repository (a list held with the payload fixtures; desktop calls `mcp__ccd_turn__update_plan` and `mcp__ccd_turn__wrap_up` on every turn [probed 2026-12-07, tests/probes/report.md], and denying them would park a bound desktop session on `denials` at once).
 
 Denied, with one line naming the single legal next action: everything else. Plan mode is refused in a bound session, because a hook's allow has no effect there [docs]. Three denials of the same rule in one turn park the feature (`denials`).
 
@@ -400,7 +400,7 @@ Reading code in the bound main session is not allowed; that is how a conductor f
 
 ### 7.7 Permission prompts
 
-For an in-scope call the handler returns `permissionDecision: "allow"`, which skips the prompt [docs] and keeps "don't ask again" from writing a settings file into a repository [docs]. Exceptions the platform always prompts for (recursive deletion of critical paths, explicit ask rules) [docs] surface to the operator; that is acceptable. Builder shell commands that hit the D13 word list are denied, not allowed.
+For an in-scope call the handler returns `permissionDecision: "allow"`, which skips the prompt [docs] and keeps "don't ask again" from writing a settings file into a repository [docs]. **Except `AskUserQuestion`:** an `allow` there skips the dialog itself and the tool returns no answer [probed 2026-12-07, tests/probes/report.md]; its handler returns `updatedInput` only (9.2). On desktop the `Workflow` confirmation appeared despite an `allow` (in auto mode, not yet re-checked in manual mode), so the grant driver must expect one operator click there. Exceptions the platform always prompts for (recursive deletion of critical paths, explicit ask rules) [docs] surface to the operator; that is acceptable. Builder shell commands that hit the D13 word list are denied, not allowed.
 
 Until probe 0.1 shows hook denials hold in bypass, auto, accept-edits and don't-ask modes, a bound session in one of those modes parks with `permission_mode`.
 
@@ -491,6 +491,8 @@ Fences, enforced in `PreToolUse` for an agent holding an order:
 
 At the cap the handler denies with `write status.json and stop`; the status is recorded as `turn_cap`.
 
+Every role may call `SubagentHandback`, the tool a workflow agent hands back with before `SubagentStop` [probed 2026-12-07, tests/probes/report.md]; it writes nothing.
+
 ---
 
 ## 9. Cards and approvals
@@ -521,10 +523,10 @@ Irreversible items always take interactive question slots first and never appear
 
 1. The handler that reaches a gate appends `card_issued` (gate, epoch, card hash) and stores the card.
 2. The main session's next action is "call `AskUserQuestion`". What it puts in the call does not matter.
-3. `PreToolUse(AskUserQuestion)`: if a card is pending, replace the input with the card (`updatedInput` with allow [docs]) and append `card_shown` with the `tool_use_id`. If none is pending, deny. If probe 0.2 shows replacement does not work on a surface, the fallback is verify mode there: the main session runs `janus card <feature>` and passes its output; a mismatch is denied.
-4. `PostToolUse(AskUserQuestion)`, inside `transact()`: a `card_shown` exists for this `tool_use_id`; the gate's epoch is unchanged; the artifact hashes equal those in the card; the answer is one of the fixed labels. Then `card_answered`. Anything else is discarded with a visible reason: free text is treated as `Request changes`; no answer is `card_unanswered`.
+3. `PreToolUse(AskUserQuestion)`: if a card is pending, replace the input with the card (`updatedInput` only, **no `permissionDecision`**: with `allow` the dialog is skipped and the answer comes back empty [probed 2026-12-07, tests/probes/report.md]) and append `card_shown` with the `tool_use_id`. If none is pending, deny. Replacement works on terminal and desktop; if probe 0.2 shows it does not on the IDE, the fallback is verify mode there: the main session runs `janus card <feature>` and passes its output; a mismatch is denied.
+4. `PostToolUse(AskUserQuestion)`, inside `transact()`: a `card_shown` exists for this `tool_use_id`; the gate's epoch is unchanged; the artifact hashes equal those in the card; the answer is one of the fixed labels. Then `card_answered`. Anything else is discarded with a visible reason: no answer is `card_unanswered`; any other value is free text and is treated as `Request changes`. **No answer** means `answers: {}`, or the value `[No preference]`, which desktop submits when the operator dismisses the dialog; on terminal a dismissed dialog fires no `PostToolUse` at all and the card simply stays pending [probed 2026-12-07, tests/probes/report.md]. Answers arrive as `answers: {"<question text>": "<label or typed text>"}`; a click and free text have the same shape and differ only in whether the value is a label.
 
-**The answer-timeout setting.** If `askUserQuestionTimeout` is set (user or managed settings), a dialog closes itself, submits whatever was selected, and tells the model to proceed on its own judgment [docs]. Cards have no preselected option, but what the tool result looks like in that case is undocumented. So: the doctor reads the setting; while it is set and probe 0.2 has not shown a timeout to be distinguishable from a click, `approve`, `plan` and `challenge` cards are not issued and the feature parks with the reason.
+**The answer-timeout setting.** If `askUserQuestionTimeout` is set (user or managed settings), a dialog closes itself, submits whatever was selected, and tells the model to proceed on its own judgment [docs]. Cards have no preselected option, but what the tool result looks like in that case is undocumented. No timeout occurred on terminal or desktop with the operator's settings [probed 2026-12-07, tests/probes/report.md]. So: the doctor reads the setting; while it is set and probe 0.2 has not shown a timeout to be distinguishable from a click, `approve`, `plan` and `challenge` cards are not issued and the feature parks with the reason.
 
 Before a card about an artifact, the artifact's path goes to the status channel so the operator can open it.
 
@@ -742,7 +744,7 @@ For agents the price-step guard stays: a role agent's order plus its base is far
 
 ### 16.1 Dialogue driver
 
-The main session, held to 7.6. The skill is at most 4,000 characters: do what `janus next <feature>` prints; when told to ask, call `AskUserQuestion`; never write. The `Stop` hook keeps it moving whenever `next` is its job (7.2), so progress outside a grant does not depend on the model remembering to continue.
+The main session, held to 7.6. The skill is at most 4,000 characters: do what `janus next <feature>` prints; when told to ask, call `AskUserQuestion`, expect the dialog to show a janus card instead of what it wrote, and treat the answer as the card's (the desktop model remarked on the mismatch every time otherwise [probed 2026-12-07, tests/probes/report.md]); never write. The `Stop` hook keeps it moving whenever `next` is its job (7.2), so progress outside a grant does not depend on the model remembering to continue.
 
 `janus next` prints exactly one of: ask (a card is pending); start the workflow with these args; spawn this role with this token; run this request verb; wait for the operator; wait for an agent.
 
@@ -885,7 +887,25 @@ Runs from a terminal or as a main-thread verb. Writes only machine-local files. 
 
 What is still open after the documentation check, what consumes it, and the design on each side. "Blocks" is the first phase that cannot start without the answer.
 
-**Status 2026-12-06:** the headless probes are answered in [tests/probes/report.md](../../tests/probes/report.md) and their sides recorded in [tests/probes/decisions.md](../../tests/probes/decisions.md): 0.5, 0.7, 0.14, 0.15, 0.16, 0.18 on the default side; 0.8 on the default side with a proposed change to 7.6 for workflow resume; 0.17 proposed default. 0.2, 0.3, 0.4, 0.9, 0.11 are answered on terminal (2026-12-07), with two corrections the spec must take: an `allow` on `AskUserQuestion` skips the dialog (7.7, 9.2), and 7.4's operator-row test is wrong as written; desktop, IDE and 0.1 wait for the operator. This table is rewritten in place when P0-09 closes.
+**Results, 2026-12-07** (evidence in [tests/probes/report.md](../../tests/probes/report.md), sides in [tests/probes/decisions.md](../../tests/probes/decisions.md); this table is rewritten once the IDE run closes P0-09):
+
+| Probe | Result | Side |
+|---|---|---|
+| 0.1 | not run (operator's alone) | default holds: bound sessions refuse those modes |
+| 0.2 | terminal, desktop: replacement works with `updatedInput` only; `allow` skips the dialog; dismissal differs by surface (9.2); no timeout | default; IDE open |
+| 0.3 | terminal, desktop: row never present at hook time | default: typed verbs raise a confirm card, no typed approve |
+| 0.4 | terminal: operator-only; desktop: shown to nobody | split: terminal default, desktop other side |
+| 0.5 | confirmed for unstartable, timed-out and exit-1 hooks | default |
+| 0.7 | block continues plain and workflow agents; a 240 s hook honoured | default; P1-23(c) struck up to 180 s checks |
+| 0.8 | args visible; resume arrives without `name` | default, with the 7.6 resume rule |
+| 0.9 | terminal: allow suppresses prompts outside the session directory; desktop untested (auto mode) | default on terminal; desktop, IDE open |
+| 0.11 | terminal, desktop: hook environment equals the Bash tool's | default; IDE open |
+| 0.14 | sound on ext4 under `~`; `/mnt/c` loses appends | default; `/mnt/c` refused |
+| 0.15 | `/janus` reaches the hook verbatim | default |
+| 0.16 | hooks for parallel calls run concurrently | default |
+| 0.17 | one-step workflow ≈ 1.0k more main-session tokens than a direct spawn | default proposed; operator to confirm |
+| 0.18 | agent shell starts in the session directory; no caller identity | default |
+| 0.10, 0.12, 0.13 | not run (Phase 2; managed machine) | — |
 
 | Probe | Question | Default side (in the spec) | Other side | Blocks |
 |---|---|---|---|---|
