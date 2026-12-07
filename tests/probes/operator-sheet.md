@@ -7,7 +7,7 @@ Probes 0.1, 0.2, 0.3, 0.4, 0.9 and 0.11, on terminal, desktop and IDE, in one si
 So desktop and IDE can load the kit, add it as a local marketplace and install it. It records nothing until `operator.sh start` arms it. The path is the kit directory inside the `janus-v2` worktree:
 
 ```bash
-claude plugin marketplace add /home/krishna/Documents/Development/GitHub/claude-janus/.claude/worktrees/janus-v2/tests/probes/kit
+claude plugin marketplace add ~/Documents/Development/GitHub/claude-janus/.claude/worktrees/janus-v2/tests/probes/kit
 ```
 
 ```bash
