@@ -86,8 +86,9 @@ echo "$OUT" | grep -q 'disagrees with the file' \
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 printf '# handoff: feat · build · %s\n\n## Done\n- x\n' "$NOW" > "$T/.janus/feat/handoff.md"
 OUT=$(jq -n --arg d "$T" '{cwd:$d}' | sh "$SS" 2>/dev/null)
-echo "$OUT" | grep -q 'disagrees with the file' \
-  && no "honest timestamp not flagged" || ok "honest timestamp not flagged"
+if echo "$OUT" | grep -q 'disagrees with the file'; then no "honest timestamp not flagged"
+elif echo "$OUT" | grep -q '## Done'; then ok "honest timestamp not flagged"
+else no "honest timestamp: hook emitted no snapshot (crashed?)"; fi
 
 # 8. headerless/odd handoff: fail open, snapshot still injected
 printf 'no header here\njust text\n' > "$T/.janus/feat/handoff.md"

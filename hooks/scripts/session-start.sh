@@ -58,7 +58,12 @@ $(head -40 "$SNAP")"
   # was observed fabricated (~30 min future) in live testing. The mtime is
   # mechanical; when they disagree by >5 min, tell the reader which to trust.
   HDR_TS=$(head -1 "$SNAP" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' || true)
-  MT=$(stat -f %m "$SNAP" 2>/dev/null || stat -c %Y "$SNAP" 2>/dev/null || echo "")
+  # GNU first: on GNU coreutils `stat -f` means --file-system — it prints
+  # filesystem info to stdout and THEN fails, so a BSD-first chain leaves MT
+  # multi-line and the arithmetic below aborts the hook. BSD stat rejects -c
+  # without printing anything, so this order is safe on both.
+  MT=$(stat -c %Y "$SNAP" 2>/dev/null || stat -f %m "$SNAP" 2>/dev/null || echo "")
+  case "$MT" in ''|*[!0-9]*) MT="" ;; esac
   if [ -n "$HDR_TS" ] && [ -n "$MT" ]; then
     HE=$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$HDR_TS" +%s 2>/dev/null \
       || date -u -d "$HDR_TS" +%s 2>/dev/null || echo "")

@@ -119,7 +119,7 @@ chk "SessionStart cleared handoff-pending" false "$(jq -r '.handoffPending' "$SF
 case "$O" in *"next: /janus:build (task 2/3)"*) ok "session-start names next TASK mid-build";; *) no "session-start next-task ($O)";; esac
 printf '# handoff: demo · build · %s\n\n## Done\n- t1\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$T/.janus/demo/handoff.md"
 O=$(ss_r)
-case "$O" in *"disagrees"*) no "honest timestamp not flagged";; *) ok "honest timestamp not flagged";; esac
+case "$O" in *"disagrees"*) no "honest timestamp not flagged";; *"## Done"*) ok "honest timestamp not flagged";; *) no "honest timestamp: hook emitted no snapshot — crashed? ($O)";; esac
 
 echo "=== BUILD DONE → NUDGE + STALE ADVANCE (Bundle B) ==="
 printf 'deferred: FR2 coverage note\n' >> "$T/.janus/demo/design.md"   # stale the design again
