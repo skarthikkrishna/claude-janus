@@ -64,18 +64,10 @@ def _state(home, slug):
 
 
 def cmd_status(environ, out):
-    from janus import machine, session
+    from janus import machine, render, session
     home = _home(environ)
-    feats = session.open_features(home)
-    if not feats:
-        out.write("no open feature in workspace %s\n" % home.path.name)
-        out.write("verbs: /janus <what to change>\n")
-        return 0
-    for slug, st in feats:
-        park = "  parked: %s" % st["park"]["reason"] if st["park"] else ""
-        out.write("%s (%s)  stage %s%s\n  next: %s\n" % (
-            slug, st["feature"], st["stage"], park, machine.next_action(st).text))
-    out.write("verbs: status · stop · set <field>: <value> · scope: <text>\n")
+    out.write(render.status_text(session.open_features(home), home.path.name,
+                                 lambda st: machine.next_action(st).text))
     return 0
 
 

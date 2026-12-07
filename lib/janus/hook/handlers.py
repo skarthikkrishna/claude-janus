@@ -17,7 +17,12 @@ def user_prompt_submit(payload, ctx):
         return Decision()
     sid = paths.check_session(payload.get("session_id"))
     b = session.bind(ctx.environ, sid, text, cwd=payload.get("cwd"))
-    return Decision(context="janus: " + b.message, status="janus: " + b.message)
+    from janus import machine, render
+    line = "janus: " + b.message
+    if b.state:
+        line = render.status_line(b.state, machine.next_action(b.state).text)
+    where = render.surface(ctx.environ, payload.get("transcript_path"))
+    return Decision(context="janus: " + b.message, status=render.status_message(where, line))
 
 
 def session_start(payload, ctx):
