@@ -952,6 +952,7 @@ A phase's exit is met when its replay scenario and one recorded live run both pa
 | Only WSL2 until Phase 7; no CI | coverage | Phases 1–6 are gated on WSL2 alone (D27). What only a real machine shows (GUI-launched hooks and `PATH`, case-insensitive file systems, line endings, Keychain and Windows credential managers) waits for the Phase 7 platform runs; the seam keeps the fixes local. |
 | Subset readers | correctness | Wrong becomes `unknown`, which parks. Expect Gradle to be mostly `unparsed` on real builds. |
 | Single operator (Q6) | scope | Two people on one state home break leases and the meter. |
+| Nested probe runs (P0-01) | decided | Standing consent given by the operator on 2026-12-06 for nested `claude -p` probe runs from an agent session, Phase 0 onward. Scope: the probe kit under `tests/probes/kit/`, on economy-tier models, in throwaway directories under the session scratchpad; no pushes, no writes to a registered repository's main checkout. Bypass-mode probes (0.1) stay with the operator. |
 | Documentation facts were read through an extractor | evidence | Every [docs] tag that code depends on is re-confirmed by a probe or the live tracer before the code relies on it. |
 
 ---
