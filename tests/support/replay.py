@@ -263,6 +263,16 @@ def reference_for(payload, payloads=None):
              and p.data.get("tool_name") == tool]
     if ev in ("Stop", "SubagentStop"):  # background_tasks is [] or a list; prefer a non-empty one
         cands.sort(key=lambda p: not p.data.get("background_tasks"))
+    if not cands and agent:
+        # no agent capture for this tool: the main-thread capture of the tool plus
+        # the agent fields an agent capture of the same event carries
+        main = [p for p in payloads if p.event == ev and not p.is_agent
+                and p.data.get("tool_name") == tool]
+        agents = [p for p in payloads if p.event == ev and p.is_agent]
+        if main and agents:
+            ref = dict(main[0].data)
+            ref.update({k: agents[0].data[k] for k in ("agent_id", "agent_type")})
+            return ref
     if not cands:
         raise LookupError("no fixture for %s agent=%s tool=%s" % (ev, agent, tool))
     return cands[0].data

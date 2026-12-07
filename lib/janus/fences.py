@@ -1,0 +1,131 @@
+"""Agent fences, part one (spec 7.7, 8.2, 8.5, D12, D13; P1-11).
+
+For a tool call by an agent (agent_id present) in a bound session:
+- No held order: only `janus order <token>` (and SubagentHandback) is considered;
+  everything else is denied.
+- Holding an order, builder: file writes under its work tree within its scope,
+  or under its draft directory; Bash must start `cd '<work tree>' && ` and must
+  not contain a D13 word; reads under its work tree and the feature's state.
+  In scope is `allow`, which skips the permission prompt (7.7).
+- Holding an order, other roles: writes under the draft directory only; Bash is
+  exactly one janus verb.
+String rules are a guard rail in front of reconciliation, not a boundary.
+Not yet: the hook-counted turn cap (P1-19), in-place extras (P2-12).
+"""
+import os
+import re
+
+from janus import ledger, machine, orders, paths, requests
+from janus.hook.decision import Decision
+
+D13_WORDS = ("push", "commit", "gh", "remote", "fetch", "pull")
+D13 = re.compile(r"(?<![A-Za-z0-9_-])(%s)(?![A-Za-z0-9_-])" % "|".join(D13_WORDS))
+WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
+               "NotebookEdit": "notebook_path"}
+READ_TOOLS = {"Read": "file_path", "Grep": "path", "Glob": "path", "LS": "path"}
+ALWAYS = {"SubagentHandback"}  # hands back to a workflow; writes nothing [probed]
+JANUS_VERB = re.compile(r"^\s*janus(\s+[A-Za-z0-9_.:/=-]+)+\s*$")
+
+
+def held_order(state, agent_id):
+    for tok, o in state["orders"].items():
+        if o["status"] == "released" and o.get("agent") == agent_id:
+            return tok
+    return None
+
+
+def _target(payload, key):
+    v = (payload.get("tool_input") or {}).get(key)
+    if not isinstance(v, str) or not v:
+        return None
+    if not os.path.isabs(v):
+        v = os.path.join(payload.get("cwd") or "/", v)
+    return v
+
+
+def _within_scope(path, worktree, owns, new):
+    if not paths.is_within(path, worktree):
+        return False
+    rel = os.path.relpath(paths.real(path), paths.real(worktree))
+    for prefix in list(owns) + list(new):
+        if prefix in (".", "") or rel == prefix.rstrip("/") or rel.startswith(prefix.rstrip("/") + "/"):
+            return True
+    return False
+
+
+def check(payload, ctx, lease):
+    """Decision for an agent's tool call in a bound session."""
+    tool, ti = payload.get("tool_name"), payload.get("tool_input") or {}
+    agent_id = payload["agent_id"]
+    if tool in ALWAYS:
+        return Decision.allow()
+    if not lease.get("feature"):
+        return Decision.deny("janus: no feature is bound; an agent may do nothing here. Stop now.")
+    home = paths.state_home(lease["workspace"], ctx.environ)
+    st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
+    tok = held_order(st, agent_id)
+
+    if tok is None:
+        if tool == "Bash":
+            req = requests.parse(ti.get("command"))
+            if req and req[0] == "order":
+                return None  # the request verb decides (orders.request)
+        return Decision.deny("janus: you hold no order. Your first action is `janus order "
+                             "<the token in your prompt>`. Stop now if you have none.")
+
+    role = orders.parse_token(tok)["role"]
+    draft = orders.draft_dir(home, tok)
+    worktree = home.worktree(lease["feature"], st["repo"])
+    if role == "builder":
+        return _builder(payload, tool, ti, home, lease, st, worktree, draft)
+    return _reader_role(payload, tool, ti, home, lease, worktree, draft)
+
+
+def _builder(payload, tool, ti, home, lease, st, worktree, draft):
+    owns, new = ["."], []  # S task: owns "." (6.1); planned tasks bring their own (P2)
+    if tool in WRITE_TOOLS:
+        p = _target(payload, WRITE_TOOLS[tool])
+        if p and (paths.is_within(p, draft) or _within_scope(p, worktree, owns, new)):
+            return Decision.allow()
+        return Decision.deny("janus: %s is outside this task. You may edit under %s, and write "
+                             "status.json under %s." % (p, worktree, draft))
+    if tool == "Bash":
+        cmd = ti.get("command") or ""
+        prefix = "cd '%s' && " % worktree
+        if not cmd.startswith(prefix):
+            return Decision.deny("janus: every shell command must start with: %s"
+                                 "(for example: %snpm test)" % (prefix, prefix))
+        m = D13.search(cmd[len(prefix):])
+        if m:
+            return Decision.deny("janus: `%s` is not allowed for a builder: janus commits and "
+                                 "talks to remotes, never an agent." % m.group(1))
+        return Decision.allow()
+    if tool in READ_TOOLS:
+        p = _target(payload, READ_TOOLS[tool])
+        if p is None and tool in ("Grep", "Glob", "LS"):
+            return Decision.deny("janus: give %s a path under %s." % (tool, worktree))
+        if p and (paths.is_within(p, worktree) or paths.is_within(p, home.feature(lease["feature"]).dir)
+                  or paths.is_within(p, draft) or paths.is_within(p, home.local("orders"))):
+            return Decision.allow()
+        return Decision.deny("janus: read only under %s." % worktree)
+    return Decision.deny("janus: a builder may not use %s." % tool)
+
+
+def _reader_role(payload, tool, ti, home, lease, worktree, draft):
+    """Planner, reviewer, judge, cartographer (D12): draft writes, one janus verb."""
+    if tool in WRITE_TOOLS:
+        p = _target(payload, WRITE_TOOLS[tool])
+        if p and paths.is_within(p, draft):
+            return Decision.allow()
+        return Decision.deny("janus: write only under %s." % draft)
+    if tool == "Bash":
+        if JANUS_VERB.match(ti.get("command") or ""):
+            return None if requests.parse(ti.get("command")) else Decision.allow()
+        return Decision.deny("janus: your shell may run exactly one janus verb.")
+    if tool in READ_TOOLS:
+        p = _target(payload, READ_TOOLS[tool])
+        if p and (paths.is_within(p, home.path / "wt" / lease["feature"])
+                  or paths.is_within(p, home.feature(lease["feature"]).dir) or paths.is_within(p, draft)):
+            return Decision.allow()
+        return Decision.deny("janus: read only the feature's work trees and state.")
+    return Decision.deny("janus: this role may not use %s." % tool)

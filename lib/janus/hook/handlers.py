@@ -1,6 +1,6 @@
 """Default hook handlers (spec 7.2). Phase 1 so far: binding, rehydration stub,
 the state-home rule, detached-lease denial, agent bookkeeping."""
-from janus import paths, requests, session
+from janus import fences, paths, requests, session
 from janus.hook.decision import Decision
 
 
@@ -28,13 +28,20 @@ def session_start(payload, ctx):
 
 
 def pre_tool_use(payload, ctx):
-    if session.touches_state_home(ctx.environ, payload):
-        return Decision.deny("janus: the janus state directory is written only by janus "
-                             "hooks; use a `janus` verb instead.")
     lease = _lease(payload, ctx)
     if lease and lease.get("state") == "detached":
         return Decision.deny("janus: this session's lease is detached; type /janus to re-bind. "
                              "Stop now.")
+    if lease and payload.get("agent_id"):
+        # an agent in a bound session: the fences decide; their worktree and draft
+        # directory sit under the janus root, so the state-home rule comes after
+        d = fences.check(payload, ctx, lease)
+        if d is not None:
+            return d
+    if session.touches_state_home(ctx.environ, payload) and not (
+            lease and payload.get("agent_id")):
+        return Decision.deny("janus: the janus state directory is written only by janus "
+                             "hooks; use a `janus` verb instead.")
     if payload.get("tool_name") == "Bash":
         req = requests.parse((payload.get("tool_input") or {}).get("command"))
         if req:
