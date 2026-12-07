@@ -1,0 +1,30 @@
+{
+  "events": [
+    "feature_created",
+    "card_issued",
+    "bound",
+    "card_shown",
+    "card_answered",
+    "gate_passed"
+  ],
+  "stage": "prepare",
+  "shown": [
+    {
+      "artifacts": {},
+      "gate": "setup",
+      "hash": "f9bb4697ee495a6f34014ebe3c077a7541b77c2db8aeb49fdc9821defd0944a8",
+      "tool_use_id": "toolu_01BRgWVT7svvFMR98xrez3BY"
+    }
+  ],
+  "answered": [
+    {
+      "answers": {
+        "Setup": "Approve"
+      },
+      "gate": "setup",
+      "option": "Approve",
+      "tool_use_id": "toolu_01BRgWVT7svvFMR98xrez3BY"
+    }
+  ]
+}
+PASS

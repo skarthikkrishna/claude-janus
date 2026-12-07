@@ -75,7 +75,8 @@ def build(rec, state):
     elif kind == "setup":
         checks = d.get("checks") or []
         lines = ["  " + " ".join(c) for c in checks] or ["  (none found: stage one with `set check: <argv>`)"]
-        text = "Checks janus will run for %s:\n%s\nApprove?" % (d.get("repo", "?"), "\n".join(lines))
+        text = "Checks janus will run for %s:\n%s\nApprove?" % (
+            d.get("repo") or state.get("repo") or "?", "\n".join(lines))
         qs = [render.question("Setup", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
     elif kind == "diff":
         text = render.digest_diff(d.get("files", []), d.get("branch", "?"), d.get("message", ""))
@@ -175,7 +176,9 @@ def capture(payload, ctx, lease):
             stored = card_file(home, lid, gate, rec["epoch"]).read_text()
         except OSError:
             stored = None
-        shown_input = payload.get("tool_input") or {}
+        # the platform adds `answers` and `annotations` to the tool input on the way
+        # back (P1-T2, live); the card is the `questions` part
+        shown_input = {"questions": (payload.get("tool_input") or {}).get("questions")}
         resp = payload.get("tool_response") or {}
         L.session, L.actor = payload.get("session_id"), "main"
         try:
@@ -190,7 +193,8 @@ def capture(payload, ctx, lease):
             return Decision(status=_status(ctx, payload, "janus: that answer was not to the card "
                                            "janus showed; nothing recorded"))
         doc = json.loads(stored)
-        answers = resp.get("answers") if isinstance(resp.get("answers"), dict) else {}
+        answers = resp.get("answers") if isinstance(resp.get("answers"), dict) else \
+            ((payload.get("tool_input") or {}).get("answers") or {})
         q0 = doc["questions"][0]["question"]
         option = answers.get(q0)
         by_header = {q["header"]: answers.get(q["question"]) for q in doc["questions"]}

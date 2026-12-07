@@ -9,6 +9,9 @@
 # file in a hand-made worktree and writes status.json. No cards, checks or
 # reconcile. Pass: the ledger shows bound, order_released, order_completed.
 #
+# Tracer two (P1-T2), the card round-trip, needs a dialog answered, which `claude -p`
+# cannot do: it is tests/live/card_roundtrip.sh, an interactive session in tmux.
+#
 # Env: SMOKE_ROOT (default ${TMPDIR:-/tmp}/janus-smoke), SMOKE_MODEL (main session,
 # default haiku), SMOKE_BUDGET (USD per session, default 1.00), SMOKE_PATH_BIN=1 puts
 # the plugin's bin/ on PATH for the nested session (to tell whether the platform does).

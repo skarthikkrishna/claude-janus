@@ -13,7 +13,8 @@ import time
 from janus import __version__, hostos, ledger, machine, paths, store
 
 STALE_S = 15 * 60  # spec 3 "live agent" and 16.1 lease transfer
-JANUS_LINE = re.compile(r"^\s*/janus(?:\s+(.*))?\s*$", re.S)
+# "/janus" as typed; "/janus:janus" if the plugin-namespaced form arrives
+JANUS_LINE = re.compile(r"^\s*/janus(?::janus)?(?:\s+(.*))?\s*$", re.S)
 ENV_WORKSPACE = "JANUS_WORKSPACE"
 DEFAULT_WORKSPACE = "default"
 

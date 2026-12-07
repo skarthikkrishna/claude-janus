@@ -235,15 +235,16 @@ def _type(v):
             dict: "dict"}.get(type(v), type(v).__name__)
 
 
-MAP_PATHS = {"$.tool_response.answers", "$.tool_input.answers"}  # keys are data, not schema
+MAP_PATHS = {"$.tool_response.answers", "$.tool_input.answers",
+             "$.tool_response.annotations", "$.tool_input.annotations"}  # keys are data
 
 
 def shape_diff(ref, got, where="$"):
     """Differences in keys and value types between a fixture and a built payload."""
     out = []
     if where in MAP_PATHS:
-        if not isinstance(got, dict) or not all(isinstance(v, str) for v in got.values()):
-            return ["%s: must map question text to a string" % where]
+        if not isinstance(got, dict):
+            return ["%s: must be an object keyed by question text" % where]
         return []
     if _type(ref) != _type(got):
         if {_type(ref), _type(got)} != {"int", "float"}:
@@ -286,10 +287,19 @@ def reference_for(payload, payloads=None):
 
 
 def conformance(payload, payloads=None):
+    """[] if the payload has the shape of some captured fixture of its kind (an
+    event's payloads vary by case: an answered question carries answers); else the
+    differences from the preferred reference."""
+    payloads = fixtures.load() if payloads is None else payloads
     try:
         ref = reference_for(payload, payloads)
     except LookupError as e:
         return [str(e)]
+    ev, agent, tool = payload["hook_event_name"], bool(payload.get("agent_id")), payload.get("tool_name")
+    for p in payloads:
+        if p.event == ev and p.is_agent == agent and p.data.get("tool_name") == tool \
+                and not shape_diff(p.data, payload):
+            return []
     return shape_diff(ref, payload)
 
 

@@ -43,10 +43,12 @@ class Base(unittest.TestCase):
         return out, tid
 
     def answer(self, tid, shown_input, value):
+        """The PostToolUse as the platform sends it (P1-T2, live): the tool input comes
+        back with `answers` and `annotations` added beside the questions."""
         q0 = shown_input["questions"][0]["question"]
         answers = {} if value is None else {q0: value}
-        resp = {"questions": shown_input["questions"], "answers": answers}
-        return self.r.feed(self.b.post_tool("AskUserQuestion", shown_input, resp, tool_use_id=tid))
+        back = {"questions": shown_input["questions"], "answers": answers, "annotations": {}}
+        return self.r.feed(self.b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
 
     def state(self, L=None):
         return (L or self.L).view().state

@@ -50,6 +50,11 @@ class BindTest(Base):
                          ("default", None, "active"))
         self.assertEqual(lease["intake"], "fix the greeting")
 
+    def test_namespaced_form_binds(self):
+        b = self.session()
+        self.r.feed(b.user_prompt("/janus:janus"))
+        self.assertIsNotNone(session.read_lease(self.pd, b.session_id))
+
     def test_ordinary_prompt_does_not_bind(self):
         b = self.session()
         self.r.feed(b.user_prompt("please run /janus later"))
