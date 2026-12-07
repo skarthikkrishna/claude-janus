@@ -1,0 +1,1 @@
+--plugin-dir /home/USER/Documents/Development/GitHub/claude-janus/.claude/worktrees/janus-v2/tests/probes/kit/variants/janus

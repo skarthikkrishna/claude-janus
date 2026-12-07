@@ -1,0 +1,1 @@
+--allowedTools Bash(sh ./whoami.sh) Bash(cd *) Bash(pwd) Agent

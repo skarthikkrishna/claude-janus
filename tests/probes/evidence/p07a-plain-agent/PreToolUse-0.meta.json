@@ -1,0 +1,87 @@
+{
+ "event": "PreToolUse",
+ "n": 0,
+ "t_start": 1796627852.4272034,
+ "pid": 1133376,
+ "cwd": "/probe/work",
+ "env_present": {
+  "PATH": true,
+  "HOME": true,
+  "SHELL": true,
+  "SSH_AUTH_SOCK": false,
+  "GPG_TTY": false,
+  "GPG_AGENT_INFO": false,
+  "GIT_ASKPASS": false,
+  "SSH_ASKPASS": false,
+  "GIT_TERMINAL_PROMPT": false,
+  "GIT_SSH_COMMAND": false,
+  "CLAUDE_PLUGIN_ROOT": true,
+  "CLAUDE_PLUGIN_DATA": true,
+  "CLAUDE_PROJECT_DIR": true,
+  "CLAUDE_ENV_FILE": false,
+  "CLAUDECODE": true,
+  "CLAUDE_CODE_ENTRYPOINT": true,
+  "TERM": true,
+  "VSCODE_PID": false,
+  "TERM_PROGRAM": false,
+  "NVM_DIR": false,
+  "VIRTUAL_ENV": false,
+  "JANUS_HOME": false
+ },
+ "path_entries": 24,
+ "transcript": {
+  "path_given": true,
+  "exists": true,
+  "bytes": 159532,
+  "tail": [
+   {
+    "type": "api-request",
+    "keys": [
+     "cacheControl",
+     "echoWireToolInputs",
+     "id",
+     "keep",
+     "params",
+     "querySource",
+     "requestDigest",
+     "sessionId",
+     "shapeHash",
+     "tail",
+     "thread",
+     "timestamp",
+     "type",
+     "version"
+    ]
+   },
+   {
+    "type": "last-prompt",
+    "keys": [
+     "lastPrompt",
+     "leafUuid",
+     "sessionId",
+     "type"
+    ]
+   },
+   {
+    "type": "session-owner",
+    "keys": [
+     "accountUuid",
+     "organizationUuid",
+     "sessionId",
+     "type"
+    ]
+   },
+   {
+    "type": "atis-latch",
+    "keys": [
+     "atis",
+     "sessionId",
+     "type"
+    ]
+   }
+  ]
+ },
+ "agent_transcript": null,
+ "rule": null,
+ "t_end": 1796627852.4279451
+}

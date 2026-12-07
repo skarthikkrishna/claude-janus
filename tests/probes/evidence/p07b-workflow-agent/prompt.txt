@@ -1,0 +1,1 @@
+Call the Workflow tool with name set to probe:one-step. Then wait. When you are told the workflow completed, reply with the word finished followed by what it returned.

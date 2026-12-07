@@ -1,0 +1,2 @@
+[{"event": "PreToolUse", "match": {"tool_name": "Bash"}, "sleep": 3},
+ {"event": "PostToolUse", "match": {"tool_name": "Bash"}, "sleep": 1}]

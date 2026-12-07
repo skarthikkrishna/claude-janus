@@ -1,0 +1,1 @@
+Use the Agent tool exactly once with subagent_type probe:lean and the prompt: run the shell command echo first-07. When it returns, reply with everything it said.

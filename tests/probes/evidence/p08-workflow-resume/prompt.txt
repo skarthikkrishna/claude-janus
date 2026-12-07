@@ -1,0 +1,1 @@
+Step 1: call the Workflow tool with name probe:two-step and args set to the string r1. Wait until you are told it completed, and note its run id (it starts with wf_). Step 2: call the Workflow tool again with name probe:two-step, args set to the string r1, and resumeFromRunId set to that run id. Wait until it completes. Then reply with both run ids and both results.

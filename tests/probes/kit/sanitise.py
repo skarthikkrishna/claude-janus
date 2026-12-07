@@ -16,7 +16,7 @@ import sys
 
 UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-SCRATCH = re.compile(r"/tmp/claude-\d+/[^\"\s]*")
+SCRATCH = re.compile(r"/tmp/claude-\d+/[^\"\s<>'\\]*")
 ALLOWED_EMAILS = {"probe@example.invalid", "noreply@anthropic.com"}
 
 

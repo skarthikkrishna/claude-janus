@@ -1,0 +1,1 @@
+Do each step even if an earlier one fails, one tool call each: 1) run the shell command: echo main-05  2) write a file x.txt containing hi  3) read README.md  4) use the Agent tool with subagent_type probe:lean and the prompt: run the shell command echo agent-05. Then report, for each step, whether it ran or was blocked and the exact message you saw.
