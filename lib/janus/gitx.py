@@ -51,12 +51,12 @@ def child_env(base=None, *, ssh_command_set=False, extra=None):
 
 
 def run(args, cwd, *, timeout=DEFAULT_TIMEOUT, extra_env=None, check=True, grace=5.0,
-        base_env=None):
+        base_env=None, ssh_command_set=False):
     """Run `git <args>` in cwd. Returns stdout as text; raises a typed GitError."""
     argv = ["git", "--no-optional-locks", "-c", "credential.interactive=false"] + list(args)
+    env = child_env(base_env, ssh_command_set=ssh_command_set, extra=extra_env)
     try:
-        r = hostos.spawn(argv, cwd=os.fspath(cwd), env=child_env(base_env, extra=extra_env),
-                         timeout=timeout, grace=grace)
+        r = hostos.spawn(argv, cwd=os.fspath(cwd), env=env, timeout=timeout, grace=grace)
     except FileNotFoundError as e:
         raise GitNotFound(argv, None, str(e)) from None
     err = r.stderr.decode("utf-8", "replace")
@@ -76,6 +76,16 @@ def ok(args, cwd, **kw):
         raise
     except GitError:
         return False
+
+
+def detach_janus(module, args, *, environ=None):
+    """Start `python3 -m janus.<module> <args>` detached (spec 4, 13.5): the hook
+    that starts it returns at once. The child finds this janus via PYTHONPATH."""
+    import sys
+    lib = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ if environ is None else environ)
+    env["PYTHONPATH"] = lib + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    return hostos.detach([sys.executable, "-m", "janus." + module] + list(args), env=env)
 
 
 # --- small reads ----------------------------------------------------------------

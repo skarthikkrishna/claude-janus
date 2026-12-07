@@ -140,21 +140,20 @@ def spawn(argv, *, cwd=None, env=None, timeout, grace=5.0, max_output=None):
                   time.monotonic() - start)
 
 
-_DETACHED = []
-
-
-def detach(argv, *, cwd=None, env=None):
+def detach(argv, *, env=None):
     """Start argv detached: own session, all three streams on the null device,
-    no inherited descriptors, so the caller returns at once. Returns the pid."""
+    no inherited descriptors (Python's are non-inheritable), so the caller
+    returns at once. Returns the pid. posix_spawn leaves no Popen handle to
+    warn about a child that outlives the caller."""
     if not isinstance(argv, (list, tuple)) or not argv:
         raise TypeError("argv must be a non-empty list")
-    proc = subprocess.Popen(
-        list(argv), cwd=cwd, env=_child_env(env), stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True, close_fds=True,
-    )
-    _DETACHED.append(proc)  # keep the handle: a collected Popen warns it is still running
-    return proc.pid
+    import shutil
+    exe = argv[0] if os.sep in argv[0] else shutil.which(argv[0], path=(env or os.environ).get("PATH"))
+    if not exe:
+        raise FileNotFoundError(argv[0])
+    actions = [(os.POSIX_SPAWN_OPEN, fd, NULL_DEVICE, os.O_RDWR, 0) for fd in (0, 1, 2)]
+    return os.posix_spawn(exe, list(argv), dict(os.environ if env is None else env),
+                          file_actions=actions, setsid=True)
 
 
 def terminate(proc, *, grace=5.0):

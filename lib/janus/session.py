@@ -194,7 +194,9 @@ def bind(environ, sid, text, *, now=None):
         if not (mine and mine.get("feature") == slug and mine.get("state") == "active"):
             _record(home, slug, sid, "bound", {})
         state = ledger.Ledger(home.feature(slug), fold=machine.FOLD).view().state
-        return Bound(lease, "bound to %s" % slug, feature=slug, state=state)
+    from janus import fetch  # binding starts background fetches (16.1, 13.5); never waits
+    fetch.start_all(home, ws, [state["repo"]] if state.get("repo") else [], environ=environ)
+    return Bound(lease, "bound to %s" % slug, feature=slug, state=state)
 
 
 def _holder(pd, ws, slug, *, exclude):
