@@ -65,7 +65,7 @@ Run by the operator in a new desktop Code session. Steps 8–12 were not reached
 | 0.2 click, free text | Same shapes as terminal: `answers = {"<question>": "Alpha"}`, `{"<question>": "free text answer"}`. `annotations` is absent. |
 | 0.2 timeout / dismiss | **No timeout seen.** Dismissing **does** fire `PostToolUse`, with the synthetic answer `"[No preference]"`, while the model is told "The user did not answer the questions". Terminal fired nothing. Capture must treat any value that is not an option label as no answer; it cannot rely on `PostToolUse` being absent. |
 | 0.3 | **The row is never present at hook time** (8 prompts; the file did not exist for the first prompt of each session). Typed rows carry `origin.kind: human` with **`promptSource: sdk`** and `entrypoint: claude-desktop`, so `promptSource` differs by surface and only `origin.kind: human` is common. |
-| 0.4 | The model answered "No". Whether the operator saw `PROBE-SYSMSG-4471` is to be recorded by the operator. |
+| 0.4 | **Not shown to the operator** (operator, 2026-12-07), and the model answered "No": on desktop a `UserPromptSubmit` `systemMessage` reaches nobody. |
 | 0.11 (hook side only) | The hook saw the same 24 `PATH` entries and the same toolchain as on terminal; the Bash side was not captured (step 7 failed). Desktop hooks had no `SSH_AUTH_SOCK` either. |
 | 0.9 | Not reached. |
 

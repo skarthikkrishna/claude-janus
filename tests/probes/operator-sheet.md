@@ -46,9 +46,9 @@ Terminal was run by the agent on 2026-12-07 (details in `report.md`). Its step 4
 
 | Question | Terminal | Desktop | IDE |
 |---|---|---|---|
-| 0.4 `PROBE-SYSMSG` visible to you | yes | | |
+| 0.4 `PROBE-SYSMSG` visible to you | yes | **no** | |
 | 0.4 model answered "no" | yes | yes | |
-| 0.4 session title changed | no | | |
+| 0.4 session title changed | no | — | |
 | 0.2 dialog showed the replaced question | only without `allow` (see report) | yes | |
 | 0.2 timeout behaviour (closed after how long / no timeout) | no timeout (180 s) | no timeout | |
 | 0.9 prompt for main-thread Write in the outside worktree | no | | |
