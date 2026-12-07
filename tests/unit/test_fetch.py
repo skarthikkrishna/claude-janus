@@ -118,6 +118,7 @@ class CommandTest(Base):
                 pass
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Auth)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         self.g("remote", "set-url", "origin", "http://127.0.0.1:%d/app.git" % srv.server_port)
         t = time.monotonic()

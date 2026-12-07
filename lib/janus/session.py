@@ -151,7 +151,7 @@ def parse_janus(prompt):
     return (m.group(1) or "").strip()
 
 
-def bind(environ, sid, text, *, now=None):
+def bind(environ, sid, text, *, cwd=None, now=None):
     """Bind `sid` on a /janus line (spec 16.1). Returns Bound."""
     pd = paths.plugin_data(environ)
     ws = workspace_name(environ)
@@ -160,7 +160,15 @@ def bind(environ, sid, text, *, now=None):
         mine = read_lease(pd, sid)
         if not home.workspace_json.exists():
             lease = write_lease(pd, sid, workspace=ws, feature=None, intake=text or None)
-            return Bound(lease, "no workspace yet: registration starts (workspace %s)" % ws)
+            from janus import workspace
+            found = []
+            if cwd and not workspace.draft_path(home).exists():
+                # local refs only: no network inside UserPromptSubmit (7.1)
+                found = workspace.start_registration(
+                    home, [cwd, os.path.dirname(os.path.realpath(cwd))], network=False)["detected"]
+            names = ", ".join(r["id"] for r in found) or "none found"
+            return Bound(lease, "no workspace yet: registration starts (workspace %s; "
+                                "repositories: %s)" % (ws, names))
         features = open_features(home)
         slug = None
         first = text.split()[0] if text else ""

@@ -16,7 +16,7 @@ def user_prompt_submit(payload, ctx):
     if text is None or payload.get("agent_id"):
         return Decision()
     sid = paths.check_session(payload.get("session_id"))
-    b = session.bind(ctx.environ, sid, text)
+    b = session.bind(ctx.environ, sid, text, cwd=payload.get("cwd"))
     return Decision(context="janus: " + b.message, status="janus: " + b.message)
 
 
