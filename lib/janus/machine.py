@@ -28,6 +28,7 @@ LABELS = {
 # the park's detail. Reasons not listed get the default pair.
 PARK_LABELS = {
     "fetch_stale": ("Try again", "Use the base fetched {age} ago", "Abandon"),
+    "env_blocked": ("Re-run setup", "Edit the recipe", "Abandon"),
 }
 GATE_OF_STAGE = {"setup": "setup", "diff_review": "diff"}
 
@@ -50,6 +51,7 @@ TABLE = {
     ("ship_prep", "commit_failed"): {"parked"},
     ("parked", "card:Resume"): {"setup", "prepare", "build", "diff_review", "ship_prep"},
     ("parked", "card:Abandon"): {"abandoned"},
+    ("parked", "card:Edit the recipe"): {"setup"},
 }
 
 PARK_REASONS = frozenset((
@@ -72,7 +74,7 @@ def initial():
     return {"feature": None, "slug": None, "size": None, "repo": None, "stage": None,
             "park": None, "attempt": 0, "needs": 0, "cards": {}, "orders": {},
             "authorised": None, "commit_requested": False, "ship": {}, "seq": 0,
-            "park_choice": None}
+            "park_choice": None, "bases": {}, "checks_run": []}
 
 
 def _card(state, gate):
@@ -134,6 +136,12 @@ def apply(state, ev):
             state["park_choice"] = d.get("option")
     elif name == "prepared":
         state["park_choice"] = None
+    elif name == "base_taken":
+        state.setdefault("bases", {})[d["repo"]] = {"commit": d["commit"], "mode": d["mode"],
+                                                    "fetched_at": d.get("fetched_at")}
+    elif name == "check_run":
+        state.setdefault("checks_run", []).append(
+            {k: d.get(k) for k in ("repo", "id", "tree", "exit", "timed_out", "phase")})
     if "stage" in d and name != "parked":
         state["stage"] = d["stage"]
     return state
@@ -383,7 +391,7 @@ def answer_card(state, tool_use_id, option, *, answers=None, artifacts_now=None)
 
 def answer_cause(gate, option):
     """The TABLE cause for a card answer: every park option but Abandon resumes."""
-    if gate == "park" and option != "Abandon":
+    if gate == "park" and option not in ("Abandon", "Edit the recipe"):
         return "card:Resume"
     return "card:%s" % option
 
@@ -410,6 +418,11 @@ def _on_diff(state, option):
 
 def _on_park(state, option):
     stage = state["park"]["stage"]
+    if option == "Edit the recipe":  # env_blocked: back to setup with a fresh setup card
+        resumed = event("resumed", {"reason": state["park"]["reason"], "stage": "setup",
+                                    "option": option})
+        return [event("gate_passed", {"gate": "park", "option": option}), resumed] + \
+            _enter(apply(_copy(state), resumed), "setup")
     if option == "Abandon":
         return [event("gate_passed", {"gate": "park", "option": option}),
                 event("abandoned", {"stage": "abandoned"})]

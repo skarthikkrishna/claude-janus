@@ -110,8 +110,13 @@ class SmallPathTest(unittest.TestCase):
         s.do(machine.prepared, repo="app", ok=False, reason="env_blocked")
         self.assertEqual(s.state["park"], {"reason": "env_blocked", "stage": "prepare"})
         self.assertEqual(machine.next_action(s.state).verb, "AskUserQuestion")
-        s.answer("Resume")
+        self.assertEqual(s.state["cards"]["park"]["labels"], ["Re-run setup", "Edit the recipe", "Abandon"])
+        s.answer("Re-run setup")
         self.assertEqual((s.state["park"], s.state["stage"]), (None, "prepare"))
+        s.do(machine.prepared, repo="app", ok=False, reason="env_blocked")
+        s.answer("Edit the recipe", "tu7")
+        self.assertEqual((s.state["park"], s.state["stage"]), (None, "setup"))
+        self.assertEqual(s.state["cards"]["setup"]["status"], "issued")
         with self.assertRaises(Refused):
             s.do(machine.prepared, repo="app", ok=False, reason="turn_cap")
 

@@ -109,6 +109,29 @@ def propose(repo, path):
     return uniq
 
 
+SETUP_BY_LOCKFILE = (  # first match wins
+    ("package-lock.json", ["npm", "ci"]),
+    ("pnpm-lock.yaml", ["pnpm", "install", "--frozen-lockfile"]),
+    ("yarn.lock", ["yarn", "install", "--frozen-lockfile"]),
+    ("uv.lock", ["uv", "sync"]),
+    ("poetry.lock", ["poetry", "install"]),
+)
+COPY_CANDIDATES = (".env", ".env.local", ".env.development.local", ".npmrc", ".tool-versions")
+
+
+def propose_recipe(repo, path):
+    """Worktree provisioning (17.3): a `setup` check from the lock file, and the
+    ignored files present in the main checkout that a work tree usually needs."""
+    setup = None
+    for lock, argv in SETUP_BY_LOCKFILE:
+        if os.path.exists(os.path.join(path, lock)):
+            setup = make(repo, "setup", argv)
+            break
+    copy = [f for f in COPY_CANDIDATES if os.path.isfile(os.path.join(path, f))
+            and gitx.ok(["check-ignore", "-q", "--", f], path)]
+    return setup, copy
+
+
 def _pyproject_has_pytest(path):
     import tomllib
     try:
@@ -128,21 +151,24 @@ def approved_path(home, repo):
     return home.knowledge(repo) / "checks.json"
 
 
-def stage(home, repo, checks):
-    doc = {"repo": repo, "checks": checks}
+def stage(home, repo, checks, copy=None):
+    doc = {"repo": repo, "checks": checks, "copy": list(copy or [])}
     store.write_text(proposal_path(home, repo), json.dumps(doc, sort_keys=True, indent=1))
     return doc
 
 
 def stage_from_manifests(home, repo, path):
-    return stage(home, repo, propose(repo, path))
+    setup, copy = propose_recipe(repo, path)
+    return stage(home, repo, ([setup] if setup else []) + propose(repo, path), copy)
 
 
 def staged(home, repo):
     try:
-        return json.loads(proposal_path(home, repo).read_text())
+        doc = json.loads(proposal_path(home, repo).read_text())
     except (OSError, ValueError):
-        return {"repo": repo, "checks": []}
+        doc = {"repo": repo, "checks": []}
+    doc.setdefault("copy", [])
+    return doc
 
 
 def proposal_hash(home, repo):
@@ -164,7 +190,7 @@ def stage_set(home, repo, value):
     check = make(repo, cid, argv)
     doc = staged(home, repo)
     doc["checks"] = [c for c in doc["checks"] if c["id"] != cid] + [check]
-    return stage(home, repo, doc["checks"])
+    return stage(home, repo, doc["checks"], doc["copy"])
 
 
 def approve(home, repo, shown_hash):
@@ -172,18 +198,26 @@ def approve(home, repo, shown_hash):
     if shown_hash is None or proposal_hash(home, repo) != shown_hash:
         raise CheckError("the staged checks changed after the card was shown")
     doc = staged(home, repo)
-    rec = {"repo": repo, "checks": doc["checks"],
+    rec = {"repo": repo, "checks": doc["checks"], "copy": doc["copy"],
            "hashes": {c["id"]: check_hash(c) for c in doc["checks"]}, "approved_at": time.time()}
     store.write_json(approved_path(home, repo), "checks", rec)
     return rec
 
 
 def approved(home, repo):
-    return store.read_json(approved_path(home, repo), "checks") or {"checks": [], "hashes": {}}
+    rec = store.read_json(approved_path(home, repo), "checks") or {"checks": [], "hashes": {}}
+    rec.setdefault("copy", [])
+    return rec
 
 
 def has_approved(home, repo):
+    """Approved checks exist (an approved, possibly empty, recipe comes with them)."""
     return bool(approved(home, repo)["checks"])
+
+
+def first_check(rec):
+    """The check `prepare` runs once on a fresh work tree: the first one that is not setup."""
+    return next((c for c in rec["checks"] if c["id"] != "setup"), None)
 
 
 # --- running ----------------------------------------------------------------------

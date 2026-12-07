@@ -64,8 +64,12 @@ def _setup_detail(environ, home, state):
     repo = state["repo"]
     if not checks.proposal_path(home, repo).exists():
         path = _repo_path(home, repo)
-        checks.stage(home, repo, checks.propose(repo, path) if path else [])
-    return {"repo": repo, "checks": [c["argv"] for c in checks.staged(home, repo)["checks"]]}
+        if path:
+            checks.stage_from_manifests(home, repo, path)
+        else:
+            checks.stage(home, repo, [])
+    doc = checks.staged(home, repo)
+    return {"repo": repo, "checks": [c["argv"] for c in doc["checks"]], "copy": doc["copy"]}
 
 
 def _setup_answered(environ, home, lease, state, option, answers):
@@ -110,6 +114,8 @@ def build(rec, state):
     elif kind == "setup":
         checks = d.get("checks") or []
         lines = ["  " + " ".join(c) for c in checks] or ["  (none found: stage one with `set check: <argv>`)"]
+        if d.get("copy"):
+            lines.append("Copied into each work tree from your checkout: " + ", ".join(d["copy"]))
         text = "Checks janus will run for %s:\n%s\nApprove?" % (
             d.get("repo") or state.get("repo") or "?", "\n".join(lines))
         qs = [render.question("Setup", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
