@@ -43,8 +43,9 @@ def _tmp_in(dirname, suffix):
     return fd, tmp
 
 
-def write_bytes(path, data):
-    """Write atomically: temp file in the same directory, fsync, rename, fsync dir."""
+def write_bytes(path, data, *, durable=True):
+    """Write atomically: temp file in the same directory, rename. durable=True also
+    fsyncs the file and its directory; heartbeats and caches pass False."""
     path = os.fspath(path)
     dirname = os.path.dirname(os.path.abspath(path))
     os.makedirs(dirname, exist_ok=True)
@@ -52,9 +53,13 @@ def write_bytes(path, data):
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        hostos.atomic_replace(tmp, path)
+            if durable:
+                f.flush()
+                os.fsync(f.fileno())
+        if durable:
+            hostos.atomic_replace(tmp, path)
+        else:
+            os.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -63,8 +68,8 @@ def write_bytes(path, data):
         raise
 
 
-def write_text(path, text):
-    write_bytes(path, text.encode("utf-8"))
+def write_text(path, text, *, durable=True):
+    write_bytes(path, text.encode("utf-8"), durable=durable)
 
 
 def dumps(doc):

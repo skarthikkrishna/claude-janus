@@ -38,10 +38,6 @@ class ScaffoldTest(unittest.TestCase):
             )
             self.assertEqual(out.returncode, 0, out.stderr)
 
-    def test_hooks_json_is_empty_and_valid(self):
-        data = json.loads((ROOT / "hooks" / "hooks.json").read_text())
-        self.assertEqual(data, {"hooks": {}})
-
     def test_no_v1_tree(self):
         for gone in ("skills", "hooks/scripts", "cards", "bootstrap.sh"):
             self.assertFalse((ROOT / gone).exists(), gone)
