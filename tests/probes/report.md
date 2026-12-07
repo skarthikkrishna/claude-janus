@@ -55,11 +55,27 @@ Run by the agent at the operator's request, driving a real interactive `claude` 
 
 Also observed: a plugin agent's reply carried an instruction to create a Claude Docs document, most likely from a claude.ai connector's server instructions, so connector instructions appear to reach role agents and count against their start-up budget (spec 8.5, P2 calibration). Notification hooks fired while the dialog waited.
 
+## Operator sheet, desktop surface (P0-06), 2026-12-07, steps 1–7
+
+Run by the operator in a new desktop Code session. Steps 8–12 were not reached: step 7's prompt carried the sheet's `<kit>` placeholder, which the model could not resolve, and it went searching the disk instead. `operator.sh start` now writes `prompts.txt` with every path filled in. Evidence: `evidence/p06-desktop/`; answer payloads also under `fixtures/payloads/2.1.332/ask-user-question-desktop/`. Only the probe session's two session ids appear in the evidence.
+
+| Probe | Answer on desktop |
+|---|---|
+| 0.2 replacement | **Works** with `updatedInput` and no decision: the dialog showed the replaced question. The model noticed the mismatch each time ("the answer doesn't match the question I asked"), so the skill must tell the main session to expect a replaced card. The dialog is announced by a `Notification` hook with `notification_type: permission_prompt`. |
+| 0.2 click, free text | Same shapes as terminal: `answers = {"<question>": "Alpha"}`, `{"<question>": "free text answer"}`. `annotations` is absent. |
+| 0.2 timeout / dismiss | **No timeout seen.** Dismissing **does** fire `PostToolUse`, with the synthetic answer `"[No preference]"`, while the model is told "The user did not answer the questions". Terminal fired nothing. Capture must treat any value that is not an option label as no answer; it cannot rely on `PostToolUse` being absent. |
+| 0.3 | **The row is never present at hook time** (8 prompts; the file did not exist for the first prompt of each session). Typed rows carry `origin.kind: human` with **`promptSource: sdk`** and `entrypoint: claude-desktop`, so `promptSource` differs by surface and only `origin.kind: human` is common. |
+| 0.4 | The model answered "No". Whether the operator saw `PROBE-SYSMSG-4471` is to be recorded by the operator. |
+| 0.11 (hook side only) | The hook saw the same 24 `PATH` entries and the same toolchain as on terminal; the Bash side was not captured (step 7 failed). Desktop hooks had no `SSH_AUTH_SOCK` either. |
+| 0.9 | Not reached. |
+
+Also observed: desktop fires `SubagentStop` for its own internal agents with an empty `agent_type` (five in this short session, some carrying text such as `Blue`), confirming that the `SubagentStop` handler must pass non-janus agents through (spec 7.2).
+
 ## Not run here
 
 | Probe | Why | Where |
 |---|---|---|
 | 0.1 | The operator's alone | `operator-sheet.md` |
-| 0.2, 0.3, 0.4, 0.9, 0.11 on desktop and IDE | Need the operator's hands: the desktop app is the agent's own host, and an IDE accepts clicks only from the agent | `operator-sheet.md` (P0-06) |
+| Desktop steps 7–12 (0.11 Bash side, 0.9, 0.3 cross-session and `/loop`); all of IDE | Need the operator's hands: the desktop app is the agent's own host, and an IDE accepts clicks only from the agent | `operator-sheet.md` (P0-06) |
 | 0.13, gateway half of 0.12 | Need a managed machine and a gateway | P0-07: not available yet as of 2026-12-06 |
 | 0.10, local half of 0.12 | Start of Phase 2 (P2-01) | — |

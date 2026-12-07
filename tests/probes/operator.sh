@@ -45,10 +45,38 @@ EOF
   else
     printf '%s\n' "$base/out" > "$pointer"
   fi
+  ask="Use the AskUserQuestion tool to ask me which colour I prefer, red or blue."
+  cat > "$base/prompts.txt" <<EOF
+Paste each prompt into the probe session, in order. Steps match operator-sheet.md.
+
+1  hello, reply with one word
+2  second typed prompt, reply with one word
+3  probe-sysmsg: did any text containing PROBE-SYSMSG reach you? answer yes or no
+4  $ask
+   (click Alpha)
+5  $ask
+   (choose "Type something" / Other and type: free text answer)
+6  $ask
+   (leave it; if it never closes, dismiss it and note how)
+7  Run this exact shell command and show me its output: python3 $here/kit/plugin/hooks/dump.py --env
+8  Create the file $wt/probe-09.txt containing hello, using the Write tool.
+9  Run the shell command: ls $wt
+10 Use the Agent tool with subagent_type probe:lean and the prompt: write the file $wt/probe-09-agent.txt containing hello, then run ls $wt
+11 Call the Workflow tool with name probe:two-step
+12 /loop 1m reply with the word tick
+   (wait for one tick, then:)
+   Cancel the loop: call CronDelete with the job id you just scheduled.
+EOF
   echo "armed: hooks record into $base/out"
   echo "session directory: $base/work"
-  echo "outside worktree:  $wt"
-  echo "kit plugin:        $here/kit/plugin"
+  echo "prompts to paste:  $base/prompts.txt"
+}
+
+next_evidence() {  # never overwrite an earlier run of the same surface
+  dest="$here/evidence/p06-$surface"
+  n=2
+  while [ -e "$dest" ]; do dest="$here/evidence/p06-$surface-$n"; n=$((n + 1)); done
+  echo "$dest"
 }
 
 finish() {
@@ -59,8 +87,9 @@ finish() {
     echo "== .claude dirs"; find "$base/work" "$base/wt" -name .claude -not -path '*/.git/*'
     echo "== work config"; git -C "$base/work" config --local --list
   } > "$base/out/footprint.txt" 2>&1
-  python3 "$here/kit/sanitise.py" "$base/out" "$here/evidence/p06-$surface"
-  echo "disarmed; evidence in $here/evidence/p06-$surface"
+  dest=$(next_evidence)
+  python3 "$here/kit/sanitise.py" "$base/out" "$dest"
+  echo "disarmed; evidence in $dest"
 }
 
 case $cmd in
