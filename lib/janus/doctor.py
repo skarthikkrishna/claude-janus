@@ -143,6 +143,16 @@ def check_wsl_drive(home_path, *, wsl=None):
     return OK, "state home not on a Windows drive"
 
 
+def check_answer_timeout(environ):
+    from janus import cards
+    where = cards.answer_timeout(environ)
+    if where:
+        return FAIL, ("askUserQuestionTimeout is set in %s: a timed-out dialog cannot be told "
+                      "from a click (probe 0.2), so approval cards are not issued; remove it"
+                      % where)
+    return OK, "no answer timeout set"
+
+
 def run(environ=None, *, out=sys.stdout):
     environ = os.environ if environ is None else environ
     try:
@@ -154,10 +164,11 @@ def run(environ=None, *, out=sys.stdout):
         if checks[0][1][0] == OK:
             checks.append(("Locking", check_locking(root)))
     checks = [("Python", check_python()), ("Plugin", check_plugin(environ=environ)),
-              ("Heartbeats", check_heartbeats(environ))] + checks
+              ("Heartbeats", check_heartbeats(environ)),
+              ("Answer timeout", check_answer_timeout(environ))] + checks
     worst = OK
     for name, (status, text) in checks:
-        out.write("%-4s  %-11s %s\n" % (status, name, text))
+        out.write("%-4s  %-14s %s\n" % (status, name, text))
         if status == FAIL or (status == WARN and worst == OK):
             worst = status
     return 1 if worst == FAIL else 0

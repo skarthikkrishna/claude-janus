@@ -112,6 +112,9 @@ class StateHome:
     def feature(self, slug):
         return FeaturePaths(self, check_name("feature", slug))
 
+    def workspace_ledger(self):
+        return WorkspaceLedgerPaths(self)
+
     def worktree(self, feature, repo):
         return self.path / "wt" / check_name("feature", feature) / check_name("repo", repo)
 
@@ -188,6 +191,23 @@ class FeaturePaths:
 
     def slice_dir(self, n):
         return self.dir / "slices" / str(int(n))
+
+
+class WorkspaceLedgerPaths(FeaturePaths):
+    """The workspace's own ledger, for cards that come before any feature
+    (register, intake). Its names cannot collide with a feature's."""
+
+    def __init__(self, home):
+        self.home, self.slug = home, "workspace"
+        self.dir = home.path / "ledger"
+
+    @property
+    def ledger_lock(self):
+        return self.home.lock_file("workspace-ledger")
+
+    @property
+    def snapshot_cache(self):
+        return self.home.local("snapshots") / ".workspace.json"
 
 
 class PluginData:

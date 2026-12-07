@@ -22,7 +22,12 @@ MAX_NEEDS = 2  # needs_decision / needs_context twice on S parks resize
 LABELS = {
     "setup": ("Approve", "Not now"),
     "diff": ("Approve and commit", "Approve", "Request changes", "Park"),
-    "park": ("Resume", "Abandon"),  # Phase 1: every park reason gets these two (P1-05)
+    "park": ("Resume", "Abandon"),  # default; PARK_LABELS has reason-specific options
+}
+# Reason-specific park options (6.3); Abandon is always last. "{age}" is filled from
+# the park's detail. Reasons not listed get the default pair.
+PARK_LABELS = {
+    "fetch_stale": ("Try again", "Use the base fetched {age} ago", "Abandon"),
 }
 GATE_OF_STAGE = {"setup": "setup", "diff_review": "diff"}
 
@@ -66,7 +71,8 @@ class Refused(Exception):
 def initial():
     return {"feature": None, "slug": None, "size": None, "repo": None, "stage": None,
             "park": None, "attempt": 0, "needs": 0, "cards": {}, "orders": {},
-            "authorised": None, "commit_requested": False, "ship": {}, "seq": 0}
+            "authorised": None, "commit_requested": False, "ship": {}, "seq": 0,
+            "park_choice": None}
 
 
 def _card(state, gate):
@@ -83,12 +89,15 @@ def apply(state, ev):
     elif name == "card_issued":
         c = _card(state, d["gate"])
         c.update(epoch=d["epoch"], status="issued", kind=d["kind"], labels=list(d["labels"]),
-                 tool_use_id=None, option=None)
+                 detail=d.get("detail") or {}, tool_use_id=None, option=None, hash=None,
+                 artifacts={}, seq=ev.get("seq", state["seq"]))
     elif name == "card_shown":
         c = _card(state, d["gate"])
-        c.update(status="shown", tool_use_id=d["tool_use_id"], shown_epoch=c["epoch"])
+        c.update(status="shown", tool_use_id=d["tool_use_id"], shown_epoch=c["epoch"],
+                 hash=d.get("hash"), artifacts=d.get("artifacts") or {})
     elif name == "card_answered":
-        _card(state, d["gate"]).update(status="answered", option=d["option"])
+        _card(state, d["gate"]).update(status="answered", option=d["option"],
+                                       answers=d.get("answers") or {})
     elif name == "card_unanswered":
         _card(state, d["gate"])["status"] = "unanswered"
     elif name == "card_voided":
@@ -121,6 +130,10 @@ def apply(state, ev):
         state["park"] = {"reason": d["reason"], "stage": state["stage"]}
     elif name in ("resumed", "abandoned"):
         state["park"] = None
+        if name == "resumed":
+            state["park_choice"] = d.get("option")
+    elif name == "prepared":
+        state["park_choice"] = None
     if "stage" in d and name != "parked":
         state["stage"] = d["stage"]
     return state
@@ -140,10 +153,15 @@ def live_orders(state):
     return [t for t, o in state["orders"].items() if o["status"] == "released"]
 
 
-def _issue(state, gate):
+def _issue(state, gate, *, kind=None, labels=None, detail=None):
     epoch = state["cards"].get(gate, {}).get("epoch", 0) + 1
-    return event("card_issued", {"gate": gate, "epoch": epoch, "kind": gate,
-                                 "labels": list(LABELS[gate])})
+    return event("card_issued", {"gate": gate, "epoch": epoch, "kind": kind or gate,
+                                 "labels": list(labels or LABELS[gate]), "detail": detail or {}})
+
+
+def park_labels(reason, detail=None):
+    labels = PARK_LABELS.get(reason, LABELS["park"])
+    return [l.replace("{age}", str((detail or {}).get("age", "?"))) for l in labels]
 
 
 def _enter(state, stage, attempt=None):
@@ -183,13 +201,13 @@ def intake_small(state, *, feature_id, slug, repo, checks_approved, text=""):
     return [created] + _enter(after, stage)
 
 
-def prepared(state, *, repo, ok, reason=None):
+def prepared(state, *, repo, ok, reason=None, detail=None):
     _require_stage(state, "prepare")
     if ok:
         return _move(state, event("prepared", {"repo": repo, "stage": "build"}), "build")
     if reason not in ("fetch_stale", "env_blocked"):
         raise Refused("prepare can park only fetch_stale or env_blocked")
-    return park(state, reason)
+    return park(state, reason, detail)
 
 
 def release_order(state, tok, agent_id):
@@ -245,13 +263,15 @@ def commit_failed(state, *, repo, excerpt_hash):
         park(state, "commit_failed")
 
 
-def park(state, reason):
+def park(state, reason, detail=None):
     _require_live(state)
     if reason not in PARK_REASONS:
         raise Refused("unknown park reason %r" % reason)
     if state["park"] is not None:
         raise Refused("already parked (%s)" % state["park"]["reason"])
-    return [event("parked", {"reason": reason})] + [_issue(state, "park")]
+    detail = dict(detail or {}, reason=reason, stage=state["stage"])
+    return [event("parked", {"reason": reason})] + \
+        [_issue(state, "park", labels=park_labels(reason, detail), detail=detail)]
 
 
 def _move(state, ev, stage):
@@ -265,58 +285,107 @@ def _copy(state):
 
 
 # --- cards (spec 9.2) -----------------------------------------------------------
-
-def pending_gate(state):
-    """The gate whose card the main session must show now, if any."""
-    if state["feature"] is None or state["stage"] in TERMINAL:
-        return None
-    gate = current_gate(state)
-    if gate and state["cards"].get(gate, {}).get("status") in ("issued", "shown"):
-        return gate
-    return None
-
+# A gate is a named card slot. Machine gates (setup, diff, park) move the stage;
+# any other gate (register, intake, confirm, ...) is generic: answering it records
+# card_answered and gate_passed, and the caller acts on the option.
 
 def current_gate(state):
+    if state["feature"] is None or state["stage"] in TERMINAL:
+        return None
     return "park" if state["park"] else GATE_OF_STAGE.get(state["stage"])
 
 
-def reissue_card(state):
-    """On the operator's next prompt: a card that went unanswered or was voided is
-    issued again with a new epoch. Silence never re-asks by itself (spec 6.3)."""
-    _require_live(state)
-    gate = current_gate(state)
-    if not gate or state["cards"].get(gate, {}).get("status") not in ("unanswered", "voided"):
-        raise Refused("no card to re-issue")
-    return [_issue(state, gate)]
+def pending_gate(state):
+    """The gate whose card the main session must show now, if any: the machine's
+    current gate first, else the most recently issued generic card."""
+    live = {g: c for g, c in state["cards"].items() if c.get("status") in ("issued", "shown")}
+    cur = current_gate(state)
+    if cur in live:
+        return cur
+    generic = [(c.get("seq", 0), g) for g, c in live.items() if g not in ON_ANSWER]
+    return max(generic)[1] if generic else None
 
 
-def show_card(state, tool_use_id):
-    gate = pending_gate(state)
+def issue_card(state, gate, *, kind, labels, detail=None):
+    """Issue a generic card (register, intake, confirm, ...)."""
+    if gate in ON_ANSWER:
+        raise Refused("%s cards are issued by the machine" % gate)
+    if state["cards"].get(gate, {}).get("status") in ("issued", "shown"):
+        raise Refused("a %s card is already pending" % gate)
+    return [_issue(state, gate, kind=kind, labels=labels, detail=detail)]
+
+
+def reissue_card(state, gate=None):
+    """On the operator's next prompt: a card that went unanswered, was voided, or was
+    shown and dismissed with no answer coming back (terminal) is issued again with a
+    new epoch. Silence never re-asks by itself (spec 6.3)."""
+    candidates = [gate] if gate else ([current_gate(state)] if current_gate(state) else []) + \
+        sorted(g for g in state["cards"] if g not in ON_ANSWER)
+    for g in candidates:
+        c = state["cards"].get(g) if g else None
+        if c and c.get("status") in ("unanswered", "voided", "shown"):
+            if g in ON_ANSWER and g != current_gate(state):
+                continue
+            labels = park_labels(state["park"]["reason"], c.get("detail")) if g == "park" \
+                else c["labels"]
+            return [_issue(state, g, kind=c["kind"], labels=labels, detail=c.get("detail"))]
+    raise Refused("no card to re-issue")
+
+
+def show_card(state, tool_use_id, *, hash=None, artifacts=None, gate=None):
+    gate = gate or pending_gate(state)
     if gate is None:
         raise Refused("no card is pending")
-    if state["cards"][gate]["status"] == "shown":
-        raise Refused("card already shown")
-    return [event("card_shown", {"gate": gate, "tool_use_id": tool_use_id})]
+    c = state["cards"].get(gate) or {}
+    if c.get("status") != "issued":
+        raise Refused("the %s card is not waiting to be shown (%s)" % (gate, c.get("status")))
+    return [event("card_shown", {"gate": gate, "tool_use_id": tool_use_id, "hash": hash,
+                                 "artifacts": artifacts or {}})]
 
 
-def answer_card(state, tool_use_id, option):
-    """PostToolUse(AskUserQuestion). Returns card_answered plus the transition, or
-    card_unanswered; never passes a gate without card_shown for this tool_use_id."""
-    gate = pending_gate(state)
-    c = state["cards"].get(gate) if gate else None
-    if not c or c["status"] != "shown" or c.get("tool_use_id") != tool_use_id:
+def shown_gate(state, tool_use_id):
+    for g, c in state["cards"].items():
+        if c.get("status") == "shown" and c.get("tool_use_id") == tool_use_id:
+            return g
+    return None
+
+
+NO_ANSWER = (None, "", "[No preference]")
+
+
+def answer_card(state, tool_use_id, option, *, answers=None, artifacts_now=None):
+    """PostToolUse(AskUserQuestion). Returns card_answered plus what follows, or
+    card_unanswered / card_voided; never passes a gate without card_shown for this
+    tool_use_id. Free text never approves."""
+    gate = shown_gate(state, tool_use_id)
+    if gate is None:
         raise Refused("no card was shown for %s" % tool_use_id)
+    c = state["cards"][gate]
     if c.get("shown_epoch") != c["epoch"]:
-        return [event("card_voided", {"gate": gate})]
-    if option in (None, "", "[No preference]"):
+        return [event("card_voided", {"gate": gate, "why": "epoch"})]
+    if artifacts_now is not None and artifacts_now != c.get("artifacts", {}):
+        return [event("card_voided", {"gate": gate, "why": "artifact changed"})]
+    if option in NO_ANSWER:
         return [event("card_unanswered", {"gate": gate})]
     if option not in c["labels"]:
         option = "Request changes" if "Request changes" in c["labels"] else None
         if option is None:  # free text where no change request exists: no answer
-            return [event("card_unanswered", {"gate": gate})]
-    answered = event("card_answered", {"gate": gate, "tool_use_id": tool_use_id, "option": option})
+            return [event("card_unanswered", {"gate": gate, "why": "free text"})]
+    answered = event("card_answered", {"gate": gate, "tool_use_id": tool_use_id,
+                                       "option": option, "answers": answers or {}})
     after = apply(_copy(state), answered)
-    return [answered] + ON_ANSWER[gate](after, option)
+    if gate in ON_ANSWER:
+        if gate != current_gate(state):
+            raise Refused("the %s card no longer applies" % gate)
+        return [answered] + ON_ANSWER[gate](after, option)
+    return [answered, event("gate_passed", {"gate": gate, "option": option})]
+
+
+def answer_cause(gate, option):
+    """The TABLE cause for a card answer: every park option but Abandon resumes."""
+    if gate == "park" and option != "Abandon":
+        return "card:Resume"
+    return "card:%s" % option
 
 
 def _on_setup(state, option):
@@ -344,12 +413,13 @@ def _on_park(state, option):
     if option == "Abandon":
         return [event("gate_passed", {"gate": "park", "option": option}),
                 event("abandoned", {"stage": "abandoned"})]
-    resumed = event("resumed", {"reason": state["park"]["reason"], "stage": stage})
+    resumed = event("resumed", {"reason": state["park"]["reason"], "stage": stage,
+                                "option": option})
     out = [event("gate_passed", {"gate": "park", "option": option}), resumed]
     after = apply(_copy(state), resumed)
     # re-enter the stage: a fresh card for a gate stage; a fresh order in build
     if stage in GATE_OF_STAGE:
-        out += _enter(after, stage)
+        out += _enter(after, stage)  # a fresh card for the stage's gate
     elif stage == "build" and not after["authorised"]:
         n = after["attempt"] + 1
         ev = event("changes_requested", {"attempt": n, "stage": "build"})

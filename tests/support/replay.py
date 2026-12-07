@@ -235,9 +235,16 @@ def _type(v):
             dict: "dict"}.get(type(v), type(v).__name__)
 
 
+MAP_PATHS = {"$.tool_response.answers", "$.tool_input.answers"}  # keys are data, not schema
+
+
 def shape_diff(ref, got, where="$"):
     """Differences in keys and value types between a fixture and a built payload."""
     out = []
+    if where in MAP_PATHS:
+        if not isinstance(got, dict) or not all(isinstance(v, str) for v in got.values()):
+            return ["%s: must map question text to a string" % where]
+        return []
     if _type(ref) != _type(got):
         if {_type(ref), _type(got)} != {"int", "float"}:
             return ["%s: type %s, fixture has %s" % (where, _type(got), _type(ref))]

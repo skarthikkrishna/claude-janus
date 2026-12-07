@@ -1,0 +1,248 @@
+"""Cards (spec 9): construction, show, capture, epochs, void (P1-13).
+
+A card is issued as a ledger event (gate, epoch, kind, labels, detail). Its
+content is built when the main session calls AskUserQuestion: PreToolUse builds
+it from the issued record and live state, stores it under local/cards/, appends
+card_shown with the card's hash and the artifact hashes it is about, and replaces
+the tool's input with it (updatedInput only: with `allow` the dialog is skipped,
+probe 0.2). PostToolUse accepts the answer only if the tool input is the card
+that was shown, the artifacts still hash the same, and the value is one of the
+card's labels; free text never approves; no answer leaves the gate pending.
+
+Cards before any feature (register, intake) live in the workspace ledger.
+"""
+import hashlib
+import json
+import os
+
+from janus import ledger, machine, paths, render, store
+from janus.hook.decision import Decision
+
+# gate -> fn(environ, home, state) -> {name: hash}: what a card is about. A change
+# between show and answer voids the card (9.3). Diff and setup artifacts arrive
+# with their tasks (P1-14, P1-17/P1-20).
+ARTIFACTS = {}
+# generic gate -> fn(environ, home, lease, option, answers): acts on an answer
+# (register: P1-20, intake: P1-20, confirm: per verb).
+ON_ANSWER = {}
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def file_hash(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def _register_artifacts(environ, home, state):
+    from janus import workspace
+    return {"draft": file_hash(workspace.draft_path(home))}
+
+
+ARTIFACTS["register"] = _register_artifacts
+
+
+# --- construction (9.1) ---------------------------------------------------------
+
+def build(rec, state):
+    """The tool input for an issued card record."""
+    kind, d, labels = rec["kind"], rec.get("detail") or {}, rec["labels"]
+    opts = lambda ls, desc=None: [(l, (desc or {}).get(l, "")) for l in ls]
+    if kind == "register":
+        from janus import render as r
+        text = "Janus found these repositories:\n%s\nRegister them?" % r.digest_repos(d.get("rows", []))
+        qs = [render.question("Register", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
+    elif kind == "intake":
+        text = "New change: %s\nHow big is it?" % render.clip(d.get("text", ""), 400)
+        if d.get("repo"):
+            text += " (repo %s)" % d["repo"]
+        small = "One repo, a few files." + (" Recommended." if d.get("recommend") != "Feature" else "")
+        feature = "Planned in slices, with a spec." + (
+            " Recommended." if d.get("recommend") == "Feature" else "")
+        qs = [render.question("Size", text, opts(labels, {"Small fix": small, "Feature": feature})),
+              render.question("Preset", "How much rigour?", opts(["Standard", "Prototype", "Strict"], {
+                  "Standard": "Recommended.", "Strict": "Adds a judge on small fixes."})),
+              render.question("Delegation", "May janus decide reversible things for you?",
+                              opts(["Ask me", "Decide reversible things for me"]))]
+        if d.get("in_place_branch"):
+            qs.append(render.question("Where", "Where should the change be made?",
+                                      opts(["Here, on %s" % d["in_place_branch"], "New worktree"])))
+    elif kind == "setup":
+        checks = d.get("checks") or []
+        lines = ["  " + " ".join(c) for c in checks] or ["  (none found: stage one with `set check: <argv>`)"]
+        text = "Checks janus will run for %s:\n%s\nApprove?" % (d.get("repo", "?"), "\n".join(lines))
+        qs = [render.question("Setup", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
+    elif kind == "diff":
+        text = render.digest_diff(d.get("files", []), d.get("branch", "?"), d.get("message", ""))
+        qs = [render.question("Diff", render.clip(text + "\nApprove this change?",
+                                                  render.MAX_QUESTION_CHARS), opts(labels))]
+    elif kind == "park":
+        detail = d.get("text", "")
+        if "age" in d:
+            detail = (detail + "\n" if detail else "") + "Last good fetch: %s ago." % d["age"]
+        text = render.digest_park(d.get("reason", "?"), d.get("stage", "?"), detail)
+        qs = [render.question("Parked", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
+    elif kind == "confirm":
+        qs = [render.question("Confirm", render.clip(d.get("text", "Confirm?"), render.MAX_QUESTION_CHARS),
+                              opts(labels))]
+    else:
+        raise render.RenderError("unknown card kind %r" % kind)
+    doc = render.tool_input(qs)
+    if [o["label"] for o in doc["questions"][0]["options"]] != list(labels):
+        raise render.RenderError("first question's labels must be the issued labels")
+    return doc
+
+
+# --- where cards live -----------------------------------------------------------
+
+def ledgers(environ, lease):
+    """(id, Ledger) for the bound feature's ledger, then the workspace ledger."""
+    from janus import session
+    home = session.home_of(lease, environ)
+    out = []
+    if lease.get("feature"):
+        out.append((lease["feature"], ledger.Ledger(home.feature(lease["feature"]),
+                                                     fold=machine.FOLD)))
+    out.append(("_workspace", ledger.Ledger(home.workspace_ledger(), fold=machine.FOLD)))
+    return home, out
+
+
+def card_file(home, lid, gate, epoch):
+    return home.local("cards") / ("%s-%s-%d.json" % (lid.strip("_"), gate, epoch))
+
+
+def issue_generic(home, gate, kind, labels, detail=None, *, feature=None, session=None):
+    """Issue a generic card (register, intake, confirm) from a hook."""
+    fp = home.feature(feature) if feature else home.workspace_ledger()
+    L = ledger.Ledger(fp, fold=machine.FOLD, session=session)
+    return L.transact(lambda st: machine.issue_card(st, gate, kind=kind, labels=labels,
+                                                    detail=detail))
+
+
+# --- show (PreToolUse) ------------------------------------------------------------
+
+def show(payload, ctx, lease):
+    sid, tid = payload.get("session_id"), payload.get("tool_use_id")
+    home, lgs = ledgers(ctx.environ, lease)
+    for lid, L in lgs:
+        st = L.view().state
+        gate = machine.pending_gate(st)
+        if gate is None:
+            continue
+        rec = st["cards"][gate]
+        if rec["status"] == "shown":
+            return Decision.deny("janus: the %s card is already on screen; the operator answers "
+                                 "it. Wait." % gate)
+        doc = build(rec, st)
+        canon = render.canonical(doc)
+        arts = ARTIFACTS.get(gate, lambda *a: {})(ctx.environ, home, st)
+        epoch = rec["epoch"]
+
+        def guard(state, gate=gate, epoch=epoch):
+            c = state["cards"].get(gate) or {}
+            if c.get("status") != "issued" or c.get("epoch") != epoch:
+                raise machine.Refused("the %s card changed while it was being shown" % gate)
+            return machine.show_card(state, tid, hash=_sha(canon), artifacts=arts, gate=gate)
+        L.session, L.actor = sid, "main"
+        try:
+            L.transact(guard)
+        except machine.Refused as e:
+            return Decision.deny("janus: %s. Run `janus next`." % e)
+        # side file after its event (5.3)
+        store.write_text(card_file(home, lid, gate, epoch), canon)
+        return Decision.rewrite(doc)
+    return Decision.deny("janus: no janus card is pending. Run `janus next <feature>` for the "
+                         "next action.")
+
+
+# --- capture (PostToolUse) --------------------------------------------------------
+
+def capture(payload, ctx, lease):
+    tid = payload.get("tool_use_id")
+    home, lgs = ledgers(ctx.environ, lease)
+    for lid, L in lgs:
+        st = L.view().state
+        gate = machine.shown_gate(st, tid)
+        if gate is None:
+            continue
+        rec = st["cards"][gate]
+        try:
+            stored = card_file(home, lid, gate, rec["epoch"]).read_text()
+        except OSError:
+            stored = None
+        shown_input = payload.get("tool_input") or {}
+        resp = payload.get("tool_response") or {}
+        L.session, L.actor = payload.get("session_id"), "main"
+        try:
+            same = stored is not None and render.canonical(shown_input) == stored and \
+                _sha(stored) == rec.get("hash")
+        except render.RenderError:
+            same = False
+        if not same:  # a question janus did not put on screen cannot pass a gate (7.3)
+            L.transact(lambda s, g=gate: [ledger.event("card_unanswered",
+                                                       {"gate": g, "why": "not the card shown"})]
+                       if machine.shown_gate(s, tid) == g else None)
+            return Decision(status=_status(ctx, payload, "janus: that answer was not to the card "
+                                           "janus showed; nothing recorded"))
+        doc = json.loads(stored)
+        answers = resp.get("answers") if isinstance(resp.get("answers"), dict) else {}
+        q0 = doc["questions"][0]["question"]
+        option = answers.get(q0)
+        by_header = {q["header"]: answers.get(q["question"]) for q in doc["questions"]}
+        arts_now = ARTIFACTS.get(gate, lambda *a: {})(ctx.environ, home, st)
+        try:
+            evs = L.transact(lambda s: machine.answer_card(s, tid, option, answers=by_header,
+                                                           artifacts_now=arts_now))
+        except machine.Refused as e:
+            return Decision(status=_status(ctx, payload, "janus: answer not recorded: %s" % e))
+        names = [e["ev"] for e in evs]
+        if "card_answered" in names and gate in ON_ANSWER:
+            ON_ANSWER[gate](ctx.environ, home, lease, evs[0]["data"]["option"], by_header)
+        return Decision(status=_status(ctx, payload, "janus: %s card: %s" % (
+            gate, evs[0]["data"].get("option") or names[0].replace("card_", ""))))
+    return Decision()
+
+
+def _status(ctx, payload, line):
+    return render.status_message(render.surface(ctx.environ, payload.get("transcript_path")), line)
+
+
+# --- re-ask on the operator's next prompt ---------------------------------------------
+
+def reissue_on_prompt(environ, lease, session_id):
+    """6.3: an unanswered, voided or dismissed card is issued again only when the
+    operator sends a prompt. Returns the gate re-issued, or None."""
+    home, lgs = ledgers(environ, lease)
+    for lid, L in lgs:
+        L.session = session_id
+        try:
+            evs = L.transact(lambda s: machine.reissue_card(s))
+        except machine.Refused:
+            continue
+        if evs:
+            return evs[0]["data"]["gate"]
+    return None
+
+
+# --- the answer-timeout setting (9.2) ---------------------------------------------------
+
+MANAGED_SETTINGS = ("/etc/claude-code/managed-settings.json",
+                    "/Library/Application Support/ClaudeCode/managed-settings.json")
+
+
+def answer_timeout(environ):
+    """Where askUserQuestionTimeout is set (user or managed settings), else None."""
+    cfg = environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    for p in [os.path.join(cfg, "settings.json")] + list(MANAGED_SETTINGS):
+        try:
+            with open(p, encoding="utf-8") as f:
+                if json.load(f).get("askUserQuestionTimeout"):
+                    return p
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None

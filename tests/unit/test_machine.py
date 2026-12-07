@@ -277,11 +277,12 @@ class PropertyTest(unittest.TestCase):
                          and x["data"]["tool_use_id"] == tid and x["data"]["gate"] == e["data"]["gate"]]
                 self.assertTrue(shown, ctx)
                 self.assertIn(answered[-1]["data"]["option"],
-                              machine.LABELS[e["data"]["gate"]], ctx)
+                              before["cards"][e["data"]["gate"]]["labels"], ctx)
         # 4. every move is a row of TABLE
         b, after = self.where(before), self.where(st)
-        cause = {"answer": "card:%s" % next((e["data"]["option"] for e in evs
-                                             if e["ev"] == "card_answered"), "")}.get(name, name)
+        ans = next((e["data"] for e in evs if e["ev"] == "card_answered"), None)
+        cause = (machine.answer_cause(ans["gate"], ans["option"]) if ans else "card:") \
+            if name == "answer" else name
         if name in ("show", "reissue") or (name == "answer" and cause == "card:"):
             self.assertEqual(b, after, ctx)
             return

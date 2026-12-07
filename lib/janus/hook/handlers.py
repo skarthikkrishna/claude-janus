@@ -12,9 +12,11 @@ def _lease(payload, ctx):
 
 
 def user_prompt_submit(payload, ctx):
-    text = session.parse_janus(payload.get("prompt"))
-    if text is None or payload.get("agent_id"):
+    if payload.get("agent_id"):
         return Decision()
+    text = session.parse_janus(payload.get("prompt"))
+    if text is None:
+        return _bound_prompt(payload, ctx)
     sid = paths.check_session(payload.get("session_id"))
     b = session.bind(ctx.environ, sid, text, cwd=payload.get("cwd"))
     from janus import machine, render
@@ -23,6 +25,34 @@ def user_prompt_submit(payload, ctx):
         line = render.status_line(b.state, machine.next_action(b.state).text)
     where = render.surface(ctx.environ, payload.get("transcript_path"))
     return Decision(context="janus: " + b.message, status=render.status_message(where, line))
+
+
+def _bound_prompt(payload, ctx):
+    """A prompt that is not /janus in a bound session: re-issue a card left without an
+    answer (6.3) and name the next action. Platform-wrapped prompts (a finishing
+    background agent, 7.4) re-ask nothing."""
+    lease = _lease(payload, ctx)
+    if not lease or lease.get("state") != "active":
+        return Decision()
+    from janus import cards, ledger, machine
+    prompt = (payload.get("prompt") or "").lstrip()
+    if not prompt.startswith("<"):
+        cards.reissue_on_prompt(ctx.environ, lease, payload.get("session_id"))
+    if not lease.get("feature"):
+        return Decision()
+    st = ledger.Ledger(session.home_of(lease, ctx.environ).feature(lease["feature"]),
+                       fold=machine.FOLD).view().state
+    return Decision(context="janus next: %s" % machine.next_action(st).text)
+
+
+def post_tool_use(payload, ctx):
+    if payload.get("agent_id") or payload.get("tool_name") != "AskUserQuestion":
+        return Decision()
+    lease = _lease(payload, ctx)
+    if not lease:
+        return Decision()
+    from janus import cards
+    return cards.capture(payload, ctx, lease)
 
 
 def session_start(payload, ctx):
@@ -37,6 +67,9 @@ def pre_tool_use(payload, ctx):
     if lease and lease.get("state") == "detached":
         return Decision.deny("janus: this session's lease is detached; type /janus to re-bind. "
                              "Stop now.")
+    if lease and not payload.get("agent_id") and payload.get("tool_name") == "AskUserQuestion":
+        from janus import cards
+        return cards.show(payload, ctx, lease)
     if lease and payload.get("agent_id"):
         # an agent in a bound session: the fences decide; their worktree and draft
         # directory sit under the janus root, so the state-home rule comes after
@@ -91,6 +124,7 @@ DEFAULT = {
     "UserPromptSubmit": user_prompt_submit,
     "SessionStart": session_start,
     "PreToolUse": pre_tool_use,
+    "PostToolUse": post_tool_use,
     "SubagentStart": subagent_start,
     "SubagentStop": subagent_stop,
 }
