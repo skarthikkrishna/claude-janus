@@ -85,12 +85,22 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
         spec.update(planning.planner_spec(home, state, tok, kind, draft_dir(home, tok),
                                           home.feature(state["slug"]).dir),
                     previous=None, owns=[], new=[])
+    elif t["role"] == "cartographer":
+        from janus import planning
+        spec.update(planning.cartographer_spec(home, state, tok, draft_dir(home, tok)))
     elif t["role"] == "reviewer":
         from janus import planning
         kind = (state["orders"].get(tok) or {}).get("kind") or "challenge"
         spec.update(planning.reviewer_spec(home, state, tok, draft_dir(home, tok),
                                            home.feature(state["slug"]).dir, kind=kind))
-    if t["role"] in ("planner", "reviewer") and state.get("stage") in machine.F_STAGES:
+    if t["role"] == "builder" and state.get("repo"):  # 13.4: cards, stale lines withheld
+        try:
+            from janus import knowledge, planning
+            checkout, commit = planning.base_commit(home, state, state["repo"])
+            spec["rules"] = knowledge.rules_for_order(home, state["repo"], checkout, commit)
+        except (LookupError, gitx.GitError):
+            spec["rules"] = []
+    if t["role"] in ("planner", "reviewer", "cartographer") and state.get("stage") in machine.F_STAGES:
         spec["worktree"] = "none yet; read code at the base with janus show / janus grep"
     try:
         return compiler.compile_order(spec)

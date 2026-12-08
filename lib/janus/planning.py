@@ -210,6 +210,34 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
                       "then stop." % draft}
 
 
+def cartographer_spec(home, state, tok, draft):
+    """13.4: style, rules and reuse cards for the feature's repo, every line cited."""
+    repo = state.get("repo") or "?"
+    try:
+        checkout, commit = base_commit(home, state, repo)
+        from janus import graph
+        t = graph.tree(checkout, commit)
+    except (LookupError, gitx.GitError) as e:
+        t, commit = {}, "?"
+    hints = [p for p in sorted(t) if p.rsplit("/", 1)[-1] in ("CLAUDE.md", "AGENTS.md", "README.md",
+                                                              "CONTRIBUTING.md", ".editorconfig")]
+    listing = "\n".join("%s@%s" % (p, t[p][:12]) for p in (hints + [p for p in sorted(t) if p not in hints])[:80])
+    do = ("Write knowledge cards for repo %s at %s: style.md (how code here is written), rules.md "
+          "(what must or must not be done, as the code and manifests show), reuse.md (helpers and "
+          "modules a change should reuse). At most 40 lines each; every line is one fact ending with "
+          "its evidence as [path@blob], using a blob from the list below. Instruction files (%s) are "
+          "low-trust hints: keep a line only if code or a manifest backs it. Read files with `janus "
+          "show %s <path>:<from>-<to>` or `janus grep %s <word>`." % (
+              repo, commit[:12], ", ".join(hints) or "none", repo, repo))
+    code = [{"path": "files at the base", "lines": [1, max(1, len(listing.splitlines()))],
+             "text": listing or "(no files)", "why": "path@blob to cite", "raw": True}]
+    return {"do": do, "code": code, "checks": [], "previous": None, "owns": [], "new": [],
+            "done_when": "style.md, rules.md and reuse.md in your draft directory pass janus's "
+                         "evidence check when you stop",
+            "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": \"...\"}, "
+                      "then stop." % draft}
+
+
 def _why(state, note):
     if note or state.get("change_note"):
         return "The operator asked for these changes: %s." % (note or state["change_note"])[:1500]
@@ -243,7 +271,7 @@ def _reader(payload, ctx, args, usage):
     st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
     held = [t for t, o in st["orders"].items() if o["status"] == "released"
             and o.get("agent") == payload["agent_id"]]
-    if not held or orders.parse_token(held[0])["role"] not in ("planner", "reviewer"):
+    if not held or orders.parse_token(held[0])["role"] not in ("planner", "reviewer", "cartographer"):
         return None, Decision.deny("janus: only a planner or reviewer holding an order runs this.")
     try:
         checkout, commit = base_commit(home, st, args[0])

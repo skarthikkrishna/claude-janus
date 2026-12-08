@@ -89,6 +89,13 @@ def _prepare(environ, home, L, st, lease):
     provision.provision(environ, home, L, repo_id, base, fetched_at=fetched_at)
     after = L.view().state
     if after["stage"] == "build":
+        try:  # 4.9 step 2, 13.4: commands and tests cards, the first time a feature touches it
+            from janus import knowledge
+            if not knowledge.card_path(home, repo_id, "commands").exists():
+                knowledge.derive(home, repo_id, provision.checkout_of(home, repo_id),
+                                 after["bases"][repo_id]["commit"])
+        except Exception:
+            pass  # cards are hints; a failure here must not stop the preparation
         branch, _ = provision.branch_for(home, repo_id, after["slug"])
         b = after["bases"].get(repo_id, {})
         if provision.in_place(after):

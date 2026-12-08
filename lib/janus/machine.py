@@ -201,6 +201,7 @@ def apply(state, ev):
                      text=d.get("text", ""), preset=d.get("preset", "standard"),
                      task=d.get("task"), mode=d.get("mode") or "worktree",
                      delegation=d.get("delegation") or "Ask me",
+                     knowledge_missing=bool(d.get("knowledge_missing")),
                      in_place_branch=d.get("in_place_branch"))
         state["ship"] = {d["repo"]: "none"} if d.get("repo") else {}
     elif name == "card_issued":
@@ -282,7 +283,8 @@ def apply(state, ev):
         state.update(message_hash=d.get("hash"), message_first_line=d.get("first_line"))
     elif name == "rotation_required":
         state["rotation_required"] = True
-    elif name == "value_set" and d.get("field") in ("budget_ack", "economy_only", "conductor_drift"):
+    elif name == "value_set" and d.get("field") in ("budget_ack", "economy_only", "conductor_drift",
+                                                    "knowledge_missing"):
         state[d["field"]] = d.get("value")
     elif name == "value_set" and d.get("field") == "commit_withheld":
         state["commit_withheld"] = d.get("why") or "withheld"
@@ -1200,7 +1202,7 @@ ON_ANSWER = {"setup": _on_setup, "diff": _on_diff, "park": _on_park, "hand_edit"
 
 # --- feature path (6.2) through the plan card -------------------------------------
 
-FEATURE_KINDS = SPEC_KINDS + DESIGN_KINDS + ("challenge",)
+FEATURE_KINDS = SPEC_KINDS + DESIGN_KINDS + ("challenge", "knowledge")
 
 
 def feature_token(state, letter):
@@ -1213,7 +1215,8 @@ def feature_token(state, letter):
 
 
 def _role_order(state, kind, note=None):
-    data = {"token": feature_token(state, "r" if kind == "challenge" else "p"), "kind": kind,
+    letter = {"challenge": "r", "knowledge": "c"}.get(kind, "p")
+    data = {"token": feature_token(state, letter), "kind": kind,
             "repo": state.get("repo")}
     if note:
         data["note"] = note
@@ -1225,13 +1228,14 @@ def _redraft_kind(state):
 
 
 def intake_feature(state, *, feature_id, slug, repo=None, text="", preset="standard",
-                   delegation="Ask me"):
+                   delegation="Ask me", knowledge_missing=False):
     """Intake card answered `Feature` (6.2): stage spec, the planner's order."""
     if state["feature"] is not None:
         raise Refused("feature already exists")
     created = event("feature_created", {"id": feature_id, "slug": slug, "size": "feature",
                                         "repo": repo, "text": text, "preset": preset,
-                                        "delegation": delegation, "task": None, "stage": "spec"})
+                                        "delegation": delegation, "task": None, "stage": "spec",
+                                        "knowledge_missing": bool(knowledge_missing)})
     return [created] + _role_order(apply(_copy(state), created), "spec")
 
 
@@ -1251,6 +1255,9 @@ def _feature_next(state, kind, data):
     """What follows a planner or reviewer draft that was ingested (`done`)."""
     if kind == "spec":
         return _role_order(state, "challenge") if _challenge_on(state) else _approval_card(state)
+    if kind == "knowledge":  # cards ingested: the planner designs with them
+        done = event("value_set", {"field": "knowledge_missing", "value": False})
+        return [done] + _role_order(apply(_copy(state), done), "design")
     if kind == "challenge":
         card = data.get("card") or {}
         if card.get("labels"):  # admitted items to ask (P3-03, P3-04)
@@ -1459,6 +1466,8 @@ def _on_spec(state, option):
                                    "stage": "design"})
     opened = event("slice_opened", {"slice": 1})
     after = apply(apply(_copy(state), passed), opened)
+    if state.get("knowledge_missing"):  # 13.4: the cartographer first, once per repo
+        return [passed, opened] + _role_order(after, "knowledge")
     return [passed, opened] + _role_order(after, "design")
 
 

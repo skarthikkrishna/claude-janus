@@ -238,8 +238,11 @@ def _start_feature(environ, home, lease, answers, sid, text, repo):
     delegation = answers.get("Delegation") or "Ask me"
     fp = home.feature(slug)
     L = ledger.Ledger(fp, fold=machine.FOLD, session=sid, actor="main")
+    from janus import knowledge
+    missing = not knowledge.has_cartographer_cards(home, repo)
     L.transact(lambda s: machine.intake_feature(s, feature_id=fid, slug=slug, repo=repo,
-                                                text=text, preset=preset, delegation=delegation))
+                                                text=text, preset=preset, delegation=delegation,
+                                                knowledge_missing=missing))
     store.write_json(fp.dir / "feature.json", "feature", {
         "id": fid, "slug": slug, "size": "feature", "preset": preset, "repos": {},
         "delegation": {"standing": [] if delegation == "Ask me" else ["reversible"]}})
