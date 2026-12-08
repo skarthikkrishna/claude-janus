@@ -3,7 +3,9 @@
 #   run.sh <name> <prompt> [claude args...]
 # Env: PROBE_ROOT (default ${TMPDIR:-/tmp}/janus-probes), PROBE_CONTROL (control.json
 # to install), PROBE_MODEL (default haiku), PROBE_BUDGET (USD, default 0.50),
-# PROBE_SETUP (sh snippet run inside the work repo before the session).
+# PROBE_SETUP (sh snippet run inside the work repo before the session), PROBE_CLEAN_ENV=1
+# (start claude with only HOME, PATH, TERM: a session nested in another inherits
+# variables that, among other things, stop instruction files from loading).
 # Raw output stays in $PROBE_ROOT/<name>/out; sanitise.py copies it into tests/.
 set -eu
 [ $# -ge 2 ] || { echo "usage: run.sh <name> <prompt> [claude args...]" >&2; exit 2; }
@@ -26,7 +28,14 @@ printf '%s\n' "$prompt" > "$run/out/prompt.txt"
 printf '%s\n' "$*" > "$run/out/args.txt"
 start=$(date +%s)
 set +e
-PROBE_OUT="$run/out" claude -p "$prompt" \
+launch() {
+  if [ "${PROBE_CLEAN_ENV:-0}" = 1 ]; then
+    env -i "HOME=$HOME" "PATH=$PATH" "TERM=${TERM:-xterm}" "PROBE_OUT=$run/out" "$@"
+  else
+    PROBE_OUT="$run/out" "$@"
+  fi
+}
+launch claude -p "$prompt" \
   --plugin-dir "$kit/plugin" \
   --model "${PROBE_MODEL:-haiku}" \
   --output-format json \

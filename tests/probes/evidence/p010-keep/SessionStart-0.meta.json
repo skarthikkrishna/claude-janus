@@ -1,0 +1,49 @@
+{
+ "event": "SessionStart",
+ "n": 0,
+ "t_start": 1796713579.4591472,
+ "pid": 2483314,
+ "cwd": "/probe/work",
+ "env_present": {
+  "PATH": true,
+  "HOME": true,
+  "SHELL": false,
+  "SSH_AUTH_SOCK": false,
+  "GPG_TTY": false,
+  "GPG_AGENT_INFO": false,
+  "GIT_ASKPASS": false,
+  "SSH_ASKPASS": false,
+  "GIT_TERMINAL_PROMPT": false,
+  "GIT_SSH_COMMAND": false,
+  "CLAUDE_PLUGIN_ROOT": true,
+  "CLAUDE_PLUGIN_DATA": true,
+  "CLAUDE_PROJECT_DIR": true,
+  "CLAUDE_ENV_FILE": true,
+  "CLAUDECODE": true,
+  "CLAUDE_CODE_ENTRYPOINT": true,
+  "TERM": true,
+  "VSCODE_PID": false,
+  "TERM_PROGRAM": false,
+  "NVM_DIR": false,
+  "VIRTUAL_ENV": false,
+  "JANUS_HOME": false
+ },
+ "path_entries": 24,
+ "tools": {
+  "git": true,
+  "node": true,
+  "npm": true,
+  "python3": true,
+  "ssh": true,
+  "gpg": true,
+  "gh": true,
+  "make": true
+ },
+ "transcript": {
+  "path_given": true,
+  "exists": false
+ },
+ "agent_transcript": null,
+ "rule": null,
+ "t_end": 1796713579.4639778
+}

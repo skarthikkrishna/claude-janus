@@ -900,9 +900,9 @@ Closed with Phase 0 on 2026-12-07. Evidence: [tests/probes/report.md](../../test
 | 0.7 | `SubagentStop` block continues; hook duration | Continues plain and workflow agents; 240 s hook honoured | Default; detached checks struck for time boxes up to 180 s |
 | 0.8 | Workflow args, payloads, wake, resume | Args visible; resume arrives without `name` | Default; every platform resume denied, grants restart (16.2) |
 | 0.9 | Hook allow suppresses prompts outside the session directories; no repo writes | Terminal: yes, including the `Workflow` confirmation; nothing written. Desktop: `Workflow` confirmation shown despite `allow` (auto mode); other tools untested. IDE assumed as terminal. | Default: worktrees under the state home; added-directory mode struck |
-| 0.10 | Instruction files in `omitClaudeMd` agents | Not run | Phase 2 (P2-01) |
+| 0.10 | Instruction files in `omitClaudeMd` agents | Root file never; a nested file under the session directory loads when the agent reads beside it; an external worktree's never | Default: worktree mode is uniform; in place, orders say the order wins over instruction files |
 | 0.11 | Hook environment equals the Bash tool's | Terminal, desktop: identical `PATH` and toolchain. IDE assumed. | Default: checks, fetch and commit inherit; environment capture struck |
-| 0.12 | Context sensor; gateway usage | Not run | Phase 2 (P2-01); gateway half not available |
+| 0.12 | Context sensor; gateway usage | Local: sensor fields present, `Stop` carries `effort.level`, transcript keeps the cache-write split, transcript pricing equals reported cost | Default; gateway half not available |
 | 0.13 | Managed policy and distribution | Not available as of 2026-12-07 | Install as a user plugin; blocks P7 |
 | 0.14 | Locking and atomic rename on the state-home path | Sound on ext4 under `~`; `/mnt/c` loses concurrent appends | Default; `/mnt/c` refused (P1-01) |
 | 0.15 | `/janus` in `UserPromptSubmit` | Arrives verbatim, with or without a skill | Default: bind there |
