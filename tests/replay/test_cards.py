@@ -98,11 +98,7 @@ class ProofTest(Base):
         self.assertEqual(self.state()["cards"]["setup"]["status"], "unanswered")
 
     def test_answer_after_an_artifact_edit_is_discarded(self):
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        rows = workspace.effective(workspace.load_draft(self.home))
-        self.r.feed(self.b.user_prompt("/janus"))
-        cards.issue_generic(self.home, "register", "register", ["Register these", "Not now"],
-                            {"rows": rows})
+        self.r.feed(self.b.user_prompt("/janus"))  # no workspace: the register card is issued
         out, tid = self.ask()
         card = out.updated_input
         self.assertEqual(card["questions"][0]["header"], "Register")

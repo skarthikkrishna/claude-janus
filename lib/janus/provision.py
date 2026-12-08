@@ -1,7 +1,7 @@
 """Worktree creation and the provisioning recipe (spec 17.3 step 2 and 4; P1-15).
 
 provision() is the slow part of `janus prepare` for one repo in worktree mode
-(the request verb itself, with the fetch wait point and base_taken, is P1-20).
+(the request verb itself, with the fetch wait point, is prepare.py).
 Every step is idempotent and leaves a ledger event, so a killed run resumes:
 
 1. `git worktree add --no-track -b <branch> <state home>/wt/<slug>/<repo> <base>`
@@ -71,7 +71,7 @@ def hooks_path_ok(checkout, wt):
                   "recreate it" % hp
 
 
-def provision(environ, home, L, repo, base_commit):
+def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
     """Bring the repo's work tree up for the feature in L. Returns the ledger
     events appended by the final transition (prepared, or a park)."""
     st = L.view().state
@@ -82,7 +82,8 @@ def provision(environ, home, L, repo, base_commit):
         wt = home.worktree(slug, repo)
         if repo not in st.get("bases", {}):
             L.transact(lambda s: ledger.event("base_taken", {"repo": repo, "mode": "worktree",
-                                                             "commit": base_commit}))
+                                                             "commit": base_commit,
+                                                             "fetched_at": fetched_at}))
         if (wt / ".git").exists():
             if gitx.head_branch(wt) != branch:
                 raise ProvisionError("work tree %s is not on %s" % (wt, branch))
@@ -121,4 +122,5 @@ def provision(environ, home, L, repo, base_commit):
         msg = str(e)
         return L.transact(lambda s: machine.prepared(s, repo=repo, ok=False, reason="env_blocked",
                                                      detail={"text": msg}))
-    return L.transact(lambda s: machine.prepared(s, repo=repo, ok=True))
+    ids = [c["id"] for c in checks.approved(home, repo)["checks"] if c["id"] != "setup"]
+    return L.transact(lambda s: machine.prepared(s, repo=repo, ok=True, check_ids=ids))

@@ -77,12 +77,27 @@ class SmallPathTest(unittest.TestCase):
         s.do(machine.commit_seen, repo="app", commit="abc", tree_matches=True)
         self.assertEqual(s.log[-2]["data"]["by"], "operator")
 
-    def test_request_changes_authorises_attempt_two(self):
+    def test_request_changes_click_waits_for_the_note_then_authorises_attempt_two(self):
         s = to_diff(start())
         s.answer("Request changes")
-        self.assertEqual((s.state["stage"], s.state["authorised"]), ("build", "f1.s0.t01.b2"))
+        self.assertEqual((s.state["stage"], s.state["authorised"]), ("build", None))
+        self.assertEqual(machine.next_action(s.state).who, "operator")
+        with self.assertRaises(Refused):
+            s.do(machine.stage_note, "  ")
+        s.do(machine.stage_note, "say hello, not hi")
+        self.assertEqual((s.state["authorised"], s.state["change_note"]),
+                         ("f1.s0.t01.b2", "say hello, not hi"))
         with self.assertRaises(Refused):
             s.do(machine.release_order, "f1.s0.t01.b1", "ag2")
+        with self.assertRaises(Refused):
+            s.do(machine.stage_note, "again")
+
+    def test_request_changes_as_typed_text_authorises_at_once(self):
+        s = to_diff(start())
+        s.do(machine.show_card, "tu1")
+        s.do(machine.answer_card, "tu1", "use a constant", answers={"Diff": "use a constant"})
+        self.assertEqual((s.state["authorised"], s.state["change_note"]),
+                         ("f1.s0.t01.b2", "use a constant"))
 
     def test_over_caps_parks_resize(self):
         s = start()
@@ -91,7 +106,12 @@ class SmallPathTest(unittest.TestCase):
         s.do(machine.order_done, "f1.s0.t01.b1", status="done", checks_green=True,
              reconciled=True, files=2, lines=200)
         self.assertEqual(s.state["park"], {"reason": "resize", "stage": "build"})
-        self.assertEqual(s.state["cards"]["park"]["labels"], ["Resume", "Abandon"])
+        self.assertEqual(s.state["cards"]["park"]["labels"],
+                         ["Raise the cap for this change", "Abandon"])
+        self.assertEqual(s.state["evaluated"]["lines"], 200)  # the diff is kept
+        s.answer("Raise the cap for this change")
+        self.assertEqual((s.state["stage"], s.state["park"]), ("diff_review", None))
+        self.assertEqual(s.state["cards"]["diff"]["status"], "issued")
 
     def test_needs_twice_parks_resize(self):
         s = start()
@@ -235,6 +255,7 @@ class PropertyTest(unittest.TestCase):
             (2, ("commit_seen", machine.commit_seen, (), {"repo": "app", "commit": "c",
                  "tree_matches": rng.random() < .8})),
             (1, ("commit_failed", machine.commit_failed, (), {"repo": "app", "excerpt_hash": "h"})),
+            (1, ("change_note", machine.stage_note, (rng.choice(["fix it", ""]),), {})),
             (.3, ("park", machine.park, (rng.choice(["operator_stop", "denials", "nope"]),), {})),
         ]
         return rng.choices([c for _, c in causes], weights=[w for w, _ in causes])[0]

@@ -160,13 +160,17 @@ def bind(environ, sid, text, *, cwd=None, now=None):
     with lease_lock(pd):
         mine = read_lease(pd, sid)
         if not home.workspace_json.exists():
-            lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None, intake=text or None)
-            from janus import workspace
-            found = []
+            keep = (mine or {}).get("intake") if mine and mine.get("home") == str(home.path) else None
+            lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None,
+                                intake=text or keep)
+            from janus import intake, workspace
             if cwd and not workspace.draft_path(home).exists():
-                # local refs only: no network inside UserPromptSubmit (7.1)
-                found = workspace.start_registration(
-                    home, [cwd, os.path.dirname(os.path.realpath(cwd))], network=False)["detected"]
+                # local refs only: no network inside UserPromptSubmit (7.1); a default
+                # branch they cannot give is read by `janus prepare`
+                workspace.start_registration(
+                    home, [cwd, os.path.dirname(os.path.realpath(cwd))], network=False)
+            found = workspace.load_draft(home)["detected"]
+            intake.ensure_register_card(home, sid)
             names = ", ".join(r["id"] for r in found) or "none found"
             return Bound(lease, "no workspace yet: registration starts (workspace %s; "
                                 "repositories: %s)" % (ws, names))
@@ -185,7 +189,10 @@ def bind(environ, sid, text, *, cwd=None, now=None):
             lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None)
             return Bound(lease, "several open features: type /janus <slug> (%s)" % names)
         if slug is None:
-            lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None, intake=text or None)
+            lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None)
+            if text:
+                from janus import intake
+                intake.issue_intake(environ, home, text, sid)
             return Bound(lease, "no open feature: intake staged" if text else
                          "no open feature: type /janus <what to change>")
         holder = _holder(pd, home, slug, exclude=sid)

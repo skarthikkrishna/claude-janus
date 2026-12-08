@@ -36,7 +36,11 @@ def check(payload, ctx, lease):
     st = None
     if lease.get("feature"):
         st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
-    nxt = machine.next_action(st).text if st else "type /janus <what to change>"
+    if st:
+        nxt = machine.next_action(st).text
+    else:
+        from janus import intake
+        nxt = intake.next_for(ctx.environ, lease).text
     if payload.get("permission_mode") == "plan":
         return _deny("plan_mode", "janus: plan mode is not used in a janus session (a hook "
                      "cannot allow anything there). Leave plan mode; next: %s." % nxt)

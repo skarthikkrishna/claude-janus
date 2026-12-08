@@ -88,7 +88,10 @@ class BindTest(Base):
         b = self.session()
         out = self.r.feed(b.user_prompt("/janus new add a flag"))
         self.assertIn("intake staged", self.context(out))
-        self.assertEqual(session.read_lease(self.pd, b.session_id)["intake"], "add a flag")
+        self.assertIsNone(session.read_lease(self.pd, b.session_id)["feature"])
+        W = ledger.Ledger(self.home().workspace_ledger(), fold=machine.FOLD).view().state
+        self.assertEqual(W["cards"]["intake"]["detail"]["text"], "add a flag")
+        self.assertIn("call AskUserQuestion", self.context(out))
 
     def test_finished_feature_is_not_open(self):
         self.register()

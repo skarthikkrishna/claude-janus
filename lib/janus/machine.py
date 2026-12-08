@@ -29,7 +29,12 @@ LABELS = {
 PARK_LABELS = {
     "fetch_stale": ("Try again", "Use the base fetched {age} ago", "Abandon"),
     "env_blocked": ("Re-run setup", "Edit the recipe", "Abandon"),
+    # over the S caps: "Re-size to a feature" joins when the feature path exists (Phase 2)
+    "resize": ("Raise the cap for this change", "Abandon"),
 }
+RAISE_CAP = "Raise the cap for this change"
+# park options that leave the wrapped stage for another (not a plain resume)
+REDIRECTS = ("Abandon", "Edit the recipe", RAISE_CAP)
 GATE_OF_STAGE = {"setup": "setup", "diff_review": "diff"}
 
 # Table 6.1 as data: (stage, cause) -> stages it may lead to. "parked" means a
@@ -52,6 +57,8 @@ TABLE = {
     ("parked", "card:Resume"): {"setup", "prepare", "build", "diff_review", "ship_prep"},
     ("parked", "card:Abandon"): {"abandoned"},
     ("parked", "card:Edit the recipe"): {"setup"},
+    ("parked", "card:" + RAISE_CAP): {"diff_review"},
+    ("build", "change_note"): {"build"},
 }
 
 PARK_REASONS = frozenset((
@@ -74,7 +81,8 @@ def initial():
     return {"feature": None, "slug": None, "size": None, "repo": None, "stage": None,
             "park": None, "attempt": 0, "needs": 0, "cards": {}, "orders": {},
             "authorised": None, "commit_requested": False, "ship": {}, "seq": 0,
-            "park_choice": None, "bases": {}, "checks_run": [], "recover_choice": None}
+            "park_choice": None, "bases": {}, "checks_run": [], "recover_choice": None,
+            "awaiting_note": False, "preset": None, "task": None}
 
 
 def _card(state, gate):
@@ -86,7 +94,8 @@ def apply(state, ev):
     state["seq"] = ev.get("seq", state["seq"])
     if name == "feature_created":
         state.update(feature=d["id"], slug=d["slug"], size=d["size"], repo=d["repo"],
-                     text=d.get("text", ""))
+                     text=d.get("text", ""), preset=d.get("preset", "standard"),
+                     task=d.get("task"))
         state["ship"] = {d["repo"]: "none"}
     elif name == "card_issued":
         c = _card(state, d["gate"])
@@ -130,6 +139,10 @@ def apply(state, ev):
     elif name == "changes_requested":
         state["attempt"] = d["attempt"]
         state["change_note"] = d.get("note", "")
+        state["awaiting_note"] = bool(d.get("awaiting_note"))
+    elif name == "value_set" and d.get("field") == "change_note":
+        state["change_note"] = d.get("value", "")
+        state["awaiting_note"] = False
     elif name == "task_done":
         state["evaluated"] = {k: d.get(k) for k in ("tree", "files", "lines", "diff")}
     elif name == "commit_requested":
@@ -146,6 +159,8 @@ def apply(state, ev):
             state["park_choice"] = d.get("option")
     elif name == "prepared":
         state["park_choice"] = None
+        if "checks" in d and state.get("task"):
+            state["task"] = dict(state["task"], checks=d["checks"])
     elif name == "base_taken":
         state.setdefault("bases", {})[d["repo"]] = {"commit": d["commit"], "mode": d["mode"],
                                                     "fetched_at": d.get("fetched_at")}
@@ -179,6 +194,8 @@ def _issue(state, gate, *, kind=None, labels=None, detail=None):
 
 def park_labels(reason, detail=None):
     labels = PARK_LABELS.get(reason, LABELS["park"])
+    if reason == "resize" and not (detail or {}).get("over_caps"):
+        labels = LABELS["park"]  # needs_* twice: there is no diff to raise the cap for
     return [l.replace("{age}", str((detail or {}).get("age", "?"))) for l in labels]
 
 
@@ -208,21 +225,37 @@ def _require_stage(state, *stages):
 
 # --- guards: intake, prepare, build, ship ----------------------------------------
 
-def intake_small(state, *, feature_id, slug, repo, checks_approved, text=""):
-    """Intake card answered `Start` with size S (the card itself lands in P1-13/P1-20)."""
+def synthesise_task(check_ids):
+    """The S task (6.1): owns the whole repo, the repo's approved checks, no
+    pointers. Its guard is the cap, not the ownership set."""
+    return {"id": "t01", "slice": 0, "owns": ["."], "new": [], "pointers": [],
+            "checks": list(check_ids)}
+
+
+def intake_small(state, *, feature_id, slug, repo, checks_approved, text="", preset="standard",
+                 delegation="Ask me", check_ids=()):
+    """Intake card answered `Small fix` (6.1). The caller has resolved the repo and
+    checked that its branch pattern cannot name the default branch (17.1)."""
     if state["feature"] is not None:
         raise Refused("feature already exists")
     stage = "prepare" if checks_approved else "setup"
     created = event("feature_created", {"id": feature_id, "slug": slug, "size": "S",
-                                        "repo": repo, "text": text, "stage": stage})
+                                        "repo": repo, "text": text, "preset": preset,
+                                        "delegation": delegation,
+                                        "task": synthesise_task(check_ids), "stage": stage})
     after = apply(_copy(state), created)
     return [created] + _enter(after, stage)
 
 
-def prepared(state, *, repo, ok, reason=None, detail=None):
+def prepared(state, *, repo, ok, reason=None, detail=None, check_ids=None):
+    """`check_ids`: the repo's approved checks, now known for certain; the S task
+    takes them (6.1: its checks are the repo's approved defaults)."""
     _require_stage(state, "prepare")
     if ok:
-        return _move(state, event("prepared", {"repo": repo, "stage": "build"}), "build")
+        data = {"repo": repo, "stage": "build"}
+        if check_ids is not None:
+            data["checks"] = list(check_ids)
+        return _move(state, event("prepared", data), "build")
     if reason not in ("fetch_stale", "env_blocked"):
         raise Refused("prepare can park only fetch_stale or env_blocked")
     return park(state, reason, detail)
@@ -252,9 +285,14 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     if status == "done":
         if not (checks_green and reconciled):
             raise Refused("done needs green checks and a clean reconcile")
+        data = dict(evidence or {}, task="t01", files=files, lines=lines)
         if files > S_CAPS["files"] or lines > S_CAPS["lines"]:
-            return [done] + park(state, "resize")
-        data = dict(evidence or {}, task="t01", files=files, lines=lines, stage="diff_review")
+            # the diff is kept and evaluated; the park card offers to raise the cap
+            text = "%d files, %d changed lines; a small fix allows %d files, %d lines." % (
+                files, lines, S_CAPS["files"], S_CAPS["lines"])
+            return [done, event("task_done", data)] + park(
+                state, "resize", {"over_caps": True, "files": files, "lines": lines, "text": text})
+        data["stage"] = "diff_review"
         return [done] + _move(state, event("task_done", data), "diff_review")
     if status in ("needs_decision", "needs_context"):
         after = apply(_copy(state), done)
@@ -295,6 +333,19 @@ def orphan_retry(state, tok):
                                         "note": "the previous attempt was lost; start again"})
     after = apply(apply(_copy(state), orphaned), retry)
     return [orphaned, retry] + _enter(after, "build", n)
+
+
+def stage_note(state, text):
+    """`Request changes` was clicked: the operator's next prompt is the change text
+    (7.2 staging); it goes into attempt n+1's order, which is authorised now."""
+    _require_stage(state, "build")
+    if not state.get("awaiting_note"):
+        raise Refused("no change text is being waited for")
+    text = (text or "").strip()
+    if not text:
+        raise Refused("the change text is empty")
+    ev = event("value_set", {"field": "change_note", "value": text[:2000]})
+    return [ev] + _enter(apply(_copy(state), ev), "build")
 
 
 def commit_seen(state, *, repo, commit, tree_matches):
@@ -383,6 +434,23 @@ def reissue_card(state, gate=None):
     raise Refused("no card to re-issue")
 
 
+def bump_card(state, gate, *, detail=None):
+    """A staged value changed what a card is about (7.5): void the card if it is
+    pending, issue it again with a new epoch. `detail` replaces the issued detail."""
+    c = state["cards"].get(gate)
+    if not c or c.get("status") in (None, "passed", "answered"):
+        raise Refused("no %s card to re-issue" % gate)
+    if gate in ON_ANSWER and gate != current_gate(state):
+        raise Refused("the %s card no longer applies" % gate)
+    out = []
+    if c["status"] in ("issued", "shown"):
+        out.append(event("card_voided", {"gate": gate, "why": "a staged value changed it"}))
+    labels = park_labels(state["park"]["reason"], c.get("detail")) if gate == "park" else c["labels"]
+    out.append(_issue(state, gate, kind=c["kind"], labels=labels,
+                      detail=c.get("detail") if detail is None else detail))
+    return out
+
+
 def show_card(state, tool_use_id, *, hash=None, artifacts=None, gate=None):
     gate = gate or pending_gate(state)
     if gate is None:
@@ -434,7 +502,7 @@ def answer_card(state, tool_use_id, option, *, answers=None, artifacts_now=None)
 
 def answer_cause(gate, option):
     """The TABLE cause for a card answer: every park option but Abandon resumes."""
-    if gate == "park" and option not in ("Abandon", "Edit the recipe"):
+    if gate == "park" and option not in REDIRECTS:
         return "card:Resume"
     return "card:%s" % option
 
@@ -449,10 +517,15 @@ def _on_diff(state, option):
     if option == "Park":
         return park(state, "operator_stop")
     if option == "Request changes":
+        # typed text is the change note at once; a click waits for the next prompt
+        typed = (state["cards"]["diff"].get("answers") or {}).get("Diff")
         n = state["attempt"] + 1
-        ev = event("changes_requested", {"attempt": n, "stage": "build"})
-        return [event("gate_passed", {"gate": "diff", "option": option}), ev] + \
-            _enter(apply(_copy(state), ev), "build", n)
+        passed = event("gate_passed", {"gate": "diff", "option": option})
+        if typed and typed not in state["cards"]["diff"]["labels"]:
+            ev = event("changes_requested", {"attempt": n, "stage": "build", "note": typed[:2000]})
+            return [passed, ev] + _enter(apply(_copy(state), ev), "build", n)
+        return [passed, event("changes_requested", {"attempt": n, "stage": "build",
+                                                    "awaiting_note": True})]
     out = [event("gate_passed", {"gate": "diff", "option": option, "stage": "ship_prep"})]
     if option == "Approve and commit":
         out.append(event("commit_requested", {"repo": state["repo"]}))
@@ -466,6 +539,10 @@ def _on_park(state, option):
                                     "option": option})
         return [event("gate_passed", {"gate": "park", "option": option}), resumed] + \
             _enter(apply(_copy(state), resumed), "setup")
+    if option == RAISE_CAP:  # resize over the caps: review the kept diff after all
+        resumed = event("resumed", {"reason": "resize", "stage": "diff_review", "option": option})
+        return [event("gate_passed", {"gate": "park", "option": option}), resumed] + \
+            _enter(apply(_copy(state), resumed), "diff_review")
     if option == "Abandon":
         return [event("gate_passed", {"gate": "park", "option": option}),
                 event("abandoned", {"stage": "abandoned"})]
@@ -476,7 +553,7 @@ def _on_park(state, option):
     # re-enter the stage: a fresh card for a gate stage; a fresh order in build
     if stage in GATE_OF_STAGE:
         out += _enter(after, stage)  # a fresh card for the stage's gate
-    elif stage == "build" and not after["authorised"]:
+    elif stage == "build" and not after["authorised"] and not after.get("awaiting_note"):
         n = after["attempt"] + 1
         ev = event("changes_requested", {"attempt": n, "stage": "build"})
         out += [ev] + _enter(apply(_copy(after), ev), "build", n)
@@ -498,7 +575,13 @@ class Action:
 def next_action(state, *, orphaned=False):
     """The single legal next action (spec 4.4, 7.6). `orphaned`: the live order's
     holder is gone (the caller checks liveness; the machine is pure)."""
-    if state["feature"] is None:
+    if state["feature"] is None:  # the workspace ledger: register and intake cards
+        gate = pending_gate(state)
+        if gate and state["cards"][gate]["status"] == "issued":
+            return Action("main", "call AskUserQuestion (janus shows the %s card)" % gate,
+                          "AskUserQuestion")
+        if gate:
+            return Action("operator", "answer the %s card" % gate)
         return Action("operator", "type /janus <what to change>")
     stage, f = state["stage"], state["slug"]
     if stage in TERMINAL:
@@ -523,6 +606,9 @@ def next_action(state, *, orphaned=False):
             if state.get("recover_choice") or orphaned:
                 return Action("main", "run `janus recover %s`" % f, "janus recover")
             return Action("agent", "wait for the builder (%s)" % live_orders(state)[0])
+        if state.get("awaiting_note"):
+            return Action("operator", "type what should change; your next prompt goes to "
+                          "the builder")
         return Action("main", "run `janus recover %s`" % f, "janus recover")
     if stage == "ship_prep":
         if state["commit_requested"]:

@@ -1,0 +1,104 @@
+"""`janus prepare` (spec 17.3, 13.5; P1-20): the slow work after a card answer,
+run by PreToolUse(Bash) under the long timeout.
+
+`janus prepare` with no feature, during registration: read the default branches
+the local refs could not give (`ls-remote --symref`, once), then issue the
+register card.
+
+`janus prepare <feature>`, worktree mode, for the feature's repo:
+1. take the base at a fetch wait point (at most 10 s); a stale result parks
+   `fetch_stale` unless the operator chose `Use the base fetched <age> ago`;
+2. provision: worktree, recipe, `core.hooksPath` check, first check
+   (provision.py; each step leaves an event, so a killed run resumes).
+"""
+from janus import fetch, gitx, intake, ledger, machine, provision, session, store, workspace
+from janus.hook.decision import Decision
+
+
+def request(payload, ctx, args):
+    """requests.HANDLERS['prepare']."""
+    if payload.get("agent_id"):
+        return Decision.deny("janus: only the main session runs `janus prepare`."), ""
+    sid = payload.get("session_id")
+    lease = session.read_lease(ctx.plugin_data, sid)
+    home = session.home_of(lease, ctx.environ)
+    if not args and not lease.get("feature"):
+        return _registration(ctx, lease, home, sid)
+    if not lease.get("feature") or args != [lease["feature"]]:
+        return Decision.deny("janus: usage `janus prepare <bound feature>`."), ""
+    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid, actor="main")
+    st = L.view().state
+    if st["park"] or st["stage"] != "prepare":
+        return Decision.deny("janus: nothing to prepare (stage %s%s). Next: %s." % (
+            st["stage"], ", parked" if st["park"] else "", machine.next_action(st).text)), ""
+    return Decision(), _prepare(ctx.environ, home, L, st, lease)
+
+
+def _registration(ctx, lease, home, sid):
+    if home.workspace_json.exists():
+        return Decision.deny("janus: the workspace is registered; type /janus <what to change>."), ""
+    draft = workspace.resolve_defaults(home)
+    for d in draft["detected"]:  # tried once (spec 3 point 3); a miss needs `set base:`
+        d["resolved"] = True
+    workspace.save_draft(home, draft)
+    intake.ensure_register_card(home, sid)
+    found = ", ".join("%s: %s" % (d["id"], d["default_branch"] or "unknown, set base:")
+                      for d in draft["detected"]) or "no repositories"
+    return Decision(), "janus: default branches read (%s).\nnext: call AskUserQuestion " \
+                       "(janus shows the register card)\n" % found
+
+
+def _prepare(environ, home, L, st, lease):
+    repo_id = st["repo"]
+    r = next((x for x in (store.read_json(home.workspace_json, "workspace") or {}).get("repos", [])
+              if x["id"] == repo_id), None)
+    lines = []
+    fetched_at = None
+    try:
+        checkout = provision.checkout_of(home, repo_id)
+    except provision.ProvisionError as e:
+        L.transact(lambda s: machine.prepared(s, repo=repo_id, ok=False, reason="env_blocked",
+                                              detail={"text": str(e)}))
+        return _out(L, "janus: %s" % e)
+    if repo_id not in st.get("bases", {}):
+        spec = fetch.repo_specs(home).get(repo_id)
+        if spec is not None and spec.enabled:
+            res = fetch.wait(home, lease.get("workspace"), [spec], environ=environ)[repo_id]
+            v, age = fetch.verdict(res, max_age_s=fetch.settings(home)["max_age_s"])
+            fetched_at = res.get("last_ok")
+            chose_old = (st.get("park_choice") or "").startswith("Use the base fetched")
+            if v == "stale" and not chose_old:
+                L.transact(lambda s: machine.prepared(
+                    s, repo=repo_id, ok=False, reason="fetch_stale",
+                    detail={"age": fetch.human_age(age) if age is not None else "an unknown time",
+                            "text": res.get("err") or ""}))
+                return _out(L, "janus: no successful fetch of %s within the allowed age" % repo_id)
+            lines.append("base fetched %s ago" % fetch.human_age(age))
+        ref = workspace.base_ref(r)
+        base = gitx.rev(checkout, ref)
+        if base is None:
+            reason = "fetch_stale" if spec is not None and spec.enabled else "env_blocked"
+            L.transact(lambda s: machine.prepared(s, repo=repo_id, ok=False, reason=reason,
+                                                  detail={"text": "%s does not resolve" % ref,
+                                                          "age": "?"}))
+            return _out(L, "janus: base %s does not resolve in %s" % (ref, repo_id))
+    else:
+        base = st["bases"][repo_id]["commit"]
+    provision.provision(environ, home, L, repo_id, base, fetched_at=fetched_at)
+    after = L.view().state
+    if after["stage"] == "build":
+        branch, _ = provision.branch_for(home, repo_id, after["slug"])
+        b = after["bases"].get(repo_id, {})
+        intake.record_repo(home, after["slug"], repo_id, mode="worktree",
+                           worktree=str(home.worktree(after["slug"], repo_id)), branch=branch,
+                           base_commit=b.get("commit"), base_fetched_at=b.get("fetched_at"),
+                           excluded=[])
+        lines.append("work tree %s on %s at %s" % (home.worktree(after["slug"], repo_id), branch,
+                                                   (b.get("commit") or "")[:12]))
+    return _out(L, "janus: prepared %s: %s" % (repo_id, "; ".join(lines) or "done"))
+
+
+def _out(L, head):
+    st = L.view().state
+    park = " (parked: %s)" % st["park"]["reason"] if st["park"] else ""
+    return "%s\nstage %s%s\nnext: %s\n" % (head, st["stage"], park, machine.next_action(st).text)

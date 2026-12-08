@@ -19,11 +19,10 @@ from janus import ledger, machine, paths, render, store
 from janus.hook.decision import Decision
 
 # gate -> fn(environ, home, state) -> {name: hash}: what a card is about. A change
-# between show and answer voids the card (9.3). Diff and setup artifacts arrive
-# with their tasks (P1-14, P1-17/P1-20).
+# between show and answer voids the card (9.3).
 ARTIFACTS = {}
-# generic gate -> fn(environ, home, lease, option, answers): acts on an answer
-# (register: P1-20, intake: P1-20, confirm: per verb).
+# generic gate -> fn(environ, home, lease, option, answers, sid, record) -> status
+# text: acts on an answer (register, intake; confirm: per verb).
 ON_ANSWER = {}
 
 
@@ -62,13 +61,7 @@ def _setup_detail(environ, home, state):
     manifests the first time (12)."""
     from janus import checks
     repo = state["repo"]
-    if not checks.proposal_path(home, repo).exists():
-        path = _repo_path(home, repo)
-        if path:
-            checks.stage_from_manifests(home, repo, path)
-        else:
-            checks.stage(home, repo, [])
-    doc = checks.staged(home, repo)
+    doc = checks.ensure_staged(home, repo, _repo_path(home, repo))
     return {"repo": repo, "checks": [c["argv"] for c in doc["checks"]], "copy": doc["copy"]}
 
 
@@ -78,9 +71,51 @@ def _setup_answered(environ, home, lease, state, option, answers):
         checks.approve(home, state["repo"], state["cards"]["setup"]["artifacts"].get("checks"))
 
 
+def _diff_detail(environ, home, state):
+    """The evaluated diff (task_done evidence), the branch it is on, and the drafted
+    commit message's first line (drafting: P1-21)."""
+    from janus import provision
+    ev = state.get("evaluated") or {}
+    try:
+        branch, _ = provision.branch_for(home, state["repo"], state["slug"])
+    except provision.ProvisionError:
+        branch = "?"
+    return {"files": [list(r) for r in (ev.get("diff") or [])], "branch": branch,
+            "message": state.get("message_first_line", "")}
+
+
+def _diff_artifacts(environ, home, state):
+    """The work tree as it is at show time: an edit before the answer voids the card."""
+    from janus import fresh, gitx
+    wt = home.worktree(state["slug"], state["repo"])
+    try:
+        return {"tree": fresh.snapshot_tree(home, state["slug"], state["repo"], wt)}
+    except (gitx.GitError, OSError):
+        return {"tree": None}
+
+
 ARTIFACTS["setup"] = _setup_artifacts
+ARTIFACTS["diff"] = _diff_artifacts
+
+
+def _register_detail(environ, home, state):
+    from janus import intake
+    return intake.register_detail(environ, home, state)
+
+
+def _on_register(*a):
+    from janus import intake
+    return intake.on_register(*a[:6])
+
+
+def _on_intake(*a):
+    from janus import intake
+    return intake.on_intake(*a)
+
+
+ON_ANSWER.update(register=_on_register, intake=_on_intake)
 # gate -> fn(environ, home, state) -> dict merged into the issued detail at show time
-DETAIL = {"setup": _setup_detail}
+DETAIL = {"setup": _setup_detail, "diff": _diff_detail, "register": _register_detail}
 # machine gate -> fn(environ, home, lease, state before the answer, option, answers):
 # side effects of an answer that the pure machine cannot do
 AFTER_ANSWER = {"setup": _setup_answered}
@@ -95,11 +130,15 @@ def build(rec, state):
     if kind == "register":
         from janus import render as r
         text = "Janus found these repositories:\n%s\nRegister them?" % r.digest_repos(d.get("rows", []))
+        if d.get("note"):
+            text = d["note"] + "\n" + text
         qs = [render.question("Register", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
     elif kind == "intake":
         text = "New change: %s\nHow big is it?" % render.clip(d.get("text", ""), 400)
         if d.get("repo"):
             text += " (repo %s)" % d["repo"]
+        if d.get("note"):
+            text = d["note"] + "\n" + text
         small = "One repo, a few files." + (" Recommended." if d.get("recommend") != "Feature" else "")
         feature = "Planned in slices, with a spec." + (
             " Recommended." if d.get("recommend") == "Feature" else "")
@@ -251,7 +290,11 @@ def capture(payload, ctx, lease):
         if "card_answered" in names:
             opt = evs[0]["data"]["option"]
             if gate in ON_ANSWER:
-                ON_ANSWER[gate](ctx.environ, home, lease, opt, by_header)
+                said = ON_ANSWER[gate](ctx.environ, home, lease, opt, by_header,
+                                       payload.get("session_id"), rec)
+                if said:
+                    return Decision(status=_status(ctx, payload, "janus: %s card: %s; %s" % (
+                        gate, opt, said)))
             if gate in AFTER_ANSWER:
                 AFTER_ANSWER[gate](ctx.environ, home, lease, st, opt, by_header)
         return Decision(status=_status(ctx, payload, "janus: %s card: %s" % (

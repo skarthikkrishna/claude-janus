@@ -19,12 +19,22 @@ def user_prompt_submit(payload, ctx):
         return _bound_prompt(payload, ctx)
     sid = paths.check_session(payload.get("session_id"))
     b = session.bind(ctx.environ, sid, text, cwd=payload.get("cwd"))
-    from janus import machine, render
-    line = "janus: " + b.message
-    if b.state:
-        line = render.status_line(b.state, machine.next_action(b.state).text)
+    from janus import intake, render
+    nxt = intake.next_for(ctx.environ, b.lease).text if b.lease.get("state") == "active" \
+        else "stop; this session is read-only"
+    line = "janus: %s · next: %s" % (b.message, nxt)
+    if b.state and b.lease.get("state") == "active":
+        st = _feature_state(ctx, b.lease)
+        line = render.status_line(st, nxt)
     where = render.surface(ctx.environ, payload.get("transcript_path"))
-    return Decision(context="janus: " + b.message, status=render.status_message(where, line))
+    return Decision(context="janus: %s. janus next: %s" % (b.message, nxt),
+                    status=render.status_message(where, line))
+
+
+def _feature_state(ctx, lease):
+    from janus import ledger, machine
+    return ledger.Ledger(session.home_of(lease, ctx.environ).feature(lease["feature"]),
+                         fold=machine.FOLD).view().state
 
 
 def _bound_prompt(payload, ctx):
@@ -34,18 +44,22 @@ def _bound_prompt(payload, ctx):
     lease = _lease(payload, ctx)
     if not lease or lease.get("state") != "active":
         return Decision()
-    from janus import cards, ledger, machine
-    prompt = (payload.get("prompt") or "").lstrip()
-    if not prompt.startswith("<"):
-        cards.reissue_on_prompt(ctx.environ, lease, payload.get("session_id"))
-    if not lease.get("feature"):
-        return Decision()
-    from janus import recover
-    L = ledger.Ledger(session.home_of(lease, ctx.environ).feature(lease["feature"]),
-                      fold=machine.FOLD)
-    st = L.view().state
-    nxt = machine.next_action(st, orphaned=recover.orphaned(ctx.environ, L, st))
-    return Decision(context="janus next: %s" % nxt.text)
+    from janus import cards, intake, render
+    sid = payload.get("session_id")
+    prompt = (payload.get("prompt") or "").strip()
+    said = None
+    if not prompt.startswith("<"):  # platform-wrapped prompts stage and re-ask nothing
+        said = intake.handle_set(ctx.environ, lease, sid, prompt) or \
+            intake.handle_note(ctx.environ, lease, sid, prompt)
+        if said is None:
+            cards.reissue_on_prompt(ctx.environ, lease, sid)
+    lease = _lease(payload, ctx) or lease
+    nxt = intake.next_for(ctx.environ, lease)
+    context = ("janus: %s. " % said if said else "") + "janus next: %s" % nxt.text
+    if not said:
+        return Decision(context=context)
+    where = render.surface(ctx.environ, payload.get("transcript_path"))
+    return Decision(context=context, status=render.status_message(where, "janus: " + said))
 
 
 def post_tool_use(payload, ctx):

@@ -162,6 +162,17 @@ def stage_from_manifests(home, repo, path):
     return stage(home, repo, ([setup] if setup else []) + propose(repo, path), copy)
 
 
+def ensure_staged(home, repo, path):
+    """The proposal the setup card shows: staged from the repo's manifests the
+    first time it is needed (by the card or by a `set check:`)."""
+    if not proposal_path(home, repo).exists():
+        if path:
+            stage_from_manifests(home, repo, path)
+        else:
+            stage(home, repo, [])
+    return staged(home, repo)
+
+
 def staged(home, repo):
     try:
         doc = json.loads(proposal_path(home, repo).read_text())
