@@ -96,6 +96,21 @@ def rev(cwd, name):
     return out or None
 
 
+def blob_at(cwd, commit, path):
+    """The object name at `commit:path` (a blob, or a tree for a directory), or None."""
+    out = run(["rev-parse", "--verify", "--quiet", "%s:%s" % (commit, path)], cwd,
+              check=False).strip()
+    return out or None
+
+
+def hash_file(cwd, path):
+    """The blob sha a file in the work tree would have, or None if it is missing.
+    Writes nothing (no -w)."""
+    if not os.path.isfile(os.path.join(os.fspath(cwd), path)):
+        return None
+    return run(["hash-object", "--", path], cwd).strip()
+
+
 def head_branch(cwd):
     """The checked-out branch name, or None when HEAD is detached."""
     out = run(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd, check=False).strip()
