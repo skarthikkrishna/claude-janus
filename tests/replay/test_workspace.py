@@ -184,3 +184,51 @@ class BindScanTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Registry12(unittest.TestCase):
+    """P4-03: registration in full, replayed on the 12-repo fixture."""
+
+    def setUp(self):
+        import importlib.util
+        import tempfile
+        from pathlib import Path
+        here = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("ws12", here / "fixtures" / "workspace12" / "gen.py")
+        self.gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.gen)
+        self.tmp = Path(tempfile.mkdtemp(prefix="janus-reg12-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, True))
+        self.gen.generate(self.tmp / "src")
+        from janus import paths
+        self.home = paths.state_home("default", {"JANUS_HOME": str(self.tmp / "janus")})
+
+    def test_scan_roles_flags_and_test_roots(self):
+        from janus import workspace
+        draft = workspace.start_registration(self.home, [str(self.tmp / "src")], network=False)
+        rows = {d["id"]: d for d in draft["detected"]}
+        self.assertEqual(sorted(rows), sorted(self.gen.REPOS))
+        self.assertEqual({k: rows[k]["role"] for k in ("infra-live", "contracts", "py-service",
+                                                         "core-lib", "web-app")},
+                         {"infra-live": "infra", "contracts": "contract", "py-service": "service",
+                          "core-lib": "library", "web-app": "service"})
+        self.assertEqual(rows["core-lib"]["test_roots"], ["src/test/"])
+        self.assertEqual(rows["py-common"]["test_roots"], ["tests/"])
+        self.assertTrue(all(r["remote"] == "github.com/acme/%s" % k for k, r in rows.items()))
+        workspace.stage_set(self.home, "consumers", "external", "contracts", network=False)
+        workspace.stage_set(self.home, "tests", "spec, e2e", "web-app", network=False)
+        ws = workspace.commit(self.home)
+        by = {r["id"]: r for r in ws["repos"]}
+        self.assertTrue(by["contracts"]["external_consumers"])
+        self.assertFalse(by["ui-kit"]["external_consumers"])
+        self.assertEqual(by["web-app"]["test_roots"], ["spec/", "e2e/"])
+
+    def test_operator_list_and_editor_workspace_file(self):
+        from janus import workspace
+        lst = self.tmp / "repos.txt"
+        lst.write_text("# mine\nsrc/ui-kit\nsrc/web-app  # the app\n")
+        cw = self.tmp / "acme.code-workspace"
+        cw.write_text('{\n  // editor comment\n  "folders": [{"path": "src/py-common"}, {"path": "src/contracts"},],\n}\n')
+        draft = workspace.start_registration(self.home, [str(lst), str(cw)], network=False)
+        self.assertEqual(sorted(d["id"] for d in draft["detected"]),
+                         ["contracts", "py-common", "ui-kit", "web-app"])

@@ -6,13 +6,14 @@ The draft lives in local/register/draft.json (untracked). Detected values and
 the operator's staged values are kept apart, so a `set` always wins and is shown
 back as the operator's.
 """
+import json
 import os
 import re
 
 from janus import gitx, paths, store
 
 ROLES = ("service", "library", "infra", "contract")
-FIELDS = ("path", "remote", "base", "branch_pattern", "role")
+FIELDS = ("path", "remote", "base", "branch_pattern", "role", "consumers", "tests")
 DEFAULT_PATTERN = "feature/{slug}"
 LS_REMOTE_TIMEOUT = 10
 
@@ -71,16 +72,101 @@ def repo_id(path, taken=()):
     return rid
 
 
-def guess_role(path):
+def tracked(path):
+    """Paths in HEAD's tree (registration reads the commit, not the working tree)."""
     try:
-        names = os.listdir(path)
-    except OSError:
-        return "service"
-    if any(n.endswith(".tf") for n in names):
+        return gitx.run(["ls-tree", "-r", "--name-only", "HEAD"], path).splitlines()
+    except gitx.GitError:
+        return []
+
+
+OPENAPI_NAME = re.compile(r"(^|/)(openapi|asyncapi|swagger)[^/]*\.(ya?ml|json)$", re.I)
+
+
+def guess_role(path, files=None):
+    """service | library | infra | contract, from what HEAD tracks (5.1). A guess: the
+    register card shows it and `set role:` corrects it."""
+    files = tracked(path) if files is None else files
+    top = {f.split("/", 1)[0] for f in files}
+    if any(f.endswith(".tf") for f in files):
         return "infra"
-    if any(n.endswith(".proto") or n.startswith(("openapi.", "asyncapi.")) for n in names):
+    code = [f for f in files if f.endswith((".java", ".kt", ".py", ".ts", ".js", ".go", ".rs"))]
+    contract_files = [f for f in files if f.endswith(".proto") or OPENAPI_NAME.search(f)]
+    if contract_files and len(code) <= len(contract_files):
         return "contract"
+    if top & {"Dockerfile", "compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}:
+        return "service"
+    if top & {"pom.xml", "pyproject.toml", "setup.py", "package.json", "build.gradle",
+              "build.gradle.kts", "Cargo.toml"}:
+        try:
+            with open(os.path.join(path, "package.json"), encoding="utf-8") as f:
+                if json.load(f).get("private"):
+                    return "service"
+        except (OSError, ValueError):
+            pass
+        return "library"
     return "service"
+
+
+TEST_DIRS = ("src/test", "tests", "test", "__tests__", "spec", "src/tests")
+
+
+def test_roots(files):
+    """Directory prefixes that hold tests (5.1 `test_roots`): the common layouts, at
+    the top or one level down (Gradle and npm sub-projects)."""
+    roots = set()
+    for f in files:
+        parts = f.split("/")
+        for depth in (0, 1, 2):
+            for t in TEST_DIRS:
+                tp = t.split("/")
+                if parts[depth:depth + len(tp)] == tp and len(parts) > depth + len(tp):
+                    roots.add("/".join(parts[:depth + len(tp)]) + "/")
+    # a root inside another root is redundant
+    return sorted(r for r in roots if not any(r != o and r.startswith(o) for o in roots))
+
+
+def operator_list(path):
+    """An operator's list of repository paths, one per line; `#` starts a comment;
+    relative paths are relative to the list file."""
+    base = os.path.dirname(os.path.abspath(path))
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                out.append(os.path.normpath(os.path.join(base, os.path.expanduser(line))))
+    return out
+
+
+def editor_workspace(path):
+    """Folders of an editor workspace file (`*.code-workspace`: JSON with comments
+    allowed by the editor, so line comments are stripped first)."""
+    base = os.path.dirname(os.path.abspath(path))
+    with open(path, encoding="utf-8") as f:
+        text = re.sub(r"(?m)^\s*//.*$", "", f.read())
+    doc = json.loads(re.sub(r",\s*([}\]])", r"\1", text))  # trailing commas, as the editor allows
+    return [os.path.normpath(os.path.join(base, os.path.expanduser(x["path"])))
+            for x in doc.get("folders") or [] if isinstance(x, dict) and x.get("path")]
+
+
+def sources(dirs):
+    """Expand registration inputs: a directory is scanned; a `*.code-workspace` file or
+    a `.txt` list names repositories directly; a scanned directory's own workspace
+    files are read too."""
+    out = []
+    for d in dirs:
+        if os.path.isfile(d):
+            out += editor_workspace(d) if d.endswith(".code-workspace") else operator_list(d)
+            continue
+        out.append(d)
+        try:
+            for n in sorted(os.listdir(d)):
+                if n.endswith(".code-workspace"):
+                    out += editor_workspace(os.path.join(d, n))
+        except (OSError, ValueError):
+            continue
+    return out
 
 
 def remotes(path):
@@ -112,11 +198,13 @@ def detect(path, taken=(), *, network=True):
     rs = remotes(path)
     remote = "origin" if "origin" in rs else (rs[0] if len(rs) == 1 else None)
     url = gitx.config_get(path, "remote.%s.url" % remote) if remote else None
+    files = tracked(path)
     return {"id": repo_id(path, taken), "path": os.path.realpath(path),
             "remote_name": remote, "remotes": rs,
             "remote": normalise_remote(url) if url else None,
             "default_branch": default_branch(path, remote, network=network) if remote else None,
-            "role": guess_role(path), "branch_pattern": DEFAULT_PATTERN}
+            "role": guess_role(path, files), "test_roots": test_roots(files),
+            "branch_pattern": DEFAULT_PATTERN}
 
 
 # --- the draft --------------------------------------------------------------------
@@ -128,7 +216,7 @@ def draft_path(home):
 def start_registration(home, dirs, *, network=True):
     """Scan and write a fresh draft. Called by the binding hook (16.1)."""
     found, taken = [], set()
-    for p in scan(dirs, exclude=[home.path.parent]):
+    for p in scan(sources(dirs), exclude=[home.path.parent]):
         d = detect(p, taken, network=network)
         taken.add(d["id"])
         found.append(d)
@@ -225,6 +313,13 @@ def stage_set(home, field, value, repo=None, *, network=True):
         check_pattern(value, base, target["path"])
     elif field == "role" and value not in ROLES:
         raise SetRefused("role must be one of: %s" % ", ".join(ROLES))
+    elif field == "consumers" and value not in ("external", "internal"):
+        raise SetRefused("consumers must be external (outside the workspace) or internal")
+    elif field == "tests":  # comma-separated test roots, relative paths
+        roots = [v.strip().rstrip("/") + "/" for v in value.split(",") if v.strip()]
+        if not roots or any(r.startswith("/") or ".." in r.split("/") for r in roots):
+            raise SetRefused("tests takes relative directory paths, comma-separated")
+        value = roots
     draft["set"].setdefault(target["id"], {})[field] = value
     save_draft(home, draft)
     return draft
@@ -275,8 +370,9 @@ def commit(home, draft=None, name=None):
         raise SetRefused("; ".join(blocked))
     ws = {"name": name or home.path.name, "repos": [{
         "id": r["id"], "remote": r["remote"], "remote_name": r["remote_name"],
-        "default_branch": r["default_branch"], "role": r["role"], "external_consumers": False,
-        "branch_pattern": r["branch_pattern"], "test_roots": [],
+        "default_branch": r["default_branch"], "role": r["role"],
+        "external_consumers": r.get("consumers") == "external",
+        "branch_pattern": r["branch_pattern"], "test_roots": list(r.get("tests") or r.get("test_roots") or []),
         "fetch": {"enabled": r["remote_name"] is not None}} for r in repos],
         "fetch": {"min_interval_s": 600, "max_age_s": 86400, "timeout_s": 30},
         "conductor": {"model": "opus", "effort": "medium", "enforce": False},
