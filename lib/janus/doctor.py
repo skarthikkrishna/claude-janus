@@ -453,6 +453,40 @@ def check_profiles(environ):
     return OK, "every captured model is priced"
 
 
+PROVENANCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "provenance.json")
+
+
+def provenance_results(path=PROVENANCE):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("results") or []
+    except (OSError, ValueError):
+        return []
+
+
+def provenance_ok(surface, version, results=None):
+    """7.4, 7.5: True only with a recorded, not assumed, probe 0.3 pass for this surface
+    and this exact Claude Code version (the row present at hook time, origin.kind human)."""
+    for r in provenance_results() if results is None else results:
+        if r.get("surface") == surface and r.get("version") == version and \
+                r.get("row_at_hook_time") is True and not r.get("assumed"):
+            return True
+    return False
+
+
+def check_provenance(environ, version=None, results=None):
+    """The provenance self-test (P3-06): which surfaces may take typed `approve`."""
+    version = version or claude_version()
+    results = provenance_results() if results is None else results
+    surfaces = ("terminal", "desktop", "ide")
+    on = [s for s in surfaces if provenance_ok(s, version, results)]
+    if on:
+        return OK, "typed approve on for %s (Claude Code %s); confirm cards elsewhere" % (
+            ", ".join(on), version)
+    return OK, ("typed approve off on every surface (probe 0.3: the operator's row is not in the "
+                "transcript at hook time); typed state-changing verbs raise a confirm card")
+
+
 def run(environ=None, *, out=sys.stdout, rebaseline=False):
     environ = os.environ if environ is None else environ
     try:
@@ -474,7 +508,8 @@ def run(environ=None, *, out=sys.stdout, rebaseline=False):
               ("Fixtures", check_fixtures()),
               ("Transcript", check_transcript_schema(environ)),
               ("Prices", check_prices(environ)),
-              ("Profiles", check_profiles(environ))] + checks
+              ("Profiles", check_profiles(environ)),
+              ("Provenance", check_provenance(environ))] + checks
     worst = OK
     for name, (status, text) in checks:
         out.write("%-4s  %-15s %s\n" % (status, name, text))

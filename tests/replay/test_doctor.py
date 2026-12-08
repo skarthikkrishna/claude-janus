@@ -250,3 +250,20 @@ class NeverCreatesTheRootTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProvenanceSelfTest(unittest.TestCase):
+    """P3-06: typed approve only with a recorded pass for this surface and version."""
+
+    def test_recorded_results(self):
+        from janus import doctor
+        passing = [{"surface": "terminal", "version": "2.1.400", "row_at_hook_time": True}]
+        self.assertTrue(doctor.provenance_ok("terminal", "2.1.400", passing))
+        self.assertFalse(doctor.provenance_ok("terminal", "2.1.401", passing))  # other version
+        self.assertFalse(doctor.provenance_ok("desktop", "2.1.400", passing))
+        assumed = [dict(passing[0], assumed=True)]
+        self.assertFalse(doctor.provenance_ok("terminal", "2.1.400", assumed))
+        status, text = doctor.check_provenance({}, version="2.1.400", results=passing)
+        self.assertIn("on for terminal", text)
+        status, text = doctor.check_provenance({}, version="2.1.339")
+        self.assertIn("off on every surface", text)  # the shipped results: probe 0.3 failed
