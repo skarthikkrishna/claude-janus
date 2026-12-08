@@ -450,6 +450,28 @@ class FeaturePath(unittest.TestCase):
         s.answer("Resume")
         self.assertEqual(machine.current_gate(s.state), "challenge")
 
+    def test_challenge_follow_ups_then_the_delta_with_rulings(self):
+        from janus import pushback
+        it = {"topic": "t", "severity": "P1", "kind": "fork", "anchor": "R1",
+              "outcomes": ["a", "b"], "question": "Q?", "why": "w",
+              "options": [{"label": "A"}, {"label": "B"}], "recommend": 0, "reversible": True}
+        items = [dict(it, topic="t%d" % i) for i in range(5)]
+        card, _ = pushback.compose(items)
+        s = self.start()
+        self.run_role(s)
+        self.run_role(s, data={"card": card})
+        s.do(machine.show_card, "tu1")
+        s.do(machine.answer_card, "tu1", "A", answers={"Q2": "B", "Q3": "You decide",
+                                                       "More": "Go through them"})
+        self.assertEqual(machine.current_gate(s.state), "challenge")  # the two behind
+        self.assertIsNone(s.state["authorised"])
+        self.assertEqual(len(s.state["rulings"]), 3)
+        s.do(machine.show_card, "tu2")
+        s.do(machine.answer_card, "tu2", "B", answers={"Q2": "A"})
+        self.assertEqual(s.state["orders"][s.state["authorised"]]["kind"], "spec_delta")
+        self.assertEqual([r["answer"] for r in s.state["rulings"]], ["A", "B", "A", "B", "A"])
+        self.assertEqual({r["scope"] for r in s.state["rulings"]}, {"s0"})
+
     def test_the_first_design_needs_its_task_count(self):
         s = self.start("prototype")
         self.run_role(s)
@@ -516,9 +538,11 @@ class PropertyTest(unittest.TestCase):
             (4, ("role_done", machine.role_done, ((live or [tok])[0],),
                  {"status": rng.choice(["done", "done", "done", "needs_context", "turn_cap",
                                         "wrong_output", "bogus"]),
-                  "data": rng.choice([{}, {"card": {"labels": self.CHALLENGE}},
-                                      {"tasks": rng.randrange(25), "repos": rng.choice([1, 1, 2])},
-                                      {"new_topic": True}])})),
+                  "data": dict(rng.choice([{}, {"card": {"labels": self.CHALLENGE}},
+                                           {"rulings": [{"topic": "t", "answer": "A", "origin": "auto"}]},
+                                           {"new_topic": True}]),
+                               **({"tasks": rng.choice([3, 12, 20]), "repos": rng.choice([1, 1, 2])}
+                                  if rng.random() < .8 else {}))})),
             (.3, ("park", machine.park, (rng.choice(["operator_stop", "denials", "nope"]),), {})),
         ]
         if st.get("size") in ("feature", "M", "L"):  # the feature path's own causes
@@ -532,9 +556,9 @@ class PropertyTest(unittest.TestCase):
 
     def test_random_sequences_keep_the_invariants(self):
         seen_rows = set()
-        for seed in range(1200):
+        for seed in range(1500):
             rng = random.Random(seed)
-            if rng.random() < .3:  # the feature path (6.2)
+            if rng.random() < .45:  # the feature path (6.2)
                 s = Sim()
                 s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app",
                      preset=rng.choice(["standard", "strict", "prototype"]))

@@ -131,13 +131,10 @@ def show(checkout, commit, spec):
 # --- order text ---------------------------------------------------------------------
 
 def _rulings(state):
-    c = state["cards"].get("challenge") or {}
-    qs = {q.get("header"): q.get("question", "") for q in (c.get("detail") or {}).get("questions") or []}
-    out = []
-    for header, ans in sorted((c.get("answers") or {}).items()):
-        if ans:
-            out.append("%s %s -> %s" % (header, qs.get(header, "")[:200], ans))
-    return out
+    scope = "s0" if state["stage"] == "spec" else "s%d" % state.get("slice", 1)
+    return ["[%s, %s] %s -> %s" % (r.get("topic"), r.get("anchor"), (r.get("question") or "")
+                                   .split("\n")[0][:160], r.get("answer"))
+            for r in state.get("rulings") or [] if r.get("scope") == scope]
 
 
 def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):

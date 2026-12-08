@@ -175,3 +175,134 @@ ITEM_SHAPE = (
     "\"recommend\": <index of an option>, \"reversible\": true | false}. A P0 or P1 needs a real "
     "anchor and two different outcomes, or it counts as P2")
 
+
+# --- the challenge round (10 steps 3, 5, 6; P3-04) -----------------------------------
+
+def _rank(it):
+    return (0 if not it.get("reversible") else 1, SEVERITIES.index(it["severity"]),
+            -int(it.get("consumers") or 0), it.get("topic", ""))
+
+
+def _question(it, n):
+    rec = it["options"][it["recommend"]]["label"].strip()
+    text = "%s\n%s Recommended: %s.%s" % (it["question"].strip(), it["why"].strip(), rec,
+                                         " Cannot be undone easily (%s)." % it["irreversible"]
+                                         if it.get("irreversible") else "")
+    desc = {o["label"].strip(): ("%s %s" % (("+ " + o["pros"]) if o.get("pros") else "",
+                                           ("- " + o["cons"]) if o.get("cons") else "")).strip()[:200]
+            for o in it["options"]}
+    if it.get("reversible"):
+        desc[YOU_DECIDE] = "Janus takes the recommendation and records it as delegated."
+    return {"header": "Q%d" % n, "question": text[:900], "options": card_options(it),
+            "descriptions": desc, "topic": it["topic"], "anchor": it["anchor"],
+            "recommended": rec, "reversible": bool(it.get("reversible"))}
+
+
+def _ruling(it, origin):
+    return {"topic": it["topic"], "anchor": it["anchor"], "severity": it["severity"],
+            "answer": it["options"][it["recommend"]]["label"].strip(), "origin": origin,
+            "reversible": bool(it.get("reversible")), "question": it["question"][:300]}
+
+
+def _cards(asked, behind):
+    """Cards of up to three questions; a fourth question on the first card when
+    reversible P0/P1 items wait behind it. Irreversible items are always asked."""
+    cards, queue = [], list(asked)
+    while queue:
+        chunk, queue = queue[:QUESTIONS_PER_CARD], queue[QUESTIONS_PER_CARD:]
+        qs = [_question(it, i + 1) for i, it in enumerate(chunk)]
+        cards.append({"labels": qs[0]["options"], "detail": {"questions": qs}})
+    if behind:
+        topics = ", ".join(sorted({it["topic"] for it in behind}))[:400]
+        more = {"header": MORE_HEADER, "question": "%d more point%s (%s). Take the reviewer's "
+                "recommendations, or go through them?" % (len(behind), "" if len(behind) == 1 else "s",
+                                                         topics),
+                "options": [ACCEPT_ALL, GO_THROUGH], "descriptions": {}}
+        if not cards:
+            cards.append({"labels": more["options"], "detail": {"questions": [more]}})
+        elif len(cards[0]["detail"]["questions"]) < 4:
+            cards[0]["detail"]["questions"].append(more)
+        else:  # never happens with three per card; kept for safety
+            cards.append({"labels": more["options"], "detail": {"questions": [more]}})
+    return cards
+
+
+def compose(items, *, closed=(), delegation_reversible=False, previous_anchors=None,
+            anchor_text=None):
+    """One challenge round: (card or None, record). The record lists what was dropped
+    (closed topic, unchanged anchor in a later round), ruled automatically (P2, by
+    recommendation), delegated (standing delegation over reversible items), and the
+    cards to show, the first being the one issued now; the rest ride in its detail."""
+    record = {"dropped": [], "auto": [], "delegated": [], "asked": [], "behind": []}
+    live = []
+    for it in items:
+        if it["topic"] in closed:
+            record["dropped"].append({"topic": it["topic"], "why": "closed topic"})
+            continue
+        if previous_anchors is not None and anchor_text is not None and \
+                previous_anchors.get(it["anchor"]) == anchor_text(it["anchor"]):
+            record["dropped"].append({"topic": it["topic"], "why": "anchor unchanged since the last round"})
+            continue
+        live.append(it)
+    asked, behind = [], []
+    for it in sorted(live, key=_rank):
+        if it["severity"] == "P2":
+            record["auto"].append(_ruling(it, "auto"))
+        elif it.get("reversible") and delegation_reversible:
+            record["delegated"].append(_ruling(it, "delegated"))
+        elif not it.get("reversible") or len(asked) < QUESTIONS_PER_CARD:
+            asked.append(it)
+        else:
+            behind.append(it)
+    record["asked"] = [it["topic"] for it in asked]
+    record["behind"] = [_ruling(it, "accepted") for it in behind]
+    cards = _cards(asked, behind)
+    if not cards:
+        return None, record
+    first = cards[0]
+    first["detail"].update(next_cards=cards[1:], behind=record["behind"], auto=record["auto"],
+                           delegated=record["delegated"], dropped=record["dropped"],
+                           go_through=_cards(behind, []))
+    return first, record
+
+
+def rulings_from(detail, answers, option):
+    """(rulings, follow-up cards, unanswered questions) for one answered challenge card.
+    `answers` is keyed by question header; `option` is the first question's answer."""
+    rulings, unanswered = [], []
+    more = None
+    for i, q in enumerate(detail.get("questions") or []):
+        ans = option if i == 0 else answers.get(q["header"])
+        if q["header"] == MORE_HEADER:
+            more = ans if ans in (ACCEPT_ALL, GO_THROUGH) else None
+            if more is None:
+                unanswered.append(q)
+            continue
+        if ans == YOU_DECIDE and q.get("reversible"):
+            rulings.append({"topic": q["topic"], "anchor": q["anchor"], "answer": q["recommended"],
+                            "origin": "delegated", "reversible": True, "question": q["question"][:300]})
+        elif ans in q["options"]:
+            rulings.append({"topic": q["topic"], "anchor": q["anchor"], "answer": ans,
+                            "origin": "operator", "reversible": q.get("reversible", True),
+                            "question": q["question"][:300]})
+        else:
+            unanswered.append(q)
+    rulings += list(detail.get("auto") or []) + list(detail.get("delegated") or [])
+    queue = list(detail.get("next_cards") or [])
+    if more == ACCEPT_ALL:
+        rulings += list(detail.get("behind") or [])
+    elif more == GO_THROUGH:
+        queue += list(detail.get("go_through") or [])
+    if unanswered:  # asked again, never assumed
+        n = 0
+        renumbered = []
+        for q in unanswered:
+            if q["header"] != MORE_HEADER:
+                n += 1
+                q = dict(q, header="Q%d" % n)
+            renumbered.append(q)
+        queue.insert(0, {"labels": renumbered[0]["options"],
+                         "detail": {"questions": renumbered,
+                                    "behind": detail.get("behind") if more is None else [],
+                                    "go_through": detail.get("go_through") if more is None else []}})
+    return rulings, queue

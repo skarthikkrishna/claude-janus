@@ -18,6 +18,8 @@ SCHEMAS = {
     "lease": 1,
     "snapshot": 1,
     "checks": 1,
+    "rounds": 1,      # P3-04: anchors per challenge scope (delta-only later rounds)
+    "challenge": 1,   # P3-04: what a round dropped, auto-ruled, delegated, asked
 }
 
 # kind -> {from_version: fn(doc) -> doc at from_version + 1}

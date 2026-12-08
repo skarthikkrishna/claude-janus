@@ -194,6 +194,7 @@ def apply(state, ev):
         state.update(feature=d["id"], slug=d["slug"], size=d["size"], repo=d["repo"],
                      text=d.get("text", ""), preset=d.get("preset", "standard"),
                      task=d.get("task"), mode=d.get("mode") or "worktree",
+                     delegation=d.get("delegation") or "Ask me",
                      in_place_branch=d.get("in_place_branch"))
         state["ship"] = {d["repo"]: "none"} if d.get("repo") else {}
     elif name == "card_issued":
@@ -216,10 +217,16 @@ def apply(state, ev):
         _card(state, d["gate"])["status"] = "passed"
         if d.get("approved"):  # 9.3: approved artifacts are re-hashed at every release
             state.setdefault("approved", {}).update(d["approved"])
+        if d["gate"] == "challenge":
+            state.setdefault("rulings", []).extend(
+                dict(r, scope=d.get("scope")) for r in d.get("rulings") or [])
         if d["gate"] == "recover":
             state["recover_choice"] = d.get("option")
         elif d["gate"] == "clean":
             state["clean_choice"] = d.get("option") if d.get("option") == CLEAN_LABELS[0] else None
+    elif name == "rulings_recorded":
+        state.setdefault("rulings", []).extend(
+            dict(r, scope=d.get("scope")) for r in d.get("rulings") or [])
     elif name == "order_authorised":
         state["orders"][d["token"]] = {"status": "authorised", "agent": None,
                                        "kind": d.get("kind"), "repo": d.get("repo"),
@@ -353,7 +360,7 @@ def apply(state, ev):
     return state
 
 
-RESULT_KEYS = ("card", "tasks", "repos", "new_topic")
+RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings")
 FOLD = Fold("machine/1", initial, apply)
 
 
@@ -1184,6 +1191,10 @@ def _feature_next(state, kind, data):
         if card.get("labels"):  # admitted items to ask (P3-03, P3-04)
             return [_issue(state, "challenge", kind="challenge", labels=card["labels"],
                            detail=card.get("detail"))]
+        if data.get("rulings"):  # nothing to ask, but P2s auto-ruled or items delegated
+            scope = "s0" if state["stage"] == "spec" else "s%d" % state["slice"]
+            rec = event("rulings_recorded", {"scope": scope, "rulings": data["rulings"]})
+            return [rec] + _role_order(apply(_copy(state), rec), _redraft_kind(state))
         return _approval_card(state)  # nothing to ask: straight to approval
     if kind == "design":
         out, after = [], state
@@ -1245,15 +1256,24 @@ def _change_request(state, gate):
 
 
 def _on_challenge(state, option):
+    from janus import pushback
     """Rulings recorded (decision records: P3-05); the planner writes them into the
     artifact as a delta, which then goes to approval. Every ruling reaches the
     artifact this way (6.2's "if rulings changed text" is decided by the planner
     seeing them, not guessed here). Open P0/P1 items behind `Go through them` are
     P3-04's follow-up cards; the spec card is issued only after them."""
     c = state["cards"]["challenge"]
-    passed = event("gate_passed", {"gate": "challenge", "option": option,
-                                   "rulings": c.get("answers") or {}})
-    return [passed] + _role_order(apply(_copy(state), passed), _redraft_kind(state))
+    rulings, queue = pushback.rulings_from(c.get("detail") or {}, c.get("answers") or {}, option)
+    scope = "s0" if state["stage"] == "spec" else "s%d" % state["slice"]
+    passed = event("gate_passed", {"gate": "challenge", "option": option, "scope": scope,
+                                   "rulings": rulings})
+    after = apply(_copy(state), passed)
+    if queue:  # more questions this round: the next card, carrying the rest
+        nxt = queue[0]
+        detail = dict(nxt["detail"], next_cards=queue[1:])
+        return [passed, _issue(after, "challenge", kind="challenge", labels=nxt["labels"],
+                               detail=detail)]
+    return [passed] + _role_order(after, _redraft_kind(state))
 
 
 def _on_spec(state, option):

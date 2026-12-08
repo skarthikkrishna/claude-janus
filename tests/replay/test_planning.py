@@ -146,6 +146,15 @@ class ReviewerOrder(Base):
         kept = json.loads((self.home.feature("feat").dir / "items.json").read_text())
         self.assertEqual([i["severity"] for i in kept], ["P1", "P2"])  # past the file's end
         self.assertEqual(kept[1]["demoted_from"], "P1")
+        st = self.st()  # P3-04: the P1 is asked, the demoted P2 auto-ruled
+        self.assertEqual(machine.pending_gate(st), "challenge")
+        from janus import cards, render
+        doc = cards.build(st["cards"]["challenge"], st)
+        render.validate(doc)
+        self.assertEqual([q["header"] for q in doc["questions"]], ["Q1"])
+        self.assertIn("You decide", [o["label"] for o in doc["questions"][0]["options"]])
+        rec = json.loads((self.home.feature("feat").dir / "challenge-s0.json").read_text())
+        self.assertEqual([r["topic"] for r in rec["auto"]], ["loose"])
 
     def test_five_options_block_once(self):
         self.take()
