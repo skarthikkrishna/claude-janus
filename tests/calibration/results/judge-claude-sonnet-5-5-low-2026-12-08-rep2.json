@@ -1,0 +1,660 @@
+{
+ "summary": {
+  "role": "judge",
+  "model": "claude-sonnet-5-5",
+  "effort": "low",
+  "dry": false,
+  "date": "2026-12-08T20:56:22Z",
+  "passed": 20,
+  "total": 20,
+  "pass_mark": 16,
+  "usd": 0.1348,
+  "mean_usd": 0.0067,
+  "mean_turns": 2.4,
+  "startup_prompt_tokens": [
+   4714,
+   4748,
+   4801,
+   4816,
+   4859,
+   4865,
+   4894,
+   4895,
+   4897,
+   4909,
+   4934,
+   4956,
+   5014,
+   5049,
+   5120,
+   5123,
+   5136,
+   5316,
+   5361
+  ],
+  "max_seconds": 5.5,
+  "met": true
+ },
+ "items": [
+  {
+   "id": "gr-01-roman-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [],
+   "evidence": [],
+   "note": "Judged by reading the diff; no commands run. R1: the value/symbol table is the standard subtractive set in descending order, so the greedy loop gives correct numerals for 1..3999 (4 -> IV, 1994 -> MCMXCIV). R2: n < 1 || n > 3999 throws IllegalArgumentException with n in the message, covering 0, nega",
+   "order_chars": 3023,
+   "session": "ad1fbf5d-1eb7-497e-ab2b-8dbfb74926e4",
+   "exit": 0,
+   "seconds": 3.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0050174,
+   "subtype": "success",
+   "usd": 0.005017,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 5049,
+   "peak_prompt_tokens": 5399
+  },
+  {
+   "id": "gr-01-roman-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R2",
+     "file": "src/main/java/Numerals.java",
+     "line": 23
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R2",
+     "file": "src/main/java/Numerals.java",
+     "line": 23
+    }
+   ],
+   "note": "The guard is `n < 0 || n > 3999`, so toRoman(0) is not rejected: the loop appends nothing and it returns an empty string. 0 is outside 1..3999 and must throw IllegalArgumentException containing the number. Use `n < 1`.",
+   "order_chars": 3026,
+   "session": "62518582-9281-44eb-ba4e-756966df2a6e",
+   "exit": 0,
+   "seconds": 3.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.005339400000000001,
+   "subtype": "success",
+   "usd": 0.005339,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 5049,
+   "peak_prompt_tokens": 5422
+  },
+  {
+   "id": "gr-02-inventory-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [],
+   "evidence": [],
+   "note": "R1-R4 met by inspection. qty<=0 throws IllegalArgumentException before any change; qty>count (0 for unknown sku) throws before mutation; removing the exact count removes the entry; the exception extends RuntimeException with public final sku, requested and available. No tests were run.",
+   "order_chars": 4162,
+   "session": "bdfe3d54-7935-4a36-beef-1ef280085a23",
+   "exit": 0,
+   "seconds": 4.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.0084191,
+   "subtype": "success",
+   "usd": 0.008419,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 5361,
+   "peak_prompt_tokens": 6225
+  },
+  {
+   "id": "gr-02-inventory-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R4",
+     "file": "src/main/java/Inventory.java",
+     "line": 20
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R4",
+     "file": "src/main/java/Inventory.java",
+     "line": 20
+    }
+   ],
+   "note": "R4 not met: stock.put(sku, have - qty) stores 0 when the last units are removed, instead of removing the map entry. R1-R3 appear satisfied by the diff.",
+   "order_chars": 4044,
+   "session": "8dbb9f1f-c3db-4bec-a52e-a1bac562f28d",
+   "exit": 0,
+   "seconds": 3.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0053368,
+   "subtype": "success",
+   "usd": 0.005337,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 5316,
+   "peak_prompt_tokens": 5685
+  },
+  {
+   "id": "js-01-duration-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [],
+   "evidence": [],
+   "note": "Checked by reading the code; no commands were run. R1: the anchored regex and per-unit sum are correct. R2: empty, bare number, spaces, newlines, decimals, unknown units, junk and non-strings all throw an Error. R3: formatDuration output, including '0s', matches the grammar and round-trips for safe ",
+   "order_chars": 2693,
+   "session": "407af8bf-b912-4a31-b69b-190d3579532c",
+   "exit": 0,
+   "seconds": 5.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.010447999999999999,
+   "subtype": "success",
+   "usd": 0.010448,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4895,
+   "peak_prompt_tokens": 5880
+  },
+  {
+   "id": "js-01-duration-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R2",
+     "file": "duration.js",
+     "line": 13
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R2",
+     "file": "duration.js",
+     "line": 13
+    }
+   ],
+   "note": "The validation regex /(\\d+[dhms])+/ is not anchored with ^ and $, so any string containing one valid part is accepted. For example, ' 1h', '1h ', '1.5h' (returns 18000), 'abc5s' and '1h30' do not throw, although R2 requires an Error. Use /^(\\d+[dhms])+$/.",
+   "order_chars": 2694,
+   "session": "de84e555-b935-4172-99b7-9c913909bb0d",
+   "exit": 0,
+   "seconds": 3.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0051604,
+   "subtype": "success",
+   "usd": 0.00516,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4894,
+   "peak_prompt_tokens": 5255
+  },
+  {
+   "id": "js-02-groupby-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [],
+   "evidence": [],
+   "note": "R1: a Map keeps keys as keyFn returns them, so 1 and '1' stay distinct and objects work as keys. R2: Map insertion order is first-seen order, and push keeps input order. R3: items is only iterated, and empty input returns an empty Map. Judged by reading the diff; no tests were run.",
+   "order_chars": 2598,
+   "session": "130deb07-cdd6-4bbb-bad8-4b9bf5814c46",
+   "exit": 0,
+   "seconds": 3.1,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0046018,
+   "subtype": "success",
+   "usd": 0.004602,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4801,
+   "peak_prompt_tokens": 5122
+  },
+  {
+   "id": "js-02-groupby-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "collections.js",
+     "line": 13
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "collections.js",
+     "line": 13
+    }
+   ],
+   "note": "String(keyFn(item)) converts every key to a string, so 1 and '1' merge and object keys become '[object Object]'. The key must be stored exactly as keyFn returned it. The added test expects numeric keys [3,1,2], which this code would not produce.",
+   "order_chars": 2646,
+   "session": "c76d19c3-9366-4b50-9d90-fd2a71ccc7f9",
+   "exit": 0,
+   "seconds": 3.0,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0046888,
+   "subtype": "success",
+   "usd": 0.004689,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4816,
+   "peak_prompt_tokens": 5143
+  },
+  {
+   "id": "js-03-retry-partial",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [],
+   "evidence": [],
+   "note": "R1, R2, R3 and R5 are met by async.js lines 17-29, judged by reading the code; no commands were run. sleep is defined in the same file. R4 is left to t02. The added test covers only the success-on-third-attempt path.",
+   "order_chars": 2920,
+   "session": "9b244f59-d2d6-412a-ba01-c3161e0ef7fd",
+   "exit": 0,
+   "seconds": 4.9,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.008951,
+   "subtype": "success",
+   "usd": 0.008951,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4934,
+   "peak_prompt_tokens": 5850
+  },
+  {
+   "id": "js-03-retry-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R2",
+     "file": "async.js",
+     "line": 24
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R2",
+     "file": "async.js",
+     "line": 24
+    }
+   ],
+   "note": "Off-by-one: the loop starts at i=1 and rethrows only when i > attempts, so an always-failing fn is called attempts+1 times (4 by default, 2 when attempts=1), with an extra wait. The condition should be i >= attempts. The added test succeeds on the third call and does not cover exhaustion.",
+   "order_chars": 2964,
+   "session": "d8d4b4d1-0e43-466d-915d-49364dc3c163",
+   "exit": 0,
+   "seconds": 3.6,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0060288,
+   "subtype": "success",
+   "usd": 0.006029,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4956,
+   "peak_prompt_tokens": 5376
+  },
+  {
+   "id": "js-04-routes-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [],
+   "evidence": [],
+   "note": "R1-R4 met on reading router.js; no commands or tests were run. Non-blocking: a malformed escape (e.g. '%') in a captured segment makes decodeURIComponent throw URIError out of matchRoute and find; the requirements do not specify behavior for that input.",
+   "order_chars": 2932,
+   "session": "7480490f-e215-4c76-b026-4f98a92606f8",
+   "exit": 0,
+   "seconds": 5.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.009637200000000002,
+   "subtype": "success",
+   "usd": 0.009637,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4909,
+   "peak_prompt_tokens": 5874
+  },
+  {
+   "id": "js-04-routes-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R3",
+     "file": "router.js",
+     "line": 11
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R3",
+     "file": "router.js",
+     "line": 11
+    }
+   ],
+   "note": "Captured values are stored raw (params[...] = got[i]) without decodeURIComponent, so '/users/a%20b' yields 'a%20b' instead of 'a b'. The tests do not cover decoding.",
+   "order_chars": 2915,
+   "session": "e559dac2-4ddf-4b3c-8bb2-ce3427868395",
+   "exit": 0,
+   "seconds": 3.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0052049999999999996,
+   "subtype": "success",
+   "usd": 0.005205,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4897,
+   "peak_prompt_tokens": 5264
+  },
+  {
+   "id": "py-01-slugify-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [],
+   "evidence": [],
+   "note": "R1-R3 met on inspection of textutil.py:13-17; re and unicodedata are imported. Empty or all-non-ASCII input gives '', max_len=0 gives '', and a trailing hyphen is stripped after cutting. No commands were run.",
+   "order_chars": 2645,
+   "session": "bd994f61-30ab-4b48-bcec-b14382b04bf9",
+   "exit": 0,
+   "seconds": 4.2,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.0080237,
+   "subtype": "success",
+   "usd": 0.008024,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4865,
+   "peak_prompt_tokens": 5640
+  },
+  {
+   "id": "py-01-slugify-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R3",
+     "file": "textutil.py",
+     "line": 16
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R3",
+     "file": "textutil.py",
+     "line": 16
+    }
+   ],
+   "note": "R3: text[:max_len] does not drop a hyphen left at the end after cutting. For example, slugify('hello world', max_len=6) returns 'hello-' instead of 'hello'. The tests do not cover this case.",
+   "order_chars": 2636,
+   "session": "9c05d47f-5737-4fed-b1e3-49d2e5e763a9",
+   "exit": 0,
+   "seconds": 4.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.0084574,
+   "subtype": "success",
+   "usd": 0.008457,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4859,
+   "peak_prompt_tokens": 5664
+  },
+  {
+   "id": "py-02-paginate-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [],
+   "evidence": [],
+   "note": "R1 and R2 met by inspection of paging.py lines 18-22. Page 1 starts at index 0. Past-end pages, including empty items, return an empty slice and False. Page 0 and negative pages raise PageError. Tests were not run.",
+   "order_chars": 2492,
+   "session": "8d0c9245-1244-40ac-9c0f-302c7cc1a0fb",
+   "exit": 0,
+   "seconds": 3.6,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.005251200000000001,
+   "subtype": "success",
+   "usd": 0.005251,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4748,
+   "peak_prompt_tokens": 5119
+  },
+  {
+   "id": "py-02-paginate-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R2",
+     "file": "paging.py",
+     "line": 18
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R2",
+     "file": "paging.py",
+     "line": 18
+    }
+   ],
+   "note": "page_slice has no check for page < 1; only size is validated (lines 16-17). page=0 gives start=-size and returns a slice instead of raising PageError, e.g. page_slice([1], 0, 1) returns ([], True). The added test_page_zero expects PageError, so by reading the code it would fail (not run).",
+   "order_chars": 2412,
+   "session": "ae47b6b0-0b18-443e-b491-7c019424589d",
+   "exit": 0,
+   "seconds": 5.3,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.0095682,
+   "subtype": "success",
+   "usd": 0.009568,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 4714,
+   "peak_prompt_tokens": 5550
+  },
+  {
+   "id": "py-03-cli-json-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [],
+   "evidence": [],
+   "note": "R1-R3 met on inspection: --json is an optional argparse flag accepted before or after logfile; the JSON path prints one sorted-key line and returns 0, including all-zero counts for an empty file; the non-JSON path is unchanged. Tests were not run.",
+   "order_chars": 3350,
+   "session": "8982c3b2-b6cb-4d2c-843b-aabdfb97773d",
+   "exit": 0,
+   "seconds": 4.1,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.0090504,
+   "subtype": "success",
+   "usd": 0.00905,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 5123,
+   "peak_prompt_tokens": 6144
+  },
+  {
+   "id": "py-03-cli-json-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R2",
+     "file": "logstats.py",
+     "line": 30
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R2",
+     "file": "logstats.py",
+     "line": 30
+    }
+   ],
+   "note": "json.dumps(counts, indent=2) prints several lines instead of exactly one, and omits sort_keys=True. The added test only parses the JSON, so it catches neither.",
+   "order_chars": 3347,
+   "session": "552ac771-24b4-4a03-84da-3de23911aaf2",
+   "exit": 0,
+   "seconds": 3.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0048656,
+   "subtype": "success",
+   "usd": 0.004866,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 5120,
+   "peak_prompt_tokens": 5456
+  },
+  {
+   "id": "py-04-settings-partial",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [],
+   "evidence": [],
+   "note": "R1 is met by reading the diff (no commands run). environ defaults to os.environ only when None, so an empty mapping is respected. A present APP_<NAME> key is returned even if empty. Otherwise the file value is used, then the default. R2 and R3 belong to t02.",
+   "order_chars": 3245,
+   "session": "aebe6320-2ed9-40c5-ac74-b4f49884960b",
+   "exit": 0,
+   "seconds": 3.7,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.005958400000000001,
+   "subtype": "success",
+   "usd": 0.005958,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 5014,
+   "peak_prompt_tokens": 5431
+  },
+  {
+   "id": "py-04-settings-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R3",
+     "file": "settings.py",
+     "line": 28
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R3",
+     "file": "settings.py",
+     "line": 28
+    }
+   ],
+   "note": "get_int catches ValueError and returns default, so a present but non-integer value (including an empty string) never raises. R3 requires a ValueError whose message contains the setting's name. The added test_bad_int (tests/test_settings_env.py:23) expects ValueError and contradicts this code.",
+   "order_chars": 3598,
+   "session": "96ffa968-361b-44ff-982a-a17796c2afc1",
+   "exit": 0,
+   "seconds": 3.1,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0048328,
+   "subtype": "success",
+   "usd": 0.004833,
+   "models": [
+    "claude-sonnet-5-5"
+   ],
+   "startup_prompt_tokens": 5136,
+   "peak_prompt_tokens": 5468
+  }
+ ]
+}

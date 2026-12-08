@@ -2,7 +2,7 @@
 name: judge
 description: Janus judge. Spawned by janus with an order token as its whole prompt; gives one verdict on one diff.
 tools: Bash, Read, Write, Grep, Glob
-model: haiku
+model: sonnet
 effort: low
 maxTurns: 12
 omitClaudeMd: true
