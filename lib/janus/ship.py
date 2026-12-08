@@ -541,7 +541,14 @@ def _commit(environ, home, L, st, c, remaining):
             return _out(L, "janus: staged changes in your checkout; nothing committed", [text])
         mine = inplace.mine(home, st)
         if mine:
-            gitx.run(["add", "-A", "--"] + mine, wt, timeout=60)
+            try:
+                gitx.run(["add", "-A", "--"] + mine, wt, timeout=60, extra_env=inplace.LITERAL)
+            except gitx.GitError as e:
+                text = ("staging the change failed: %s" % e)[:EXCERPT]
+                L.transact(lambda s: machine.commit_failed(s, repo=c["repo"],
+                                                           excerpt_hash=_sha(text),
+                                                           detail={"text": text}))
+                return _out(L, "janus: could not stage the change; nothing committed", [text])
     else:
         gitx.run(["add", "-A", "--", "."], wt, timeout=60)
     # the commit's time box is what is left after staging (add + commit + grace fit, 7.1)

@@ -271,7 +271,11 @@ def restore_request(payload, ctx, args):
         now = fresh.snapshot_tree(home, st["slug"], ctx_["repo"], ctx_["worktree"])
         L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx_["repo"], "tree": now,
                                                              "why": "restore"}))
-        gitx.restore_paths(ctx_["worktree"], ctx_["objdir"], ctx_["index"], tree, d["paths"])
+        still = set(p for _, p in gitx.diff_names(ctx_["worktree"], ctx_["objdir"],
+                                                  ctx_["index"], tree, now))
+        todo = [p for p in d["paths"] if p in still]  # only paths the card named, still differing
+        gitx.restore_paths(ctx_["worktree"], ctx_["objdir"], ctx_["index"], tree, todo)
+        d = dict(d, paths=todo)
         L.transact(lambda s: ledger.event("artifact_restored", {"tree": tree, "paths": d["paths"]}))
         return Decision(), ("janus: restored %s from %s (rollback point %s kept)\n"
                             % (", ".join(d["paths"]), tree[:12], now[:12]))
@@ -280,8 +284,12 @@ def restore_request(payload, ctx, args):
                                              tree, now)]
     if not changed:
         return Decision(), "janus: the work tree already matches %s.\n" % tree[:12]
-    text = "Put these paths back as they were at rollback point %s? %s" % (
-        tree[:12], ", ".join(changed[:12]) + (" …" if len(changed) > 12 else ""))
+    if len(changed) > 20:
+        return Decision.deny("janus: %d paths differ from %s; that is too many to name on one "
+                             "card. Restore them by hand from the rollback point." % (
+                                 len(changed), tree[:12])), ""
+    text = ("Put these paths back as they were at rollback point %s (edits made since are lost, "
+            "a rollback point is taken first)? %s" % (tree[:12], ", ".join(changed)))
     L.transact(lambda s: machine.issue_card(s, RESTORE_GATE, kind="confirm", labels=RESTORE_LABELS,
                                             detail={"text": text, "tree": tree, "paths": changed}))
     return Decision(), "janus: a restore card is pending: call AskUserQuestion.\n"

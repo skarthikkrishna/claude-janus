@@ -103,7 +103,8 @@ def _diff_detail(environ, home, state):
     return dict({"files": [list(r) for r in (ev.get("diff") or [])], "branch": branch,
                  "message": state.get("message_first_line", ""),
                  "checkout_changed": list(state.get("checkout_changed") or []),
-                 "judge": state.get("judge")},
+                 "judge": state.get("judge"),
+                 "conductor": state.get("conductor_drift")},
                 **ship.digest_notes(home, state))
 
 
@@ -230,6 +231,8 @@ def build(rec, state):
                 (j.get("note") or "")[:300], text)
         elif j.get("verdict") == "approve":
             text = "Judge: approve.\n" + text
+        if d.get("conductor"):
+            text = "Conductor differs: %s\n%s" % (d["conductor"], text)
         if d.get("note"):
             text = d["note"] + "\n" + text
         qs = [render.question("Diff", render.clip(text + "\nApprove this change?",

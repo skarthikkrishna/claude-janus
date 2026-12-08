@@ -125,6 +125,9 @@ def _builder(payload, tool, ti, home, lease, st, worktree, draft):
                 rel = os.path.relpath(paths.real(p), paths.real(worktree)).replace(os.sep, "/")
                 if rel in inplace.excluded(home, st):
                     return Decision.deny("janus: %s is the operator's (excluded); leave it." % rel)
+                if inplace.operator_edited(home, st, worktree, rel):
+                    return Decision.deny("janus: %s has the operator's uncommitted edits; it is "
+                                         "not yours to change. Say so in your status note." % rel)
                 inplace.record(home, st, [rel])
             return Decision.allow()
         return Decision.deny("janus: %s is outside this task. You may edit under %s, and write "
@@ -141,7 +144,7 @@ def _builder(payload, tool, ti, home, lease, st, worktree, draft):
                                  "talks to remotes, never an agent." % m.group(1))
         if here:
             from janus import inplace
-            m = inplace.DENY.search(cmd[len(prefix):])
+            m = inplace.DENY.search(cmd[len(prefix):]) or inplace.DENY_FORMS.search(cmd[len(prefix):])
             if m:
                 return Decision.deny("janus: `%s` is not allowed here: this is the operator's "
                                      "checkout, and only janus may undo or move files in it."

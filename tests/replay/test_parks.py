@@ -365,3 +365,36 @@ class Budget(Base):
         self.assertTrue(self.order().denied)
         self.assertEqual(self.st()["park"]["reason"], "budget_100")
         self.assertEqual(self.labels(), ["Re-check", "Abandon"])
+
+
+class ConductorDrift(Base):
+    """P2-13: a Sonnet session warns once and does not refuse; with enforce it parks."""
+
+    def stop_from(self, model):
+        t = self.ws.base / "main.jsonl"
+        t.write_text(json.dumps({"type": "assistant", "timestamp": "2026-12-08T09:00:00.000Z",
+                                 "message": {"id": "m1", "model": model, "stop_reason": "end_turn",
+                                             "usage": {"input_tokens": 1, "output_tokens": 1,
+                                                       "cache_read_input_tokens": 30000,
+                                                       "cache_creation_input_tokens": 0}}}) + "\n")
+        p = self.b.stop()
+        p["transcript_path"] = str(t)
+        return self.r.feed(p)
+
+    def test_warns_once_and_does_not_refuse(self):
+        out = self.stop_from("claude-sonnet-5-5")
+        self.assertEqual(out.exit, 0)
+        self.assertIn("sonnet", self.st()["conductor_drift"])
+        self.assertIsNone(self.st()["park"])
+        self.stop_from("claude-sonnet-5-5")
+        drifts = [e for e in self.L.events() if e["ev"] == "value_set"
+                  and e["data"].get("field") == "conductor_drift"]
+        self.assertEqual(len(drifts), 1)  # once per session
+
+    def test_enforce_parks(self):
+        ws = store.read_json(self.home.workspace_json, "workspace")
+        ws["conductor"] = {"model": "opus", "effort": "medium", "enforce": True}
+        store.write_json(self.home.workspace_json, "workspace", ws)
+        self.stop_from("claude-sonnet-5-5")
+        self.assertEqual(self.st()["park"]["reason"], "conductor_drift")
+        self.assertEqual(self.labels(), ["Re-check", "Abandon"])

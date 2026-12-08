@@ -23,6 +23,14 @@ def user_prompt_submit(payload, ctx):
     nxt = intake.next_for(ctx.environ, b.lease).text if b.lease.get("state") == "active" \
         else "stop; this session is read-only"
     line = "janus: %s · next: %s" % (b.message, nxt)
+    if b.lease.get("state") == "active" and b.lease.get("workspace"):
+        try:  # 15: the conductor's profile is created at bind (it is never spawned)
+            from janus import conductor
+            home = session.home_of(b.lease, ctx.environ)
+            if home.workspace_json.exists():
+                conductor.profile(home)
+        except Exception:
+            pass
     if b.state and b.lease.get("state") == "active":
         st = _feature_state(ctx, b.lease)
         line = render.status_line(st, nxt)
@@ -57,12 +65,36 @@ def _bound_prompt(payload, ctx):
             cards.reissue_on_prompt(ctx.environ, lease, sid)
         said = "; ".join(x for x in (seen, said) if x) or None
     lease = _lease(payload, ctx) or lease
+    advice = _rotation(ctx, lease, payload) if not prompt.startswith("<") else None
+    if advice:
+        said = "; ".join(x for x in (said, advice) if x)
     nxt = intake.next_for(ctx.environ, lease)
     context = ("janus: %s. " % said if said else "") + "janus next: %s" % nxt.text
     if not said:
         return Decision(context=context)
     where = render.surface(ctx.environ, payload.get("transcript_path"))
     return Decision(context=context, status=render.status_message(where, "janus: " + said))
+
+
+def _rotation(ctx, lease, payload):
+    """15: the cold-gap rotation advice (status only) and the hard threshold."""
+    if not lease.get("feature"):
+        return None
+    from janus import conductor, ledger, machine
+    home = session.home_of(lease, ctx.environ)
+    try:
+        kind, text = conductor.rotation(home, payload.get("transcript_path"))
+    except Exception:
+        return None
+    if kind == "hard":
+        L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+                          session=payload.get("session_id"))
+        try:
+            L.transact(lambda s: ledger.event("rotation_required", {"text": text})
+                       if not s.get("rotation_required") else None)
+        except Exception:
+            pass
+    return text or None
 
 
 def post_tool_use(payload, ctx):
@@ -163,12 +195,50 @@ def stop(payload, ctx):
                           payload["transcript_path"], durable=False)
     except Exception:
         pass
+    status = _drift_once(ctx, home, lease, payload)
     try:
         meter.ingest(home, payload.get("transcript_path"), role="main", feature=lease["feature"],
                      session=payload.get("session_id"))
     except Exception:
         pass  # metering never blocks the operator's session; doctor reports a broken meter
+    if status:
+        from janus import render
+        where = render.surface(ctx.environ, payload.get("transcript_path"))
+        return Decision(status=render.status_message(where, status))
     return Decision()
+
+
+def _drift_once(ctx, home, lease, payload):
+    """15: at the first Stop after binding, compare model and effort with `conductor`;
+    one line, recorded for the next card's digest; with enforce, park."""
+    from janus import conductor, ledger, machine, store as _store
+    mark = ctx.plugin_data.path / "drift" / (payload["session_id"] + ".txt")
+    if mark.exists():
+        return None
+    try:
+        text = conductor.drift(home, payload.get("transcript_path"),
+                               (payload.get("effort") or {}).get("level"))
+    except Exception:
+        return None
+    if conductor.last_row(payload.get("transcript_path")) is None:
+        return None  # no assistant row yet: the first Stop with one decides
+    _store.write_text(mark, text or "ok", durable=False)
+    if not text:
+        return None
+    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+                      session=payload.get("session_id"))
+
+    def guard(s):
+        evs = [ledger.event("value_set", {"field": "conductor_drift", "value": text})]
+        if conductor.settings(home)["enforce"] and s["park"] is None and \
+                s["stage"] not in machine.TERMINAL and s["feature"] is not None:
+            evs += machine.park(s, "conductor_drift", {"text": text})
+        return evs
+    try:
+        L.transact(guard)
+    except Exception:
+        pass
+    return "janus: this session differs from the conductor: %s" % text
 
 
 DEFAULT = {

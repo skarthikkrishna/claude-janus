@@ -11,8 +11,16 @@ import re
 
 from janus import gitx, store
 
-DENY_WORDS = ("checkout", "restore", "reset", "stash", "clean", "switch", "rebase", "rm", "mv")
+DENY_WORDS = ("checkout", "restore", "reset", "stash", "clean", "switch", "rebase", "rm", "mv",
+              # more ways to undo or overwrite the operator's files (P2-12 review)
+              "revert", "merge", "cherry-pick", "apply", "am", "update-index", "update-ref",
+              "symbolic-ref", "branch", "worktree", "checkout-index", "read-tree", "pull", "cp",
+              "tee", "truncate", "dd", "unlink", "install", "ln", "rsync", "patch")
 DENY = re.compile(r"(?<![A-Za-z0-9_-])(%s)(?![A-Za-z0-9_-])" % "|".join(DENY_WORDS))
+# in-place editors and output redirection to anything but /dev/null or a descriptor
+DENY_FORMS = re.compile(r"(\bsed\s+(-[A-Za-z]*\s+)*-[A-Za-z]*i|\bperl\s+(-[A-Za-z]*\s+)*-[A-Za-z]*i|"
+                        r"-delete\b|>>?\s*(?!/dev/null\b|&\d))")
+LITERAL = {"GIT_LITERAL_PATHSPECS": "1"}
 CREATED = re.compile(r"created:\s*(.+)", re.I)
 
 
@@ -40,11 +48,43 @@ def record(home, state, rels):
 
 
 def created_from_note(note):
-    """`created: a.txt, b/c.txt` lines in a builder's status note."""
+    """`created: a.txt, b/c.txt` lines in a builder's status note (unchecked)."""
     out = []
     for m in CREATED.finditer(note or ""):
         out += [x.strip() for x in re.split(r"[,\s]+", m.group(1)) if x.strip()]
     return out
+
+
+def valid_created(home, state, ctx, names):
+    """Only normalized relative paths of regular files that are new against the base
+    (absent from the base tree) and not excluded: a note cannot claim `.`, a
+    directory, an operator's tracked file or pathspec magic."""
+    base = (state["bases"].get(ctx["repo"]) or {}).get("commit")
+    ex = set(excluded(home, state))
+    out = []
+    for n in names:
+        if n != os.path.normpath(n).replace(os.sep, "/") or n.startswith(("/", ".", ":")) or \
+                "\\" in n or n in ex:
+            continue
+        p = os.path.join(os.fspath(ctx["worktree"]), n)
+        if not os.path.isfile(p) or os.path.islink(p):
+            continue
+        if base and gitx.blob_at(ctx["worktree"], base, n) is not None:
+            continue
+        out.append(n)
+    return out
+
+
+def operator_edited(home, state, worktree, rel):
+    """True when `rel` differs from the base commit in the checkout and the builder
+    does not own it yet: its first write would take the operator's edits as its own."""
+    if rel in owned(home, state):
+        return False
+    base = (state["bases"].get(state["repo"]) or {}).get("commit")
+    now = gitx.hash_file(worktree, rel)
+    then = gitx.blob_at(worktree, base, rel) if base else None
+    return now is not None and now != then or (now is None and then is not None and
+                                               os.path.lexists(os.path.join(os.fspath(worktree), rel)))
 
 
 def excluded(home, state):
@@ -61,6 +101,8 @@ def mine(home, state):
 def snapshot(home, state, ctx, base=None):
     """The evaluated tree in place: the base with the owned paths from the checkout."""
     base = base or (state["bases"].get(ctx["repo"]) or {}).get("commit")
+    if not base:
+        raise gitx.GitError(["owned_snapshot"], 1, "no base commit recorded for %s" % ctx["repo"])
     return gitx.owned_snapshot(ctx["worktree"], ctx["objdir"], ctx["index"], base,
                                mine(home, state))
 

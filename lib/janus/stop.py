@@ -186,7 +186,8 @@ def run(environ, home, L, tok, payload):
     here, foreign, rec_tree = provision.in_place(st), [], now["tree"]
     if here and now["exists"]:  # 11 in place: ownership is what the builder wrote
         from janus import inplace
-        inplace.record(home, st, inplace.created_from_note(note))
+        inplace.record(home, st, inplace.valid_created(home, st, ctx,
+                                                        inplace.created_from_note(note)))
         mine = inplace.mine(home, st)
         # an operator edit is anything changed against the base commit that is not the
         # builder's or excluded, whenever it was made (17.2: withholds Commit for me)

@@ -149,7 +149,8 @@ def pattern_regex(pattern):
     return re.compile("^" + "[a-z0-9][a-z0-9._-]*".join(re.escape(p) for p in parts) + "$")
 
 
-def violations(before, after, *, branch_pattern, remote_name, default_branch, in_place=()):
+def violations(before, after, *, branch_pattern, remote_name, default_branch, in_place=(),
+               allow_index=False):
     """What changed in a main checkout that spec 3 does not allow. `in_place`: the
     paths an in-place feature owns there (17.2, the footprint exception); the
     index may change with them when janus commits them."""
@@ -163,7 +164,7 @@ def violations(before, after, *, branch_pattern, remote_name, default_branch, in
             kind = "added" if p not in fb else "removed" if p not in fa else "changed"
             out.append("path %s %s" % (p, kind))
     for key in ("config", "exclude", "fetch_head", "head", "index"):
-        if key == "index" and allowed:
+        if key == "index" and allowed and allow_index:  # only after janus's own commit
             continue
         if before[key] != after[key]:
             out.append("%s changed" % key)

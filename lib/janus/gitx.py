@@ -256,7 +256,7 @@ def owned_snapshot(worktree, objdir, index, base, paths):
     (deleted ones removed). Operator edits elsewhere are not in it. Own index file."""
     index = os.fspath(index) + ".owned"
     os.makedirs(os.path.dirname(index), exist_ok=True)
-    env = _object_env(worktree, objdir, index)
+    env = dict(_object_env(worktree, objdir, index), GIT_LITERAL_PATHSPECS="1")
     run(["read-tree", base], worktree, extra_env=env)
     present = [p for p in paths if os.path.lexists(os.path.join(os.fspath(worktree), p))]
     gone = [p for p in paths if p not in present]
@@ -272,7 +272,7 @@ def restore_paths(worktree, objdir, index, tree, paths):
     Nothing else in the work tree is touched (in-place rollback, 11)."""
     index = os.fspath(index) + ".restore"
     os.makedirs(os.path.dirname(index), exist_ok=True)
-    env = _object_env(worktree, objdir, index)
+    env = dict(_object_env(worktree, objdir, index), GIT_LITERAL_PATHSPECS="1")
     run(["read-tree", tree], worktree, extra_env=env)
     have = set(p for p in run(["ls-files", "-z", "--"] + list(paths), worktree,
                               extra_env=env).split("\0") if p)

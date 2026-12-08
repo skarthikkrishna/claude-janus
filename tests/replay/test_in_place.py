@@ -187,3 +187,25 @@ class Scenario(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewFixes(Base):
+    def test_builder_cannot_take_operator_files(self):
+        self.go_in_place()
+        (self.c / "README.md").write_text("# operator edit\n")
+        tok, _ = self.order()
+        pre, _ = self.agent.write(self.c / "README.md", "# builder\n")
+        self.assertTrue(pre.denied)
+        self.assertIn("uncommitted edits", pre.stderr)
+        for cmd in ("echo x > README.md", "sed -i s/a/b/ README.md", "cp a README.md",
+                    "git apply p.diff", "find . -name x -delete"):
+            pre, _ = self.agent.bash("cd '%s' && %s" % (self.c, cmd))
+            self.assertTrue(pre.denied, cmd)
+        pre, _ = self.agent.bash("cd '%s' && python3 -m pytest -q 2>&1 >/dev/null" % self.c)
+        self.assertFalse(pre.denied, pre.stderr)
+        self.agent.write(self.c / "src" / "app.py", "def greet():\n    return 'hello'\n")
+        (self.c / "made.txt").write_text("by a shell command\n")
+        self.agent.write(orders.draft_dir(self.home, tok) / "status.json", json.dumps(
+            {"status": "done", "note": "created: ., README.md, made.txt, ../x, :(top)*"}))
+        self.r.feed(self.b.subagent_stop(*BUILDER))
+        self.assertEqual(inplace.owned(self.home, self.st()), ["made.txt", "src/app.py"])

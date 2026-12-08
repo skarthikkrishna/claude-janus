@@ -59,6 +59,7 @@ PARK_LABELS = {
     "in_place_foreign": ("They are mine: leave them out", "Roll back those paths", "Abandon"),
     "budget_80": ("Continue", "Switch strong roles to economy", "Abandon"),
     "budget_100": ("Re-check", "Abandon"),
+    "conductor_drift": ("Re-check", "Abandon"),
 }
 ADOPT_EDIT, EXCLUDE_EDIT = "Adopt my edit", "Exclude it"
 RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
@@ -213,7 +214,9 @@ def apply(state, ev):
         state["awaiting_note"] = False
     elif name == "value_set" and d.get("field") == "message":
         state.update(message_hash=d.get("hash"), message_first_line=d.get("first_line"))
-    elif name == "value_set" and d.get("field") in ("budget_ack", "economy_only"):
+    elif name == "rotation_required":
+        state["rotation_required"] = True
+    elif name == "value_set" and d.get("field") in ("budget_ack", "economy_only", "conductor_drift"):
         state[d["field"]] = d.get("value")
     elif name == "value_set" and d.get("field") == "commit_withheld":
         state["commit_withheld"] = d.get("why") or "withheld"
