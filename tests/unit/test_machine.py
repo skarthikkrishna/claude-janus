@@ -120,7 +120,8 @@ class SmallPathTest(unittest.TestCase):
         s.do(machine.release_order, "f1.s0.t01.b1", "ag1")
         s.do(machine.order_done, "f1.s0.t01.b1", status="needs_context")
         self.assertEqual(s.state["park"]["reason"], "needs_context")
-        s.answer("Resume")
+        s.answer("Retry with a note")
+        s.do(machine.stage_note, "look in src/")
         self.assertEqual(s.state["authorised"], "f1.s0.t01.b2")
         s.do(machine.release_order, "f1.s0.t01.b2", "ag2")
         s.do(machine.order_done, "f1.s0.t01.b2", status="needs_decision")
@@ -326,7 +327,8 @@ class PropertyTest(unittest.TestCase):
     OPTIONS = ["Approve", "Approve and commit", "Request changes", "Park", "Not now",
                "Resume", "Abandon", None, "[No preference]", "free text", "Try again",
                "I'll commit", "Re-run checks on it", "Restore the evaluated tree",
-               "Accept as is", "Retry with a note"]
+               "Accept as is", "Retry with a note", "Raise the time box", "I fixed it", "Retry",
+               "Re-run", "Roll back the task", "Acknowledge"]
     STATUSES = ["done", "done", "done", "needs_context", "needs_decision", "test_defect",
                 "turn_cap", "bogus"]
 
@@ -358,8 +360,15 @@ class PropertyTest(unittest.TestCase):
             (1, ("commit_failed", machine.commit_failed, (), {"repo": "app", "excerpt_hash": "h"})),
             (1, ("commit_blocked", machine.commit_blocked, (), {"repo": "app", "reason": rng.choice(
                 ["changed_since_evaluation", "check_failed", "x"])})),
-            (.5, ("message_changed", machine.message_changed, (), {})),
-            (1, ("commit_detected", machine.commit_detected, (), {"repo": "app",
+            (1, ("message_changed", machine.message_changed, (), {})),
+            (1, ("reevaluated", machine.reevaluated, (), {"ok": rng.random() < .6,
+                 "files": rng.randrange(8), "lines": rng.randrange(200),
+                 "park_reason": "check_failed"})),
+            (2, ("order_parked", machine.order_parked, ((live or [tok])[0],
+                 rng.choice(["check_failed", "check_hung", "head_moved", "test_edited",
+                             "foreign_change", "irreversible"])), {})),
+            (1, ("retry_builder", machine.retry_builder, (), {"note": "again"})),
+            (2, ("commit_detected", machine.commit_detected, (), {"repo": "app",
                  "commit": "c%d" % rng.randrange(3), "tree": "t"})),
             (1, ("change_note", machine.stage_note, (rng.choice(["fix it", ""]),), {})),
             (.3, ("park", machine.park, (rng.choice(["operator_stop", "denials", "nope"]),), {})),

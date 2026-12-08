@@ -25,13 +25,13 @@ def is_test_path(path, roots=()):
     return bool(TEST_NAME.search(path))
 
 
-def test_paths(worktree, rows, roots=()):
-    """{path: blob} for test files the task added or changed (D14), hashed from the
-    work tree as evaluated (nothing is written)."""
+def test_paths(ctx, tree, rows, roots=()):
+    """{path: blob} for test files the task added or changed (D14), read from the
+    evaluated tree in janus's own object directory."""
     out = {}
     for path, _a, _r in rows:
         if is_test_path(path, roots):
-            blob = gitx.hash_file(worktree, path)
+            blob = gitx.blob_in_tree(ctx["worktree"], ctx["objdir"], ctx["index"], tree, path)
             if blob:
                 out[path] = blob
     return out
@@ -78,16 +78,43 @@ def _match_check(command, approved):
     return None
 
 
-def checkable(evidence, *, changed, approved, run_check):
+MAX_COMMANDS = 3
+
+
+def _arg_ok(arg, changed):
+    """A slot argument must name something in the diff: a changed path, or a changed
+    file's name or stem. Options and arbitrary words would make a check fail for a
+    reason that proves nothing about the change."""
+    if arg.startswith("-"):
+        return False
+    names = set()
+    for p in changed:
+        base = p.rsplit("/", 1)[-1]
+        names |= {p, base, base.split(".", 1)[0]}
+    return arg in names or any(arg.startswith(p + "::") for p in changed)
+
+
+def checkable(evidence, *, changed, approved, run_check, requirement_ids=None):
     """Which evidence items janus could check. `changed` is gitx.changed_lines;
-    `run_check(check, args)` returns the exit code on the evaluated tree."""
-    good = []
+    `run_check(check, args)` returns the exit code on the evaluated tree, or None
+    for a timeout (which proves nothing). At most MAX_COMMANDS distinct commands run."""
+    good, ran = [], set()
     for e in evidence or ():
         if e.get("command"):
             m = _match_check(e["command"], approved)
-            if m and run_check(*m) != 0:
+            if not m or not all(_arg_ok(a, changed) for a in m[1]):
+                continue
+            key = (m[0]["id"], tuple(m[1]))
+            if key in ran or len(ran) >= MAX_COMMANDS:
+                continue
+            ran.add(key)
+            code = run_check(*m)
+            if code not in (None, 0):
                 good.append(e)
-        elif e.get("requirement") and e.get("file") in changed:
+        elif e.get("requirement") and e.get("file") in changed and \
+                isinstance(e.get("line"), int) and not isinstance(e["line"], bool):
+            if requirement_ids is not None and e["requirement"] not in requirement_ids:
+                continue
             if any(a <= e["line"] <= b for a, b in changed[e["file"]]):
                 good.append(e)
     return good

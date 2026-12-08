@@ -14,7 +14,7 @@ from support.replay import FakeActor, PayloadBuilder, Replay, Workspace
 
 BUILDER = ("a1111111111111111", "janus:builder")
 JUDGE = ("a3333333333333333", "janus:judge")
-SLOT_CHECK = [sys.executable, "-c", "import sys; sys.exit(1 if sys.argv[1:] == ['fail'] else 0)",
+SLOT_CHECK = [sys.executable, "-c", "import sys; sys.exit(1 if sys.argv[1:] == ['app'] else 0)",
               "{slot}"]
 
 
@@ -95,6 +95,8 @@ class StrictPath(Base):
         self.build(self.st()["authorised"])
         out, _ = self.judge("reject", [{"requirement": "R1", "file": "README.md", "line": 1},
                                        {"command": "rm -rf /"},
+                                       {"requirement": "R99", "file": "src/app.py", "line": 2},
+                                       {"command": shlex.join(SLOT_CHECK[:3] + ["--bogus"])},
                                        {"command": shlex.join(SLOT_CHECK[:3] + ["pass"])}],
                             note="not convinced")
         self.assertEqual(out.exit, 0, out.stderr)
@@ -122,13 +124,13 @@ class StrictPath(Base):
         agent.write(orders.draft_dir(self.home, "f1.s0.t01.b2") / "status.json",
                     json.dumps({"status": "done"}))
         self.r.feed(self.b.subagent_stop(*BUILDER))
-        failing = shlex.join(SLOT_CHECK[:3] + ["fail"])
+        failing = shlex.join(SLOT_CHECK[:3] + ["app"])
         out, _ = self.judge("reject", [{"command": failing}], note="still wrong")
         st = self.st()
         self.assertEqual(st["park"]["reason"], "judge_reject")
         runs = [e["data"] for e in self.L.events() if e["ev"] == "check_run"
                 and e["data"].get("phase") == "judge"]
-        self.assertEqual((runs[-1]["args"], runs[-1]["exit"]), (["fail"], 1))
+        self.assertEqual((runs[-1]["args"], runs[-1]["exit"]), (["app"], 1))
         self.assertEqual(st["cards"]["park"]["labels"], ["Retry with a note", "Accept as is", "Abandon"])
         self.L.transact(lambda s: machine.show_card(s, "tu1"))
         self.L.transact(lambda s: machine.answer_card(s, "tu1", "Accept as is"))

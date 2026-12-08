@@ -1,0 +1,260 @@
+"""P2-06 replay: failure typing and the park cards of 6.3 that exist by Phase 2.
+One scenario per builder status and per park option."""
+import json
+import os
+import shutil
+import sys
+import unittest
+
+from janus import checks, gitx, ledger, machine, orders, paths, provision, stop, store, workspace
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git
+
+BUILDER = ("a1111111111111111", "janus:builder")
+# fails when app.py says "bad"; hangs when it says "slow"
+CHECK = ("import sys, time; t = open('src/app.py').read(); "
+         "time.sleep(5) if 'slow' in t else None; "
+         "print('FAILED: bad') if 'bad' in t else None; sys.exit(1 if 'bad' in t else 0)")
+
+
+class Base(unittest.TestCase):
+    timeout_s = 60
+
+    def setUp(self):
+        self.ws = Workspace(("app",))
+        self.addCleanup(self.ws.close)
+        self.env = self.ws.env()
+        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
+        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                                 for k, v in self.saved.items()])
+        self.app = self.ws.repos["app"]
+        self.home = paths.state_home("default", self.env)
+        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
+        ws = workspace.commit(self.home)
+        ws["repos"][0]["fetch"]["enabled"] = False
+        store.write_json(self.home.workspace_json, "workspace", ws)
+        checks.stage(self.home, "app", [checks.make("app", "unit", [sys.executable, "-c", CHECK],
+                                                    timeout_s=self.timeout_s)])
+        checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
+        self.L = ledger.Ledger(self.home.feature("fix"), fold=machine.FOLD)
+        self.L.transact(lambda st: machine.intake_small(
+            st, feature_id="f1", slug="fix", repo="app", checks_approved=True, text="greet hello",
+            check_ids=["unit"]))
+        provision.provision(self.env, self.home, self.L, "app",
+                            gitx.rev(self.app.checkout, "refs/remotes/origin/main"))
+        self.wt = self.home.worktree("fix", "app")
+        self.r = Replay(self.ws)
+        self.b = PayloadBuilder(self.app.checkout)
+        self.r.feed(self.b.user_prompt("/janus"))
+        self.main = FakeActor(self.r, self.b)
+        self.n = 0
+
+    def st(self):
+        return self.L.view().state
+
+    def builder(self, text="def greet():\n    return 'hello'\n", status="done", extra=None,
+                before_stop=None, stops=1):
+        tok = self.st()["authorised"]
+        agent = FakeActor(self.r, self.b, agent=BUILDER)
+        pre, _ = agent.bash("janus order " + tok)
+        self.assertFalse(pre.denied, pre.stderr)
+        if text is not None:
+            agent.write(self.wt / "src" / "app.py", text)
+        for rel, body in (extra or {}).items():
+            agent.write(self.wt / rel, body)
+        agent.write(orders.draft_dir(self.home, tok) / "status.json",
+                    json.dumps({"status": status, "note": "n"}))
+        if before_stop:
+            before_stop()
+        out = None
+        for i in range(stops):
+            out = self.r.feed(self.b.subagent_stop(*BUILDER, stop_hook_active=i > 0))
+        return tok, out
+
+    def answer(self, option):
+        self.n += 1
+        tid = "tu%d" % self.n
+        st = self.st()
+        self.assertIn(option, st["cards"]["park"]["labels"])
+        self.L.transact(lambda s: machine.show_card(s, tid))
+        self.L.transact(lambda s: machine.answer_card(s, tid, option))
+        return self.st()
+
+    def recover(self):
+        pre, _ = self.main.bash("janus recover fix")
+        self.assertFalse(pre.denied, pre.stderr)
+        return self.st()
+
+    def labels(self):
+        return self.st()["cards"]["park"]["labels"]
+
+
+class Statuses(Base):
+    def test_each_builder_status_parks_with_its_card(self):
+        want = {"needs_context": ["Retry with a note", "Abandon"],
+                "needs_decision": ["Retry with a note", "Abandon"],
+                "test_defect": ["Unlock the named tests for this task", "Retry with a note", "Abandon"],
+                "env_blocked": ["Re-run setup", "Edit the recipe", "Abandon"]}
+        for status, labels in want.items():
+            with self.subTest(status=status):
+                self.setUp()
+                self.builder(status=status)
+                st = self.st()
+                self.assertEqual(st["park"]["reason"], status)
+                self.assertEqual(self.labels(), labels)
+
+
+class CheckFailed(Base):
+    def park(self):
+        self.builder(text="def greet():\n    return 'bad'\n", stops=2)
+        self.assertEqual(self.st()["park"]["reason"], "check_failed")
+        self.assertEqual(self.labels(), ["Retry with a note", "I fixed it", "Abandon"])
+
+    def test_retry_with_a_note(self):
+        self.park()
+        st = self.answer("Retry with a note")
+        self.assertTrue(st["awaiting_note"])
+        self.r.feed(self.b.user_prompt("use the word hello"))
+        st = self.st()
+        self.assertEqual(st["authorised"], "f1.s0.t01.b2")
+        tok, out = self.builder()
+        self.assertIn("use the word hello", orders.order_file(self.home, tok).read_text())
+        self.assertEqual(self.st()["stage"], "diff_review")
+
+    def test_i_fixed_it(self):
+        self.park()
+        self.answer("I fixed it")
+        self.assertEqual(machine.next_action(self.st()).verb, "janus recover")
+        (self.wt / "src" / "app.py").write_text("def greet():\n    return 'hello'\n")
+        st = self.recover()
+        self.assertEqual(st["stage"], "diff_review")
+        self.assertEqual(st["evaluated"]["files"], 1)
+
+    def test_i_fixed_it_but_still_failing_parks_again(self):
+        self.park()
+        self.answer("I fixed it")
+        st = self.recover()
+        self.assertEqual(st["park"]["reason"], "check_failed")
+
+
+class CheckHung(Base):
+    timeout_s = 1
+
+    def test_rerun_and_raise_the_time_box(self):
+        self.builder(text="def greet():\n    return 'slow'\n")
+        self.assertEqual(self.st()["park"]["reason"], "check_hung")
+        self.assertEqual(self.labels(), ["Re-run", "Raise the time box", "Abandon"])
+        self.answer("Re-run")
+        (self.wt / "src" / "app.py").write_text("def greet():\n    return 'hello'\n")
+        self.assertEqual(self.recover()["stage"], "diff_review")
+
+    def test_raise_the_time_box_goes_to_setup_with_doubled_boxes(self):
+        self.builder(text="def greet():\n    return 'slow'\n")
+        st = self.answer("Raise the time box")
+        self.assertEqual(st["stage"], "setup")
+        from janus import cards
+        d = cards._setup_detail(self.env, self.home, st)
+        self.assertEqual(d["timeouts"], [2])
+        cards._setup_detail(self.env, self.home, st)  # a second show does not double again
+        self.assertEqual(checks.staged(self.home, "app")["checks"][0]["timeout_s"], 2)
+
+
+class Simple(Base):
+    def test_turn_cap_and_wrong_output_retry(self):
+        tok, _ = self.builder(text=None, status="done", before_stop=lambda: (
+            orders.draft_dir(self.home, self.st()["authorised"]) / "status.json").unlink(), stops=2)
+        self.assertEqual(self.st()["park"]["reason"], "wrong_output")
+        self.assertEqual(self.labels(), ["Retry", "Abandon"])
+        st = self.answer("Retry")
+        self.assertEqual(st["authorised"], "f1.s0.t01.b2")
+
+    def test_unlock_the_named_tests(self):
+        self.L.transact(lambda s: [ledger.event("tests_locked", {
+            "repo": "app", "task": "t00", "paths": {"tests/test_app.py": "0" * 40}})])
+        self.builder(status="test_defect")
+        self.answer("Unlock the named tests for this task")
+        st = self.recover()
+        self.assertEqual(st["authorised"], "f1.s0.t01.b2")
+        self.assertIn("tests/test_app.py", st["unlocked"])
+        self.builder(extra={"tests/test_app.py": "def test_greet():\n    assert True\n"})
+        self.assertEqual(self.st()["stage"], "diff_review")
+
+
+class Reconcile(Base):
+    def test_accept_the_paths_into_this_task(self):
+        self.L.transact(lambda s: [ledger.event("tests_locked", {
+            "repo": "app", "task": "t00", "paths": {"tests/test_app.py": "0" * 40}})])
+        self.builder(extra={"tests/test_app.py": "def test_greet():\n    assert True\n"}, stops=2)
+        self.assertEqual(self.st()["park"]["reason"], "test_edited")
+        self.answer("Accept the paths into this task")
+        st = self.recover()
+        self.assertEqual(st["stage"], "diff_review")
+        self.assertTrue([e for e in self.L.events() if e["ev"] == "scope_changed"
+                         and e["data"].get("override")])
+
+    def test_head_moved_adopt_and_roll_back(self):
+        def commit():
+            git(self.ws.env_git, self.wt, "commit", "-qam", "operator commit")
+        self.builder(before_stop=commit)
+        self.assertEqual(self.st()["park"]["reason"], "head_moved")
+        self.assertEqual(self.labels(), ["Adopt the new HEAD", "Roll back to the base", "Abandon"])
+        head = gitx.rev(self.wt, "HEAD")
+        self.answer("Adopt the new HEAD")
+        st = self.recover()
+        self.assertEqual(st["bases"]["app"]["commit"], head)
+        self.assertEqual(st["stage"], "diff_review")
+
+    def test_roll_back_to_the_base(self):
+        base = self.st()["bases"]["app"]["commit"]
+        self.builder(before_stop=lambda: git(self.ws.env_git, self.wt, "commit", "-qam", "x"))
+        self.answer("Roll back to the base")
+        st = self.recover()
+        self.assertEqual(gitx.rev(self.wt, "HEAD"), base)
+        self.assertEqual(st["authorised"], "f1.s0.t01.b2")
+        self.assertEqual((self.wt / "src" / "app.py").read_text(), "def greet():\n    return 'hi'\n")
+        self.assertTrue([e for e in self.L.events() if e["ev"] == "rollback_point"])
+
+    def test_foreign_change_adopt_it(self):
+        self.builder(before_stop=lambda: git(self.ws.env_git, self.app.checkout, "config",
+                                             "branch.feature/fix.description", "x"))
+        self.assertEqual(self.st()["park"]["reason"], "foreign_change")
+        self.answer("Adopt it")
+        self.assertEqual(self.recover()["stage"], "diff_review")
+
+    def test_foreign_change_recheck_after_it_is_put_back(self):
+        self.builder(before_stop=lambda: git(self.ws.env_git, self.app.checkout, "config",
+                                             "branch.feature/fix.description", "x"))
+        git(self.ws.env_git, self.app.checkout, "config", "--unset", "branch.feature/fix.description")
+        self.answer("Re-check")
+        self.assertEqual(self.recover()["stage"], "diff_review")
+
+    def test_irreversible_roll_back_the_task(self):
+        def push():
+            git(self.ws.env_git, self.app.checkout, "update-ref", "refs/remotes/origin/feature/fix",
+                gitx.rev(self.wt, "HEAD"))
+        self.builder(before_stop=push)
+        self.assertEqual(self.st()["park"]["reason"], "irreversible")
+        self.assertEqual(self.labels(), ["Acknowledge", "Roll back the task", "Abandon"])
+        self.answer("Roll back the task")
+        st = self.recover()
+        self.assertEqual(st["authorised"], "f1.s0.t01.b2")
+        self.assertEqual((self.wt / "src" / "app.py").read_text(), "def greet():\n    return 'hi'\n")
+
+    def test_irreversible_acknowledge(self):
+        self.builder(before_stop=lambda: git(
+            self.ws.env_git, self.app.checkout, "update-ref", "refs/remotes/origin/feature/fix",
+            gitx.rev(self.wt, "HEAD")))
+        self.answer("Acknowledge")
+        self.assertEqual(self.recover()["stage"], "diff_review")
+
+    def test_worktree_missing_recreate(self):
+        self.builder(before_stop=lambda: shutil.rmtree(self.wt))
+        self.assertEqual(self.st()["park"]["reason"], "worktree_missing")
+        self.answer("Re-create at the last snapshot")
+        st = self.recover()
+        self.assertTrue((self.wt / ".git").exists())
+        self.assertEqual(st["authorised"], "f1.s0.t01.b2")
+
+
+if __name__ == "__main__":
+    unittest.main()

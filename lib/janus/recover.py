@@ -71,6 +71,9 @@ def request(payload, ctx, args):
                       session=payload.get("session_id"))
     st = L.view().state
     live = machine.live_orders(st)
+    if not live and st["stage"] == "build" and st["park"] is None and not st["authorised"] and \
+            st.get("park_choice") in machine.REEVALUATE + machine.RECOVER_ACTS:
+        return park_option(ctx.environ, home, L, st), _summary(L)
     if not live:
         return Decision.deny("janus: no order is waiting to be recovered."), ""
     tok = live[0]
@@ -113,3 +116,75 @@ def request(payload, ctx, args):
     L.transact(lambda s: machine.issue_card(s, "recover", kind="confirm", labels=labels,
                                             detail={"text": text, "token": tok}))
     return Decision(), "janus: a recover card is pending: call AskUserQuestion.\n"
+
+
+# --- park options that act on the work tree (6.3; P2-06) -----------------------------
+
+def _last_builder(state):
+    toks = [t for t in state["orders"] if t.rsplit(".", 1)[-1].startswith("b")]
+    return sorted(toks, key=lambda t: int(t.rsplit(".", 1)[-1][1:]))[-1] if toks else None
+
+
+def _accepted_paths(L, tok):
+    """Paths the last stop named (outside ownership or a locked test edited)."""
+    for e in reversed(L.events()):
+        if e["ev"] == "reconciled" and e["data"].get("verdicts"):
+            for v in e["data"]["verdicts"]:
+                if v.get("kind") in ("outside_ownership", "test_edited"):
+                    return list(v.get("paths") or [])
+    return []
+
+
+def _summary(L):
+    st = L.view().state
+    a = machine.next_action(st)
+    return "janus: stage %s%s. Next: %s\n" % (
+        st["stage"], (", parked: %s" % st["park"]["reason"]) if st["park"] else "", a.text)
+
+
+def park_option(environ, home, L, st):
+    """Do the work the chosen park option names; the work tree changes only here."""
+    choice, tok = st["park_choice"], _last_builder(st)
+    ctx = stop.repo_context(home, st)
+    from janus import fresh
+    if choice in ("Roll back the task", "Roll back to the base"):
+        point = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
+        L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx["repo"], "tree": point,
+                                                             "why": choice}))
+        if choice == "Roll back to the base":
+            target = gitx.rev(ctx["worktree"], st["bases"][ctx["repo"]]["commit"] + "^{tree}")
+            gitx.run(["reset", "--quiet", "--soft", st["bases"][ctx["repo"]]["commit"]],
+                     ctx["worktree"])
+        else:
+            base = json.loads(stop.baseline_path(home, tok).read_text())
+            target = base["tree"]
+        gitx.rollback(ctx["worktree"], ctx["objdir"], ctx["index"], target)
+        stop.record_baseline(home, L.view().state, tok)
+        L.transact(lambda s: machine.retry_builder(
+            s, note="the work tree was rolled back (%s); start again" % choice.lower()))
+    elif choice == "Unlock the named tests for this task":
+        named = _accepted_paths(L, tok) or list(((st.get("test_lock") or {}).get(ctx["repo"]) or {}))
+        L.transact(lambda s: machine.retry_builder(
+            s, note="these tests are unlocked for this task: %s" % ", ".join(named), unlock=named))
+    elif choice == "Re-create at the last snapshot":
+        snaps = [e["data"]["tree"] for e in L.events() if e["ev"] == "reconciled"
+                 and e["data"].get("tree")]
+        provision_wt(home, st, ctx)
+        if snaps:
+            gitx.rollback(ctx["worktree"], ctx["objdir"], ctx["index"], snaps[-1])
+        stop.record_baseline(home, L.view().state, tok)
+        L.transact(lambda s: machine.retry_builder(s, note="the work tree was re-created"))
+    else:
+        accept = _accepted_paths(L, tok) if choice == "Accept the paths into this task" else ()
+        if accept:
+            L.transact(lambda s: ledger.event("scope_changed", {"override": True,
+                                                                "accepted": accept}))
+        stop.evaluate(environ, home, L, tok, accept=accept,
+                      adopt=choice in ("Adopt it", "Acknowledge"),
+                      new_base=gitx.rev(ctx["worktree"], "HEAD") if choice == "Adopt the new HEAD"
+                      else None)
+    return Decision()
+
+
+def provision_wt(home, st, ctx):
+    gitx.worktree_readd(ctx["checkout"], ctx["worktree"], ctx["branch"])

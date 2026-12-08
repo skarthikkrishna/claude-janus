@@ -52,8 +52,9 @@ def test_roots(home, repo):
 def locked_paths(state, repo, task="t01"):
     """The feature's test lock for `repo`, less what this task itself locked (D14:
     the lock guards one task's tests against later tasks)."""
+    unlocked = set(state.get("unlocked") or [])
     return [p for p, v in ((state.get("test_lock") or {}).get(repo) or {}).items()
-            if v.get("task") != task]
+            if v.get("task") != task and p not in unlocked]
 
 
 def gather(home, state):
@@ -211,11 +212,73 @@ def run(environ, home, L, tok, payload):
                                            base["head"]) + "^{tree}")
     rows = gitx.numstat(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, after)
     lines = sum(a + r for _, a, r in rows)
-    tests = judge.test_paths(ctx["worktree"], rows, test_roots(home, ctx["repo"]))
+    tests = judge.test_paths(ctx, after, rows, test_roots(home, ctx["repo"]))
     return finish(lambda s: machine.order_done(
         s, tok, status="done", checks_green=True, reconciled=True, files=len(rows), lines=lines,
         evidence={"tree": after, "diff": rows[:50], "note": note, "tests": tests,
                   "base_tree": base_tree}))
+
+
+# --- re-evaluation after a park option that keeps the work (P2-06) ---------------
+
+def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
+    """Steps 3-6 of the pipeline on the work tree as it is now, for `janus recover`
+    after `I fixed it`, `Re-run`, `Accept the paths into this task`, `Adopt it`,
+    `Acknowledge`, `Re-check` or `Adopt the new HEAD`. `accept`: paths reopened by an
+    override. `adopt`: refs and config as they are now become the baseline.
+    `new_base`: the work tree's HEAD becomes the base commit. Ends in
+    machine.reevaluated (the diff card, the judge, or a park)."""
+    st = L.view().state
+    try:
+        base = json.loads(baseline_path(home, tok).read_text())
+    except (OSError, ValueError):
+        base = None
+    ctx, now = gather(home, st)
+    if base is None or adopt or new_base:
+        base = dict(now, tree=(base or now)["tree"]) if base else now
+        store.write_text(baseline_path(home, tok), json.dumps(base, sort_keys=True))
+    if new_base:
+        L.transact(lambda s: ledger.event("base_taken", {
+            "repo": ctx["repo"], "mode": (s["bases"].get(ctx["repo"]) or {}).get("mode", "worktree"),
+            "commit": new_base, "fetched_at": (s["bases"].get(ctx["repo"]) or {}).get("fetched_at"),
+            "adopted": True}))
+        st = L.view().state
+    base_commit = st["bases"].get(ctx["repo"], {}).get("commit") or base["head"]
+    diff = gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"], base["tree"], now["tree"]) \
+        if now["tree"] and base.get("tree") else []
+    lock = locked_paths(st, ctx["repo"])
+    verdicts = reconcile.judge(base, now, base_commit=base_commit, branch=ctx["branch"],
+                               default_branch=ctx["default"], remotes=ctx["remotes"], diff=diff,
+                               test_lock=lock, reopened=list(accept),
+                               ship_record=st["ship"].get(ctx["repo"], "none"))
+    L.transact(lambda s: ledger.event("reconciled", {
+        "token": tok, "phase": "recover", "tree": now["tree"],
+        "verdicts": [{"kind": v.kind, **v.detail} for v in verdicts], "accepted": list(accept)}))
+    bad = reconcile.parks(verdicts)
+
+    def end(**kw):
+        L.transact(lambda s: machine.reevaluated(s, **kw))
+        return L.view().state
+    if bad:
+        return end(ok=False, park_reason=bad.park, detail={"text": "%s: %s" % (
+            bad.kind.replace("_", " "), ", ".join(bad.detail.get("paths", [])) or bad.detail)})
+    for c in [c for c in checks.approved(home, ctx["repo"])["checks"] if c["id"] != "setup"]:
+        ev = checks.run(home, ctx["repo"], c["id"], ctx["worktree"], tree=now["tree"], environ=environ)
+        data = {k: ev[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree", "log_hash")}
+        L.transact(lambda s, data=data: ledger.event("check_run", dict(data, token=tok,
+                                                                       phase="recover")))
+        if ev["timed_out"]:
+            return end(ok=False, park_reason="check_hung",
+                       detail={"text": "%s ran past %ss" % (c["id"], c["timeout_s"])})
+        if ev["exit"] != 0:
+            return end(ok=False, park_reason="check_failed", detail={"text": checks.excerpt(ev)})
+    after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
+    base_tree = gitx.rev(ctx["worktree"], base_commit + "^{tree}")
+    rows = gitx.numstat(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, after)
+    tests = judge.test_paths(ctx, after, rows, test_roots(home, ctx["repo"]))
+    return end(ok=True, files=len(rows), lines=sum(a + r for _, a, r in rows),
+               evidence={"tree": after, "diff": rows[:50], "tests": tests, "base_tree": base_tree,
+                         "note": "re-evaluated after: %s" % st.get("park_choice")})
 
 
 # --- other roles (8.4 steps 1-3 and 7; P2-04) ---------------------------------------
@@ -316,6 +379,9 @@ def role_run(environ, home, L, tok, payload, role):
 def judge_verdict(environ, home, L, tok, doc):
     """Apply the evidence rule (P2-05), then the machine's judge_done."""
     st = L.view().state
+    o = st["orders"].get(tok)
+    if not (o and o["status"] == "released"):
+        return Decision()  # already finished (a repeat stop): run nothing again
     verdict, evidence, demoted = doc["status"], doc.get("evidence") or [], False
     if verdict == "reject":
         ev = st.get("evaluated") or {}
@@ -333,8 +399,10 @@ def judge_verdict(environ, home, L, tok, doc):
                                       "log_hash")}
             L.transact(lambda s: ledger.event("check_run", dict(data, token=tok, phase="judge",
                                                                 args=list(args))))
-            return 1 if r["timed_out"] else r["exit"]
-        good = judge.checkable(evidence, changed=changed, approved=approved, run_check=run_check)
+            return None if r["timed_out"] else r["exit"]
+        task = st.get("task") or {}
+        good = judge.checkable(evidence, changed=changed, approved=approved, run_check=run_check,
+                               requirement_ids={r for r, _ in judge.requirements(st, task)})
         if not good:
             verdict, demoted = "concern", True
         else:

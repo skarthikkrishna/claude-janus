@@ -35,6 +35,24 @@ PARK_LABELS = {
     # worktree mode; `They are mine: leave them out` joins with in-place mode (P2-12)
     "changed_since_evaluation": ("Re-run checks on it", "Restore the evaluated tree", "Abandon"),
     "judge_reject": ("Retry with a note", "Accept as is", "Abandon"),
+    # 6.3, the options whose machinery exists by Phase 2; planner deltas (Add pointers,
+    # Split the task) and the reviewer route for needs_decision join in Phase 3
+    "check_failed": ("Retry with a note", "I fixed it", "Abandon"),
+    "check_hung": ("Re-run", "Raise the time box", "Abandon"),
+    "test_defect": ("Unlock the named tests for this task", "Retry with a note", "Abandon"),
+    "needs_decision": ("Retry with a note", "Abandon"),
+    "needs_context": ("Retry with a note", "Abandon"),
+    "turn_cap": ("Retry", "Abandon"),
+    "wrong_output": ("Retry", "Abandon"),
+    "irreversible": ("Acknowledge", "Roll back the task", "Abandon"),
+    "fresh_unverified": ("Re-check", "Abandon"),
+    "repo_missing": ("Re-check", "Abandon"),
+    "worktree_missing": ("Re-create at the last snapshot", "Abandon"),
+    "default_branch": ("Re-check", "Abandon"),
+    "head_moved": ("Adopt the new HEAD", "Roll back to the base", "Abandon"),
+    "outside_ownership": ("Retry with a note", "Accept the paths into this task", "Abandon"),
+    "test_edited": ("Retry with a note", "Accept the paths into this task", "Abandon"),
+    "foreign_change": ("Re-check", "Adopt it", "Abandon"),
 }
 RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
 RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
@@ -45,7 +63,7 @@ ACK_HEADER, ACK_LABELS = "Checkout", ("Acknowledge", "Not yet")
 SHIP_PARKS = ("commit_failed", "changed_since_evaluation")  # a commit seen resolves them
 RAISE_CAP = "Raise the cap for this change"
 # park options that leave the wrapped stage for another (not a plain resume)
-REDIRECTS = ("Abandon", "Edit the recipe", RAISE_CAP, "Accept as is")
+REDIRECTS = ("Abandon", "Edit the recipe", RAISE_CAP, "Accept as is", "Raise the time box")
 GATE_OF_STAGE = {"setup": "setup", "diff_review": "diff"}
 
 # Table 6.1 as data: (stage, cause) -> stages it may lead to. "parked" means a
@@ -77,6 +95,9 @@ TABLE = {
     ("parked", "card:Edit the recipe"): {"setup"},
     ("parked", "card:" + RAISE_CAP): {"diff_review"},
     ("parked", "card:Accept as is"): {"diff_review"},
+    ("parked", "card:Raise the time box"): {"setup"},
+    ("build", "reevaluated"): {"diff_review", "parked", "build"},
+    ("build", "retry_builder"): {"build"},
     ("build", "change_note"): {"build"},
 }
 
@@ -169,6 +190,8 @@ def apply(state, ev):
         state["attempt"] = d["attempt"]
         state["change_note"] = d.get("note", "")
         state["change_by"] = d.get("by", "operator")
+        if state["change_by"] == "operator":  # a new round from the operator: count afresh
+            state["judge_rejects"] = 0
         state["awaiting_note"] = bool(d.get("awaiting_note"))
     elif name == "value_set" and d.get("field") == "change_note":
         state["change_note"] = d.get("value", "")
@@ -215,10 +238,14 @@ def apply(state, ev):
         lock = state.setdefault("test_lock", {}).setdefault(d["repo"], {})
         for path, blob in (d.get("paths") or {}).items():
             lock[path] = {"blob": blob, "task": d.get("task")}
+    elif name == "tests_unlocked":
+        state.setdefault("unlocked", []).extend(d.get("paths") or [])
     elif name == "judge_verdict":
         state["judge"] = {k: d.get(k) for k in ("verdict", "note", "demoted")}
         if d.get("verdict") == "reject":
             state["judge_rejects"] = state.get("judge_rejects", 0) + 1
+        else:
+            state["judge_rejects"] = 0
     elif name == "commit_requested":
         state["commit_requested"] = True
     elif name == "commit_failed":
@@ -271,8 +298,15 @@ def _issue(state, gate, *, kind=None, labels=None, detail=None):
                                  "labels": list(labels or LABELS[gate]), "detail": detail or {}})
 
 
+BUILD_PARKS = ("check_failed", "check_hung", "test_defect", "needs_decision", "needs_context",
+               "turn_cap", "wrong_output", "irreversible", "worktree_missing", "head_moved",
+               "outside_ownership", "test_edited", "foreign_change")
+
+
 def park_labels(reason, detail=None):
     labels = PARK_LABELS.get(reason, LABELS["park"])
+    if reason in BUILD_PARKS and (detail or {}).get("stage", "build") != "build":
+        labels = LABELS["park"]  # their options act on a builder's work; elsewhere, Resume
     if reason == "resize" and not (detail or {}).get("over_caps"):
         labels = LABELS["park"]  # needs_* twice: there is no diff to raise the cap for
     return [l.replace("{age}", str((detail or {}).get("age", "?"))) for l in labels]
@@ -368,21 +402,8 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     if status == "done":
         if not (checks_green and reconciled):
             raise Refused("done needs green checks and a clean reconcile")
-        data = dict(evidence or {}, task="t01", files=files, lines=lines)
-        if files > S_CAPS["files"] or lines > S_CAPS["lines"]:
-            # the diff is kept and evaluated; the park card offers to raise the cap
-            text = "%d files, %d changed lines; a small fix allows %d files, %d lines." % (
-                files, lines, S_CAPS["files"], S_CAPS["lines"])
-            return [done, event("task_done", data)] + park(
-                state, "resize", {"over_caps": True, "files": files, "lines": lines, "text": text})
-        if state.get("preset") == "strict":  # 6.1: strict adds the judge
-            td = event("task_done", data)
-            after = apply(apply(_copy(state), done), td)
-            return [done, td, event("order_authorised", {
-                "token": judge_token(after), "kind": "verdict", "repo": state["repo"]})]
-        data["stage"] = "diff_review"
-        return [done] + _lock_tests(state, data.get("tests")) + \
-            _move(state, event("task_done", data), "diff_review")
+        return _task_done(state, [done], dict(evidence or {}, task="t01", files=files,
+                                              lines=lines))
     if status in ("needs_decision", "needs_context"):
         after = apply(_copy(state), done)
         if after["needs"] >= MAX_NEEDS:
@@ -391,6 +412,66 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     if status in ("test_defect", "env_blocked", "turn_cap", "wrong_output"):
         return [done] + park(state, status)
     raise Refused("unknown status %r" % status)
+
+
+def _task_done(state, before, data):
+    """The task's diff is evaluated: S caps, then the judge (strict) or the diff card."""
+    files, lines = data["files"], data["lines"]
+    after = state
+    for e in before:
+        after = apply(_copy(after), e)
+    if files > S_CAPS["files"] or lines > S_CAPS["lines"]:
+        # the diff is kept and evaluated; the park card offers to raise the cap
+        text = "%d files, %d changed lines; a small fix allows %d files, %d lines." % (
+            files, lines, S_CAPS["files"], S_CAPS["lines"])
+        td = event("task_done", data)
+        return before + [td] + park(apply(_copy(after), td), "resize",
+                                    {"over_caps": True, "files": files, "lines": lines,
+                                     "text": text})
+    if state.get("preset") == "strict":  # 6.1: strict adds the judge
+        td = event("task_done", data)
+        after = apply(_copy(after), td)
+        return before + [td, event("order_authorised", {
+            "token": judge_token(after), "kind": "verdict", "repo": state["repo"]})]
+    data = dict(data, stage="diff_review")
+    return before + _lock_tests(state, data.get("tests")) + \
+        _move(after, event("task_done", data), "diff_review")
+
+
+RECOVER_ACTS = ("Roll back the task", "Roll back to the base", "Re-create at the last snapshot",
+                "Unlock the named tests for this task")
+REEVALUATE = ("I fixed it", "Re-run", "Accept the paths into this task", "Adopt it",
+              "Acknowledge", "Adopt the new HEAD", "Re-check")
+
+
+def reevaluated(state, *, ok, files=0, lines=0, evidence=None, park_reason=None, detail=None):
+    """`janus recover` re-evaluated the work tree after a park option that keeps the
+    work (P2-06): the diff goes on as if the builder had just finished, or parks again."""
+    _require_stage(state, "build")
+    if live_orders(state) or state["authorised"]:
+        raise Refused("an order is live; nothing to re-evaluate")
+    if state.get("park_choice") not in REEVALUATE:
+        raise Refused("no park option asked for a re-evaluation")
+    mark = event("recovered", {"how": state["park_choice"]})
+    if not ok:
+        return [mark] + park(apply(_copy(state), mark), park_reason, detail)
+    return _task_done(state, [mark], dict(evidence or {}, task="t01", files=files, lines=lines))
+
+
+def retry_builder(state, *, by="janus", note="", unlock=()):
+    """Builder n+1 after a park option that discards nothing but asks for another go
+    (Retry, Unlock the named tests, Roll back the task / to the base)."""
+    _require_stage(state, "build")
+    n = state["attempt"] + 1
+    out = []
+    if unlock:
+        out.append(event("tests_unlocked", {"repo": state["repo"], "task": "t01",
+                                            "paths": list(unlock)}))
+    ev = event("changes_requested", {"attempt": n, "stage": "build", "by": by, "note": note})
+    after = state
+    for e in out + [ev]:
+        after = apply(_copy(after), e)
+    return out + [ev] + _enter(after, "build", n)
 
 
 def judge_token(state):
@@ -812,7 +893,9 @@ def _on_diff(state, option):
 
 def _on_park(state, option):
     stage = state["park"]["stage"]
-    if option == "Edit the recipe":  # env_blocked: back to setup with a fresh setup card
+    if option in ("Edit the recipe", "Raise the time box"):
+        # env_blocked: back to setup with a fresh setup card; check_hung: the check is
+        # re-staged with a longer time box and re-approved there
         resumed = event("resumed", {"reason": state["park"]["reason"], "stage": "setup",
                                     "option": option})
         return [event("gate_passed", {"gate": "park", "option": option}), resumed] + \
@@ -847,6 +930,10 @@ def _on_park(state, option):
     # re-enter the stage: a fresh card for a gate stage; a fresh order in build
     if stage in GATE_OF_STAGE:
         out += _enter(after, stage)  # a fresh card for the stage's gate
+    elif stage == "build" and (option in REEVALUATE or option in RECOVER_ACTS) \
+            and state["park"]["reason"] not in ("fresh_unverified", "repo_missing",
+                                                "default_branch"):
+        pass  # `janus recover` does the work the option names (P2-06)
     elif stage == "build" and not after["authorised"] and not after.get("awaiting_note"):
         n = after["attempt"] + 1
         ev = event("changes_requested", {"attempt": n, "stage": "build"})

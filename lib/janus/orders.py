@@ -85,6 +85,8 @@ def _judge_spec(home, state, tok, task):
     from janus import judge, stop
     ctx = stop.repo_context(home, state)
     ev = state.get("evaluated") or {}
+    if not ev.get("tree"):
+        raise OrderRefused("nothing has been evaluated for the judge to read")
     base_tree = ev.get("base_tree") or gitx.rev(
         ctx["worktree"], state["bases"][ctx["repo"]]["commit"] + "^{tree}")
     diff = gitx.diff_text(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, ev["tree"])

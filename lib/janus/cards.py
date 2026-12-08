@@ -62,8 +62,21 @@ def _setup_detail(environ, home, state):
     manifests the first time (12)."""
     from janus import checks
     repo = state["repo"]
+    note = None
+    if state.get("park_choice") == "Raise the time box":  # check_hung (6.3): re-stage longer
+        rec = checks.approved(home, repo)
+        if checks.staged(home, repo)["checks"] == rec["checks"]:  # once, not on every show
+            raised = [dict(c, timeout_s=min(c["timeout_s"] * 2, checks.MAX_TIMEOUT_S))
+                      for c in rec["checks"]]
+            checks.stage(home, repo, raised, rec.get("copy"))
+        note = "Time boxes doubled, up to %d s (a longer box needs probe 0.7 run again)." % \
+            checks.MAX_TIMEOUT_S
     doc = checks.ensure_staged(home, repo, _repo_path(home, repo))
-    return {"repo": repo, "checks": [c["argv"] for c in doc["checks"]], "copy": doc["copy"]}
+    out = {"repo": repo, "checks": [c["argv"] for c in doc["checks"]], "copy": doc["copy"],
+           "timeouts": [c["timeout_s"] for c in doc["checks"]]}
+    if note:
+        out["note"] = note
+    return out
 
 
 def _setup_answered(environ, home, lease, state, option, answers):
@@ -173,6 +186,8 @@ def build(rec, state):
             lines.append("Copied into each work tree from your checkout: " + ", ".join(d["copy"]))
         text = "Checks janus will run for %s:\n%s\nApprove?" % (
             d.get("repo") or state.get("repo") or "?", "\n".join(lines))
+        if d.get("note"):
+            text = d["note"] + "\n" + text
         qs = [render.question("Setup", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
     elif kind == "diff":
         text = render.digest_diff(d.get("files", []), d.get("branch", "?"), d.get("message", ""),

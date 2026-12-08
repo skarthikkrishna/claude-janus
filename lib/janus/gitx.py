@@ -185,8 +185,17 @@ def diff_names(worktree, objdir, index, old, new):
 def diff_text(worktree, objdir, index, old, new, *, context=3):
     """Unified diff between two trees (janus's own object directory)."""
     env = _object_env(worktree, objdir, index)
-    return run(["diff", "--no-color", "--no-ext-diff", "-U%d" % context, old, new], worktree,
+    return run(["-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff",
+                "--src-prefix=a/", "--dst-prefix=b/", "-U%d" % context, old, new], worktree,
                extra_env=env)
+
+
+def blob_in_tree(worktree, objdir, index, tree, path):
+    """The blob at `tree:path` from janus's own object directory, or None."""
+    env = _object_env(worktree, objdir, index)
+    out = run(["rev-parse", "--verify", "--quiet", "%s:%s" % (tree, path)], worktree,
+              extra_env=env, check=False).strip()
+    return out or None
 
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -197,12 +206,13 @@ def changed_lines(worktree, objdir, index, old, new):
     out, path = {}, None
     for line in diff_text(worktree, objdir, index, old, new, context=0).splitlines():
         if line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
+            path = line[6:].rstrip("\t") if line.startswith("+++ b/") else None
         elif path and line.startswith("@@"):
             m = HUNK.match(line)
             if m:
                 first, count = int(m.group(1)), int(m.group(2) or "1")
-                out.setdefault(path, []).append((first, first + max(count, 1) - 1))
+                if count:  # a pure deletion changes no line on the new side
+                    out.setdefault(path, []).append((first, first + count - 1))
     return out
 
 
@@ -266,6 +276,13 @@ def worktree_add(checkout, path, branch, base):
     os.makedirs(os.path.dirname(os.fspath(path)), exist_ok=True)
     run(["worktree", "add", "--quiet", "--no-track", "-b", branch, os.fspath(path), base],
         checkout, timeout=300)
+
+
+def worktree_readd(checkout, path, branch):
+    """Re-create a lost work tree on its existing branch (after `worktree prune`)."""
+    run(["worktree", "prune"], checkout)
+    os.makedirs(os.path.dirname(os.fspath(path)), exist_ok=True)
+    run(["worktree", "add", "--quiet", os.fspath(path), branch], checkout, timeout=300)
 
 
 def worktree_remove(checkout, path, *, force=False):
