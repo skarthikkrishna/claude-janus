@@ -113,7 +113,9 @@ def check(payload, ctx, lease):
 
 
 def _builder(payload, tool, ti, home, lease, st, worktree, draft):
-    owns, new = ["."], []  # S task: owns "." (6.1); planned tasks bring their own (P2)
+    from janus import tasks as tasks_mod
+    t = tasks_mod.current(home, st)  # S task: owns "." (6.1); a feature task its own (5.4)
+    owns, new = list(t.get("owns") or ["."]), list(t.get("new") or [])
     here = provision.in_place(st)
     if tool in WRITE_TOOLS:
         p = _target(payload, WRITE_TOOLS[tool])

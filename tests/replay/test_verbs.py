@@ -121,7 +121,7 @@ class Scope(Base):
         self.assertEqual(self.st()["grant"]["kind"], "slice")
         out = self.prompt("scope: add a retry budget")
         self.assertIn("confirmation", out.output.get("reason", ""))
-        self.assertEqual(self.st()["stage"], "build")  # nothing moves on the typed line
+        self.assertEqual(self.st()["stage"], "prepare")  # nothing moves on the typed line
         # the operator answers the confirm card through the real hook
         tid = self.b.tool_use_id()
         q = {"questions": [{"question": "?", "header": "Go", "options": [

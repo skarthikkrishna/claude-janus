@@ -138,7 +138,9 @@ def validate_tasks(tasks, slices, *, exists=None, check_ids=None):
                     out.append("%s: %s path %r %s" % (tid, k, p, why))
                 elif exists and n in slice_ns:
                     there = exists(n, norm(p))
-                    if k == "owns" and not there:
+                    created = any(covers(q, norm(p)) for d in _dep_closure(by_id, tid)
+                                  if d in by_id for q in by_id[d].get("new", []))
+                    if k == "owns" and not there and not created:  # a dependency may create it
                         out.append("%s: owns %r, which does not exist" % (tid, p))
                     if k == "new" and there:
                         out.append("%s: new path %r already exists" % (tid, p))

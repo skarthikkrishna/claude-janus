@@ -1,0 +1,123 @@
+"""P5-01 replay: a two-slice feature walks table 6.2 through the real hooks: intake,
+spec, cartographer, design (with the plan recorded and pointers stamped), plan card,
+prepare, each task's builder (its own owns and its code inlined), the slice card, the
+second slice's plan card, the last slice card with Approve and commit, ship prep."""
+import json
+
+from janus import checks, gitx, machine, orders
+from support.replay import FakeActor, git
+from tests.replay.test_small_path import Base, FILES
+
+
+
+class Agent:
+    def __init__(self, t, role, n):
+        self.t, self.ids = t, ("a%015d%d" % (n, len(role)), "janus:" + role)
+        self.actor = FakeActor(t.r, t.b, agent=self.ids)
+
+    def take(self):
+        tok = self.t.st()["authorised"]
+        self.t.r.feed(self.t.b.subagent_start(*self.ids))
+        pre, _ = self.actor.bash("janus order " + tok)
+        self.t.assertFalse(pre.denied, pre.stderr)
+        self.tok = tok
+        return orders.order_file(self.t.home, tok).read_text()
+
+    def put(self, name, text):
+        pre, _ = self.actor.write(orders.draft_dir(self.t.home, self.tok) / name, text)
+        self.t.assertFalse(pre.denied, pre.stderr)
+
+    def edit(self, path, text):
+        pre, _ = self.actor.write(path, text)
+        self.t.assertFalse(pre.denied, pre.stderr)
+
+    def done(self):
+        self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
+        out = self.t.r.feed(self.t.b.subagent_stop(*self.ids))
+        self.t.assertEqual(out.exit, 0, out.stderr)
+
+
+class TwoSlices(Base):
+    def setUp(self):
+        super().setUp()
+        self.n = 0
+
+    def agent(self, role):
+        self.n += 1
+        return Agent(self, role, self.n)
+
+    def test_two_slice_feature_walks_the_table(self):
+        self.prompt("/janus add a farewell to the app")
+        self.card("Register these")
+        checks.stage(self.home, "app", [checks.make("app", "test", ["node", "-e", "process.exit(0)"])])
+        checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
+        self.card("Feature", Preset="Prototype", Delegation="Ask me")
+        self.assertEqual(self.st()["stage"], "spec")
+        a = self.agent("planner")
+        a.take()
+        a.put("spec.md", "# Farewell\n\nSay bye.\n\nR1: greet says hello.\nR2: bye says bye.\n")
+        a.done()
+        self.card("Approve")                                            # spec card
+        c = self.agent("cartographer")
+        order = c.take()
+        self.assertIn("src/app.py@", order)
+        blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
+        c.put("style.md", "- functions return strings [src/app.py@%s]\n" % blob[:12])
+        c.done()
+        p = self.agent("planner")
+        order = p.take()
+        self.assertIn("Design slice 1", order)
+        p.put("design.md", "Two slices.\n")
+        p.put("slices.json", json.dumps([{"n": 1, "repo": "app", "title": "hello"},
+                                         {"n": 2, "repo": "app", "title": "bye"}]))
+        tasks = [{"id": "t01", "slice": 1, "title": "greet says hello", "requirement_ids": ["R1"],
+                  "owns": ["src/app.py"], "checks": ["test"],
+                  "pointers": [{"path": "src/app.py", "lines": [1, 2], "why": "greet"}]},
+                 {"id": "t02", "slice": 1, "title": "add bye", "requirement_ids": ["R2"],
+                  "owns": [], "new": ["src/bye.py"], "checks": ["test"]},
+                 {"id": "t03", "slice": 2, "title": "bye says bye", "requirement_ids": ["R2"],
+                  "owns": ["src/bye.py"], "checks": ["test"], "depends_on": ["t02"]}]
+        p.put("tasks.jsonl", "".join(json.dumps(t) + "\n" for t in tasks))
+        p.done()
+        st = self.st()
+        self.assertEqual(st["plan"], {"1": ["t01", "t02"], "2": ["t03"]})
+        stamped = [json.loads(l) for l in (self.home.feature(st["slug"]).dir / "tasks.jsonl")
+                   .read_text().splitlines()]
+        self.assertEqual(stamped[0]["pointers"][0]["blob"], blob)
+        self.card("Approve and run this slice")                         # plan card, slice 1
+        self.assertEqual(self.st()["stage"], "prepare")
+        self.prepare()
+        self.assertEqual(self.st()["authorised"], "f1.s1.t01.b1")
+        wt = self.home.worktree(self.st()["slug"], "app")
+        b = self.agent("builder")
+        order = b.take()
+        self.assertIn("greet says hello Requirements: R1: greet says hello", order)
+        self.assertIn("    1  def greet():", order)                    # code inlined
+        self.assertIn("YOU MAY EDIT: src/app.py", order)
+        self.assertIn("functions return strings", order)               # the card's rule
+        out = b.actor.write(wt / "src" / "bye.py", "x = 1\n")[0]
+        self.assertTrue(out.denied)                                    # not t01's file
+        b.edit(wt / "src" / "app.py", "def greet():\n    return 'hello'\n")
+        b.done()
+        self.assertEqual(self.st()["authorised"], "f1.s1.t02.b1")
+        b = self.agent("builder")
+        b.take()
+        b.edit(wt / "src" / "bye.py", "def bye():\n    return 'bye'\n")
+        b.done()
+        st = self.st()
+        self.assertEqual((st["stage"], st["tasks_done"]), ("slice_ready", ["t01", "t02"]))
+        card, _ = self.card("Approve")                                  # slice card
+        self.assertEqual([o["label"] for o in card["questions"][0]["options"]],
+                         ["Approve", "Request changes", "Park"])
+        self.assertEqual((self.st()["stage"], self.st()["slice"]), ("design", 2))
+        self.card("Approve and run this slice")                         # plan card, slice 2
+        self.assertEqual(self.st()["stage"], "build")                   # prepared already
+        b = self.agent("builder")
+        b.take()
+        b.edit(wt / "src" / "bye.py", "def bye():\n    return 'bye!'\n")
+        b.done()
+        card, _ = self.card("Approve and commit")                       # the last slice
+        self.assertEqual(card["questions"][0]["options"][0]["label"], "Approve and commit")
+        st = self.st()
+        self.assertEqual((st["stage"], st["commit_requested"]), ("ship_prep", True))
+        self.assertEqual(self.ws.violations(self.before), [])

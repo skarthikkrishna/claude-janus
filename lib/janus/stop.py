@@ -61,6 +61,11 @@ def test_roots(home, repo):
     return next((r.get("test_roots") or [] for r in ws.get("repos", []) if r["id"] == repo), [])
 
 
+def _task(home, st):
+    from janus import tasks as tasks_mod
+    return tasks_mod.current(home, st)
+
+
 def locked_paths(state, repo, task="t01"):
     """The feature's test lock for `repo`, less what this task itself locked (D14:
     the lock guards one task's tests against later tasks)."""
@@ -201,7 +206,9 @@ def run(environ, home, L, tok, payload):
     verdicts = reconcile.judge(base, now, base_commit=st["bases"].get(ctx["repo"], {}).get("commit")
                                or base["head"], branch=ctx["branch"], default_branch=ctx["default"],
                                remotes=ctx["remotes"], diff=diff,
-                               test_lock=locked_paths(st, ctx["repo"]),
+                               test_lock=locked_paths(st, ctx["repo"], (st.get("task") or {}).get("id", "t01")),
+                               owns=tuple(_task(home, st).get("owns") or (".",)),
+                               new=tuple(_task(home, st).get("new") or ()),
                                mode="in_place" if here else "worktree",
                                ship_record=st["ship"].get(ctx["repo"], "none"))
     if not _mine(L, tok, "reconciled", phase="stop", tree=rec_tree):
@@ -459,6 +466,7 @@ def role_run(environ, home, L, tok, payload, role):
         out = {k: doc[k] for k in ("note", "evidence") if k in doc}
         if kind in ("design", "design_delta"):  # 6.2: the first design sizes the feature
             out.update(design_size(home.feature(st["slug"]).dir))
+            out["plan"] = stamp_design(home, st)
         if kind in ("challenge", "decision"):  # 10 steps 3-6: one round, usually one card
             card, record = challenge_card(home, st, tok if kind == "decision" else None)
             out["card"] = card
@@ -502,6 +510,25 @@ def challenge_card(home, st, decision=None):
         store.write_json(fdir / "rounds.json", "rounds", rounds)
     store.write_json(fdir / ("challenge-%s.json" % (decision or scope)), "challenge", record)
     return card, record
+
+
+def stamp_design(home, st):
+    """5.4: pointers stamped with blobs from the slice repo's base; returns the plan."""
+    from janus import planning, tasks as tasks_mod
+    readers = {}
+
+    def blob_of(n, path):
+        repo = st.get("repo")
+        if repo not in readers:
+            try:
+                checkout, commit = planning.base_commit(home, st, repo)
+                readers[repo] = slices.tree_reader(checkout, commit)
+            except (LookupError, gitx.GitError):
+                readers[repo] = None
+        r = readers[repo]
+        return r[1](path) if r else None
+    stamped = tasks_mod.stamp_file(home, st, blob_of)
+    return tasks_mod.plan(stamped)
 
 
 def design_size(fdir):

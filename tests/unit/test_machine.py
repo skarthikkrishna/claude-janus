@@ -360,9 +360,9 @@ class FeaturePath(unittest.TestCase):
         self.assertEqual(machine.current_gate(s.state), "plan")
         self.assertIn("Approve and run to ship prep", s.state["cards"]["plan"]["labels"])
         s.answer("Approve and run this slice", tid="tu3")
-        self.assertEqual(s.state["stage"], "build")
+        self.assertEqual(s.state["stage"], "prepare")  # the repo's first slice (17.3)
         self.assertEqual(s.state["grant"], {"kind": "slice", "slice": 1})
-        self.assertEqual(machine.next_action(s.state).who, "operator")
+        self.assertEqual(machine.next_action(s.state).verb, "janus prepare")
 
     def test_prototype_skips_the_challenge_and_large_has_no_one_shot(self):
         s = self.start("prototype")
@@ -594,7 +594,8 @@ class PropertyTest(unittest.TestCase):
                   "data": dict(rng.choice([{}, {"card": {"labels": self.CHALLENGE}},
                                            {"rulings": [{"topic": "t", "answer": "A", "origin": "auto"}]},
                                            {"new_topic": True}]),
-                               **({"tasks": rng.choice([3, 12, 20]), "repos": rng.choice([1, 1, 2])}
+                               **({"tasks": rng.choice([3, 12, 20]), "repos": rng.choice([1, 1, 2]),
+                                   "plan": {"1": ["t01", "t02"], "2": ["t03"]}}
                                   if rng.random() < .8 else {}))})),
             (.3, ("park", machine.park, (rng.choice(["operator_stop", "denials", "nope"]),), {})),
         ]
@@ -609,7 +610,8 @@ class PropertyTest(unittest.TestCase):
                       for w, c in causes]
         if st.get("size") in ("feature", "M", "L"):  # the feature path's own causes
             mine = ("show", "answer", "reissue", "release", "role_done", "change_note", "park",
-                    "scope")
+                    "scope", "prepared", "order_done", "judge_done", "commit_seen", "commit_detected",
+                    "commit_failed")
             causes = [(w * (3 if c[0] in ("release", "role_done") else 1), c)
                       for w, c in causes if c[0] in mine]
         return rng.choices([c for _, c in causes], weights=[w for w, _ in causes])[0]
@@ -684,6 +686,47 @@ class PropertyTest(unittest.TestCase):
         step("answer", machine.answer_card, "tuF", "Approve and run to ship prep")
         step("scope", machine.scope_change, "add a retry budget")
         self.assertEqual((s.state["stage"], s.state["grant"]), ("spec", None))
+
+        # slices (P5-01): build two slices of a prototype feature, walking each row
+        def to_slice_ready(two_slices=True):
+            f = Sim()
+            f.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app", preset="prototype")
+            nonlocal s
+            s = f
+            role()
+            s.do(machine.show_card, "tuG")
+            step("answer", machine.answer_card, "tuG", "Approve")
+            plan = {"1": ["t01"], "2": ["t02"]} if two_slices else {"1": ["t01"]}
+            role({"tasks": 2, "repos": 1, "plan": plan})
+            s.do(machine.show_card, "tuH")
+            step("answer", machine.answer_card, "tuH", "Approve and run this slice")
+            s.do(lambda st: [ledger.event("base_taken", {"repo": "app", "commit": "c0",
+                                                         "mode": "worktree"})])
+            step("prepared", machine.prepared, repo="app", ok=True)
+            tok = s.state["authorised"]
+            step("release", machine.release_order, tok, "ag")
+            step("order_done", machine.order_done, tok, status="done", checks_green=True,
+                 reconciled=True, files=1, lines=2)
+            self.assertEqual(s.state["stage"], "slice_ready")
+            return s
+        for option in ("Approve", "Request changes", "Park"):
+            to_slice_ready()
+            s.do(machine.show_card, "tuI")
+            step("answer", machine.answer_card, "tuI", option)
+        to_slice_ready(two_slices=False)
+        s.do(machine.show_card, "tuJ")
+        step("answer", machine.answer_card, "tuJ", "Approve and commit")
+        self.assertEqual(s.state["stage"], "ship_prep")
+        step("scope", machine.scope_change, "one more thing")
+        to_slice_ready()
+        step("scope", machine.scope_change, "more")
+        to_slice_ready()
+        s.do(machine.show_card, "tuK")
+        step("answer", machine.answer_card, "tuK", "Approve")  # slice 2's plan card
+        s.do(machine.show_card, "tuL")
+        step("answer", machine.answer_card, "tuL", "Approve, stepwise")
+        self.assertEqual(s.state["stage"], "build")  # the repo is prepared already
+        step("scope", machine.scope_change, "less")
 
     def check(self, seed, name, before, s, evs, seen_rows):
         st, ctx = s.state, (seed, name, [e["ev"] for e in evs])

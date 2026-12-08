@@ -176,3 +176,21 @@ Carried forward from this phase:
 - Exported-surface extraction (spec 14) is Phase 6's; the readers give dependency edges only.
 - Flake to watch: a temp-directory cleanup race in `tests/replay/test_orders.py` on 3.11 (once in four runs).
 - Phase 3's open items and carried list stand as written above.
+
+## Phase 5 (thread started 2026-12-08 11:36Z, inline)
+
+Rules as before. The live run (P5-09) waits for the operator's spend cap (asked 11:36Z: 15 USD recommended). Reviewers: one small reviewer on P5-02 (grants and stop conditions) and P5-04 (Stop continuation), the two places a bug moves work without the operator.
+
+| Task | Budget | Actual | Notes |
+|---|---|---|---|
+| P5-01 | 35 min | 28 min | the design's ingest stamps pointers and records the plan (task ids per slice); the plan card prepares a repo's first slice; each task gets its own token (`f.s<n>.t<nn>.b<k>`), owns/new (fences and reconcile), checks, requirement text (builder and judge: the carried judge-pack item) and inlined code; judge per preset; after the last task the slice card (`Approve and commit` on the last slice), then the next slice's plan card or ship prep. A task may own a file a dependency creates. Replay: a two-slice feature walks the table through the real hooks; the property test's directed walk covers the slice rows |
+| P5-02 | 40 min + review 8 | | grants, args from the ledger, stop conditions, one-shot auto-pass |
+| P5-03 | 25 min | | `workflows/slice.js`, `PreToolUse(Workflow)`, script test under node |
+| P5-04 | 20 min + review 8 | | `Stop` continuation, stepwise driver |
+| P5-05 | 30 min | | converge, gap classes, delta tasks, slice card |
+| P5-06 | 30 min | | context sensor, thresholds, rehydration summary |
+| P5-07 | 20 min | | lease transfer, takeover |
+| P5-08 | 30 min | | feature ship prep, touch counting |
+| P5-10 | 20 min | | `Where` on the plan card |
+| P5-09 | 60 min, live cap pending | | live 12-task feature, two grants then one-shot, forced rotation |
+| phase end | 15 min | | 3.11 suite, close-out |

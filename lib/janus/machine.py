@@ -29,11 +29,12 @@ LABELS = {
     "spec": ("Approve", "Request changes", "Park"),
     "plan": ("Approve and run to ship prep", "Approve and run this slice", "Approve, stepwise",
              "Request changes"),
+    "slice": ("Approve", "Request changes", "Park"),  # the repo's last slice adds Approve and commit
 }
 F_STAGES = ("spec", "design")
 # the gates a feature stage can wait on, challenge first (it comes before approval)
 FEATURE_GATES = {"spec": ("challenge", "spec"), "design": ("challenge", "plan")}
-CARD_HEADER = {"spec": "Spec", "plan": "Plan", "diff": "Diff"}  # typed change text lives here
+CARD_HEADER = {"spec": "Spec", "plan": "Plan", "diff": "Diff", "slice": "Slice"}  # typed change text lives here
 GRANTS = {"Approve and run to ship prep": "ship_prep", "Approve and run this slice": "slice",
           "Approve, stepwise": "stepwise"}
 LARGE = {"tasks": 15, "repos": 1}  # 6.2: more than 15 tasks, or more than one repo, is L
@@ -87,7 +88,7 @@ SHIP_PARKS = ("commit_failed", "changed_since_evaluation")  # a commit seen reso
 RAISE_CAP = "Raise the cap for this change"
 # park options that leave the wrapped stage for another (not a plain resume)
 REDIRECTS = ("Abandon", "Edit the recipe", RAISE_CAP, "Accept as is", "Raise the time box")
-GATE_OF_STAGE = {"setup": "setup", "diff_review": "diff"}
+GATE_OF_STAGE = {"setup": "setup", "diff_review": "diff", "slice_ready": "slice"}
 
 # Table 6.1 as data: (stage, cause) -> stages it may lead to. "parked" means a
 # park wrapping the stage; a park's Resume returns to the stage it wrapped.
@@ -99,8 +100,8 @@ TABLE = {
     ("setup", "card:Not now"): {"parked"},
     ("prepare", "prepared"): {"build", "parked"},
     ("build", "release"): {"build"},
-    ("build", "order_done"): {"diff_review", "parked", "build"},  # build: strict, judge next
-    ("build", "judge_done"): {"diff_review", "build", "parked"},
+    ("build", "order_done"): {"diff_review", "parked", "build", "slice_ready"},  # build: judge next
+    ("build", "judge_done"): {"diff_review", "build", "parked", "slice_ready"},
     # stays in diff_review (card re-issued) while a main-checkout change is unacknowledged
     ("diff_review", "card:Approve"): {"ship_prep", "diff_review"},
     ("diff_review", "card:Approve and commit"): {"ship_prep", "diff_review"},
@@ -114,13 +115,13 @@ TABLE = {
     ("parked", "commit_seen"): {"done", "parked"},
     ("parked", "commit_detected"): {"ship_prep"},
     ("parked", "card:Resume"): {"setup", "prepare", "build", "diff_review", "ship_prep",
-                                "spec", "design"},
+                                "spec", "design", "slice_ready"},
     ("parked", "card:Abandon"): {"abandoned"},
     ("parked", "card:Edit the recipe"): {"setup"},
     ("parked", "card:" + RAISE_CAP): {"diff_review"},
     ("parked", "card:Accept as is"): {"diff_review"},
     ("parked", "card:Raise the time box"): {"setup"},
-    ("build", "reevaluated"): {"diff_review", "parked", "build"},
+    ("build", "reevaluated"): {"diff_review", "parked", "build", "slice_ready"},
     ("build", "retry_builder"): {"build"},
     ("build", "hand_edit"): {"build"},
     ("build", "card:Adopt my edit"): {"build"},
@@ -143,9 +144,14 @@ TABLE = {
     ("design", "release"): {"design"},
     ("design", "role_done"): {"design", "parked"},
     ("design", "card:challenge"): {"design"},
-    ("design", "card:Approve and run to ship prep"): {"build"},
-    ("design", "card:Approve and run this slice"): {"build"},
-    ("design", "card:Approve, stepwise"): {"build"},
+    ("design", "card:Approve and run to ship prep"): {"build", "prepare"},
+    ("design", "card:Approve and run this slice"): {"build", "prepare"},
+    ("design", "card:Approve, stepwise"): {"build", "prepare"},
+    # slices (6.2, P5-01)
+    ("slice_ready", "card:Approve"): {"design", "ship_prep"},
+    ("slice_ready", "card:Approve and commit"): {"ship_prep"},
+    ("slice_ready", "card:Request changes"): {"design"},
+    ("slice_ready", "card:Park"): {"parked"},
     ("design", "card:Request changes"): {"design"},
     ("design", "change_note"): {"design"},
     # `scope: <text>` confirmed (7.5): back to the spec with a planner delta
@@ -153,6 +159,9 @@ TABLE = {
     ("design", "scope"): {"spec"},
     ("build", "scope"): {"spec"},
     ("parked", "scope"): {"spec"},
+    ("prepare", "scope"): {"spec"},
+    ("slice_ready", "scope"): {"spec"},
+    ("ship_prep", "scope"): {"spec"},
 }
 
 PARK_REASONS = frozenset((
@@ -318,6 +327,17 @@ def apply(state, ev):
                                           **{k: d[k] for k in ("files", "lines", "diff") if k in d})
     elif name == "slice_opened":
         state["slice"] = d["slice"]
+    elif name == "plan_recorded":
+        done = set(state.get("tasks_done") or [])
+        plan = {str(k): [t for t in v if t not in done] for k, v in d["plan"].items()}
+        state["plan"] = plan
+        state["slices"] = sorted(int(k) for k in plan)
+    elif name == "task_started":
+        state.update(task={"id": d["id"], "slice": d["slice"]}, attempt=0, judge_rejects=0, needs=0,
+                     evaluated=None, change_note="", change_by="janus", awaiting_note=False)
+    elif name == "task_finished":
+        state.setdefault("tasks_done", []).append(d["id"])
+        state["task"] = None
     elif name == "size_set":
         state["size"] = d["size"]
     elif name == "grant_given":
@@ -326,6 +346,7 @@ def apply(state, ev):
         state["grant"] = None
         if name == "scope_changed":
             state["authorised"] = None  # an authorised order of the old scope is dropped
+            state["task"] = None
     elif name == "checkout_acknowledged":
         state["checkout_changed"] = []
     elif name == "artifact_changed" and d.get("reopened"):
@@ -382,7 +403,7 @@ def apply(state, ev):
     return state
 
 
-RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings", "existing")
+RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings", "existing", "plan")
 
 
 def _record_rulings(state, rulings, scope):
@@ -402,9 +423,20 @@ FOLD = Fold("machine/1", initial, apply)
 
 # --- helpers --------------------------------------------------------------------
 
+def _task_scope(state):
+    t = state.get("task") or {}
+    return "s%d.%s" % (int(t.get("slice") or 0), t.get("id") or "t01")
+
+
 def token(state, attempt=None):
-    """S path: one synthesised task, t01, in scope s0 (spec 8.1)."""
-    return "%s.s0.t01.b%d" % (state["feature"], (state["attempt"] if attempt is None else attempt) + 1)
+    """The current task's builder token (8.1): the S path's synthesised s0.t01, or the
+    feature task in its slice."""
+    return "%s.%s.b%d" % (state["feature"], _task_scope(state),
+                          (state["attempt"] if attempt is None else attempt) + 1)
+
+
+def is_feature(state):
+    return state.get("size") in ("M", "L")
 
 
 def live_orders(state):
@@ -437,14 +469,56 @@ def _enter(state, stage, attempt=None):
     if stage in GATE_OF_STAGE:
         gate = GATE_OF_STAGE[stage]
         labels = LABELS[gate]
+        if gate == "slice" and last_slice(state) and not state.get("commit_withheld"):
+            labels = ("Approve and commit",) + tuple(labels)
         if gate == "diff" and (state.get("commit_withheld") or (
                 state.get("mode") == "in_place" and state.get("foreign"))):
             # 17.3: core.hooksPath missing; 17.2: an operator edit is present in place
             labels = [l for l in labels if l != "Approve and commit"]
         return [_issue(state, gate, labels=labels)]
     if stage == "build":
+        if is_feature(state) and not state.get("task"):
+            return _next_task(state)
         return [event("order_authorised", {"token": token(state, attempt)})]
     return []
+
+
+def _slice_tasks(state):
+    return [t for t in (state.get("plan") or {}).get(str(state.get("slice")), [])
+            if t not in set(state.get("tasks_done") or [])]
+
+
+def _next_task(state):
+    """The slice's next task, or the end of the slice (P5-01; converge: P5-05)."""
+    todo = _slice_tasks(state)
+    if todo:
+        started = event("task_started", {"id": todo[0], "slice": state["slice"]})
+        after = apply(_copy(state), started)
+        return [started, event("order_authorised", {"token": token(after), "kind": "build",
+                                                    "repo": state.get("repo")})]
+    return _slice_end(state)
+
+
+def _slice_end(state):
+    moved = event("slice_built", {"slice": state["slice"], "stage": "slice_ready"})
+    return [moved] + _enter(apply(_copy(state), moved), "slice_ready")
+
+
+def last_slice(state):
+    return not state.get("slices") or state.get("slice") >= max(state["slices"])
+
+
+def _finish_task(state, before):
+    """A feature task is accepted (judge approve or concern, or no judge): its tests
+    join the lock, the next task starts or the slice ends."""
+    after = state
+    for e in before:
+        after = apply(_copy(after), e)
+    fin = event("task_finished", {"id": (state.get("task") or {}).get("id")})
+    locked = _lock_tests(after, (after.get("evaluated") or {}).get("tests"))
+    for e in locked + [fin]:
+        after = apply(_copy(after), e)
+    return before + locked + [fin] + _next_task(after)
 
 
 def _require_live(state):
@@ -529,7 +603,7 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     if status == "done":
         if not (checks_green and reconciled):
             raise Refused("done needs green checks and a clean reconcile")
-        return _task_done(state, [done], dict(evidence or {}, task="t01", files=files,
+        return _task_done(state, [done], dict(evidence or {}, task=(state.get("task") or {}).get("id", "t01"), files=files,
                                               lines=lines))
     if status in ("needs_decision", "needs_context"):
         after = apply(_copy(state), done)
@@ -564,6 +638,13 @@ def _task_done(state, before, data):
     after = state
     for e in before:
         after = apply(_copy(after), e)
+    if is_feature(state):  # a planned task: its judge (per preset), then the next task
+        td = event("task_done", data)
+        after = apply(_copy(after), td)
+        if preset(state).get("judge"):
+            return before + [td, event("order_authorised", {
+                "token": judge_token(after), "kind": "verdict", "repo": state["repo"]})]
+        return _finish_task(state, before + [td])
     if files > S_CAPS["files"] or lines > S_CAPS["lines"]:
         # the diff is kept and evaluated; the park card offers to raise the cap
         text = "%d files, %d changed lines; a small fix allows %d files, %d lines." % (
@@ -600,7 +681,7 @@ def reevaluated(state, *, ok, files=0, lines=0, evidence=None, park_reason=None,
     mark = event("recovered", {"how": state["park_choice"]})
     if not ok:
         return [mark] + park(apply(_copy(state), mark), park_reason, detail)
-    return _task_done(state, [mark], dict(evidence or {}, task="t01", files=files, lines=lines))
+    return _task_done(state, [mark], dict(evidence or {}, task=(state.get("task") or {}).get("id", "t01"), files=files, lines=lines))
 
 
 def recovered(state, how):
@@ -620,7 +701,8 @@ def retry_builder(state, *, by="janus", note="", unlock=()):
     n = state["attempt"] + 1
     out = []
     if unlock:
-        out.append(event("tests_unlocked", {"repo": state["repo"], "task": "t01",
+        out.append(event("tests_unlocked", {"repo": state["repo"],
+                                             "task": (state.get("task") or {}).get("id", "t01"),
                                             "paths": list(unlock)}))
     ev = event("changes_requested", {"attempt": n, "stage": "build", "by": by, "note": note})
     after = state
@@ -630,14 +712,15 @@ def retry_builder(state, *, by="janus", note="", unlock=()):
 
 
 def judge_token(state):
-    return "%s.s0.t01.j%d" % (state["feature"], state["attempt"] + 1)
+    return "%s.%s.j%d" % (state["feature"], _task_scope(state), state["attempt"] + 1)
 
 
 def _lock_tests(state, tests):
     """D14: tests the task added or changed join the feature-wide lock."""
     if not tests:
         return []
-    return [event("tests_locked", {"repo": state["repo"], "task": "t01", "paths": dict(tests)})]
+    return [event("tests_locked", {"repo": state["repo"], "task": (state.get("task") or {}).get("id", "t01"),
+                                   "paths": dict(tests)})]
 
 
 def judge_done(state, tok, *, verdict, note="", evidence=None, demoted=False):
@@ -662,6 +745,9 @@ def judge_done(state, tok, *, verdict, note="", evidence=None, demoted=False):
     for e in out:
         after = apply(_copy(after), e)
     if verdict in ("approve", "concern"):
+        if is_feature(state):
+            out[1]["data"].pop("stage", None)  # no diff card per task on the feature path
+            return _finish_task(state, out)
         return out + _lock_tests(state, (state.get("evaluated") or {}).get("tests")) + \
             _enter(after, "diff_review")
     if after["judge_rejects"] >= 2:
@@ -1268,6 +1354,10 @@ def _feature_next(state, kind, data):
             rec = event("rulings_recorded", {"scope": scope, "rulings": data["rulings"]})
             return [rec] + _role_order(apply(_copy(state), rec), _redraft_kind(state))
         return _approval_card(state)  # nothing to ask: straight to approval
+    if kind in DESIGN_KINDS and data.get("plan"):  # the tasks per slice, from tasks.jsonl
+        rec = event("plan_recorded", {"plan": data["plan"]})
+        state = apply(_copy(state), rec)
+        return [rec] + _feature_next(state, kind, dict(data, plan=None))
     if kind == "design":
         out, after = [], state
         if state.get("size") not in ("M", "L"):  # the first design decides M or L
@@ -1352,7 +1442,7 @@ def _on_challenge(state, option):
 
 def _decision_order(state, note):
     """10: the builder's needs_decision note becomes one reviewer item."""
-    prefix = "%s.s0.t01.r" % state["feature"]
+    prefix = "%s.%s.r" % (state["feature"], _task_scope(state))
     n = 1 + sum(1 for t in state["orders"] if t.startswith(prefix))
     return [event("order_authorised", {"token": prefix + str(n), "kind": "decision",
                                        "repo": state.get("repo"), "note": (note or "")[:1200]})]
@@ -1477,12 +1567,45 @@ def _on_plan(state, option):
     if option not in GRANTS or (option == "Approve and run to ship prep" and state.get("size") == "L"):
         raise Refused("%r is not a grant here" % option)
     approved = state["cards"]["plan"].get("artifacts") or {}
-    return [event("gate_passed", {"gate": "plan", "option": option, "approved": approved,
-                                  "stage": "build"}),
-            event("grant_given", {"kind": GRANTS[option], "slice": state["slice"]})]
+    # a repo's first slice prepares it first (17.3): base, work tree, recipe, first check
+    stage = "build" if state.get("repo") in (state.get("bases") or {}) else "prepare"
+    out = [event("gate_passed", {"gate": "plan", "option": option, "approved": approved,
+                                 "stage": stage}),
+           event("grant_given", {"kind": GRANTS[option], "slice": state["slice"]})]
+    after = state
+    for e in out:
+        after = apply(_copy(after), e)
+    return out + _enter(after, stage)
 
 
-ON_ANSWER.update(challenge=_on_challenge, spec=_on_spec, plan=_on_plan)
+def _on_slice(state, option):
+    """6.2 slice_ready: the next slice's plan card, or ship prep after the last."""
+    if option == "Park":
+        return park(state, "operator_stop")
+    if option == "Request changes":
+        moved = event("gate_passed", {"gate": "slice", "option": option, "stage": "design"})
+        c = state["cards"]["slice"]
+        typed = (c.get("answers") or {}).get(CARD_HEADER["slice"])
+        after = apply(_copy(state), moved)
+        if typed and typed not in c["labels"]:
+            note = event("value_set", {"field": "change_note", "value": typed[:2000]})
+            return [moved, note] + _role_order(apply(_copy(after), note), "design_delta",
+                                               note=typed[:2000])
+        return [moved, event("changes_requested", {"attempt": state["attempt"],
+                                                   "awaiting_note": True})]
+    if last_slice(state):
+        out = [event("gate_passed", {"gate": "slice", "option": option, "stage": "ship_prep"})]
+        if option == "Approve and commit":
+            out.append(event("commit_requested", {"repo": state["repo"]}))
+        return out
+    nxt = state["slice"] + 1
+    passed = event("gate_passed", {"gate": "slice", "option": option, "stage": "design"})
+    opened = event("slice_opened", {"slice": nxt})
+    after = apply(apply(_copy(state), passed), opened)
+    return [passed, opened] + _approval_card(after)
+
+
+ON_ANSWER.update(challenge=_on_challenge, spec=_on_spec, plan=_on_plan, slice=_on_slice)
 
 
 # --- next action ----------------------------------------------------------------
@@ -1547,9 +1670,6 @@ def next_action(state, *, orphaned=False):
             return Action("operator", "type what should change; your next prompt goes to "
                           "the planner")
         return Action("operator", "send any prompt to continue")
-    if stage == "build" and state.get("size") in ("M", "L"):
-        return Action("operator", "the plan is approved (%s grant); the slice driver arrives "
-                      "in Phase 5" % (state.get("grant") or {}).get("kind"))
     if stage == "build":
         tok = state["authorised"]
         if tok and state["orders"][tok]["status"] == "authorised":

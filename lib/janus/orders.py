@@ -53,11 +53,18 @@ def order_file(home, tok):
     return home.local("orders") / (tok + ".txt")
 
 
+def _task_do(task):
+    reqs = task.get("requirement_texts") or {}
+    req = "; ".join("%s: %s" % (r, reqs.get(r, "")) for r in task.get("requirement_ids", []))
+    return "%s%s" % (task["title"], (" Requirements: " + req) if req else "")
+
+
 def compile_order(home, state, tok, worktree, *, model=None, profile=None):
     """Gather the inputs for compiler.compile_order (8.3). The small path's task
     is the synthesised one: whole repo under the S caps, no pointers."""
     t = parse_token(tok)
-    task = state.get("task") or {}
+    from janus import tasks as tasks_mod
+    task = tasks_mod.current(home, state)
     prev = None
     if t["attempt"] > 1 and state.get("change_note"):
         by = state.get("change_by", "operator")
@@ -69,7 +76,7 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
     spec = {"role": t["role"], "feature": t["feature"], "scope": t["scope"], "task": t["task"],
             "attempt": t["attempt"], "worktree": worktree, "draft": draft_dir(home, tok),
             "owns": task.get("owns") or ["."], "new": task.get("new") or [],
-            "do": state.get("text"), "previous": prev,
+            "do": _task_do(task) if task.get("title") else state.get("text"), "previous": prev,
             "checks": [{"id": c["id"], "argv": checks.display_argv(c)} for c in want],
             "code": [], "rules": [],
             "cpt": compiler.chars_per_token(model or "haiku", profile)}
@@ -77,6 +84,14 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
         from janus import profiles
         prof, _ = profiles.capture_role(home, t["role"])
         spec["cpt"] = compiler.chars_per_token(prof["model"], prof)
+    if t["role"] == "builder" and task.get("pointers"):  # 8.3: the task's code, inlined
+        try:
+            from janus import planning, slices as slices_mod
+            checkout, _ = planning.base_commit(home, state, state["repo"])
+            spec["code"] = compiler.inline(slices_mod.stamp_late(task, worktree), repo_dir=checkout,
+                                           worktree=worktree)
+        except (LookupError, compiler.CompileError) as e:
+            raise OrderRefused("cannot inline the task's code: %s" % e) from None
     if t["role"] == "judge":
         spec.update(_judge_spec(home, state, tok, task))
     elif t["role"] == "planner":

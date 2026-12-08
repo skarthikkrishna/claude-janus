@@ -237,7 +237,19 @@ def _keep_approved(environ, home, lease, state, option, answers):
 
 ARTIFACTS["spec"] = _gate_artifacts("spec")
 ARTIFACTS["plan"] = _gate_artifacts("plan")
-DETAIL.update(spec=_spec_detail, plan=_plan_detail)
+def _slice_detail(environ, home, state):
+    from janus import provision
+    try:
+        branch, _ = provision.branch_for(home, state["repo"], state["slug"])
+    except Exception:
+        branch = "?"
+    sl = str(state.get("slice"))
+    done = [t for t in (state.get("tasks_done") or [])]
+    return {"slice": state.get("slice"), "tasks": done[-12:], "branch": branch,
+            "worktree": str(provision.workdir(home, state))}
+
+
+DETAIL.update(spec=_spec_detail, plan=_plan_detail, slice=_slice_detail)
 
 def _on_verb(*a):
     from janus import verbs
@@ -339,6 +351,17 @@ def build(rec, state):
             "Approve and run to ship prep": "Runs every slice; stops before any commit.",
             "Approve and run this slice": "Runs this slice, then asks again.",
             "Approve, stepwise": "One task at a time; type `go` for each."}))]
+    elif kind == "slice":
+        text = "Slice %s is built: %s. Its changes are in %s (branch %s).\nApprove the slice?" % (
+            d.get("slice", "?"), ", ".join(d.get("tasks") or []) or "no tasks",
+            d.get("worktree", "?"), d.get("branch", "?"))
+        if d.get("findings"):
+            text = d["findings"] + "\n" + text
+        if d.get("note"):
+            text = d["note"] + "\n" + text
+        qs = [render.question("Slice", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
+            "Approve and commit": "The last slice: janus commits the feature branch (never pushes).",
+            "Approve": "The next slice's plan, or ship prep after the last."}))]
     elif kind == "challenge":
         # the reviewer's admitted items (P3-04 composes them); the first question's
         # options are the card's labels

@@ -39,8 +39,9 @@ def test_paths(ctx, tree, rows, roots=()):
 
 def requirements(state, task):
     """(id, text) pairs. The S task has one requirement: the operator's text."""
-    if task.get("requirement_ids"):
-        return [(r, "") for r in task["requirement_ids"]]
+    if task.get("requirement_ids"):  # a feature task: the spec's text rides with the id
+        texts = task.get("requirement_texts") or {}
+        return [(r, texts.get(r, "")) for r in task["requirement_ids"]]
     return [("R1", (state.get("text") or "").strip())]
 
 

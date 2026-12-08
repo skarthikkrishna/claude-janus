@@ -131,7 +131,10 @@ class PlannerDesign(Base):
         out = self.stop()
         self.assertEqual(out.exit, 0, out.stderr)
         fdir = self.home.feature("fix").dir
-        self.assertEqual((fdir / "tasks.jsonl").read_text(), self.TASKS)
+        # ingested, then its pointers stamped (P5-01): the same task, keys sorted
+        self.assertEqual([json.loads(l) for l in (fdir / "tasks.jsonl").read_text().splitlines()],
+                         [dict(json.loads(l), pointers=json.loads(l).get("pointers", []))
+                          for l in self.TASKS.splitlines()])
         ing = [e["data"] for e in self.L.events() if e["ev"] == "artifact_ingested"]
         self.assertEqual(ing[0]["kind"], "design")
         self.assertEqual({f["path"] for f in ing[0]["files"]}, {"design.md", "slices.json", "tasks.jsonl"})

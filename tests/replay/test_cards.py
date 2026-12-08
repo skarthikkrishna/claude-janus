@@ -181,6 +181,8 @@ class KindTest(Base):
              "detail": {"title": "Retry budget", "requirements": 9, "lines": 80, "path": "/x/spec.md"}},
             {"kind": "plan", "labels": list(machine.LABELS["plan"]),
              "detail": {"slice": 1, "tasks": 12, "size": "M", "path": "/x/design.md"}},
+            {"kind": "slice", "labels": ["Approve and commit"] + list(machine.LABELS["slice"]),
+             "detail": {"slice": 2, "tasks": ["t01", "t02"], "worktree": "/w", "branch": "feature/x"}},
             {"kind": "challenge", "labels": ["Fail closed", "Fail open", "You decide"],
              "detail": {"questions": [
                  {"header": "Q1", "question": "Redis down?", "options": ["Fail closed", "Fail open", "You decide"]},
