@@ -30,6 +30,11 @@ Rules for this run: work inline; at most one small reviewer per risky task, give
 |---|---|---|---|
 | P2-05 | `eff9fbb` | green (3.14) | judge under `strict`; checkable-evidence rule (approved check argv + slot args naming diff paths, run on the evaluated tree; or requirement + `file:line` in changed lines); feature-wide test lock (`test_roots`, else common test layouts), enforced against later tasks |
 | P2-06 | `91d62e2` | green (3.14) | park cards for every Phase 2 reason; options that act on the work tree run under `janus recover` (re-evaluate, roll back, re-create, unlock); includes the P2-05 review's 7 fixes |
+| P2-07 | `adf7d81` | green | hand-edit card, repo/work-tree/artifact parks at release; review: 5 fixes |
+| P2-08 | `021eb7b` | green | meter equals reported cost on Opus+Haiku and Haiku runs (fixtures `tests/fixtures/meter/`); review: 7 fixes in P2-09 |
+| P2-09 | `b68b036` | green | profiles, uncalibrated mark, `data/presets.json` |
+| P2-12 | `1d7130d` | green | in-place mode; review: 7 fixes in P2-13; live run PASS with 2 fixes |
+| P2-13 | `f1c04ba` | green on 3.14 and 3.11 | conductor profile, drift, rotation advice, hard threshold |
 | P2-01 | `1e3c3ff` | — | 0.10: an `omitClaudeMd` agent never gets the root instruction file or an external worktree's; a nested one under the session directory loads on demand (in place only). 0.12 local: sensor fields, `Stop` `effort.level`, cache-write split all present; transcript pricing equals reported cost. Probes about instruction files need `PROBE_CLEAN_ENV=1` and a repo under `~` |
 | P2-02 | `cb1feff` | green (3.14) | `lib/janus/slices.py`: validation returns every problem; ingest stamps blob shas, `late` for pointers into a dependency's files, stamped at release from the work tree |
 | P2-03 | `bc06356` | green (3.14) | `compiler.py`: spec 8.3 layout, previous-attempt/rules/inlined-code slots, instruction and code budgets fail with a reason; characters per token from the profile, else `data/families.json` (estimates, 3.5 per family). Setup card `{slot}` fix: unfilled slots dropped, "(a task may add test names)" |
@@ -50,9 +55,17 @@ Every task gets a time budget before it starts; over budget by ~50%, or 300 s wi
 | P2-07 | 15 min | 15 min | review: 5 fixes |
 | P2-08 | 25 min | 6 min + fixes in P2-09 | Opus run cost 0.07 USD; meter equals reported cost on both recorded runs; review: 7 fixes |
 | P2-09 | 12 min | 8 min | |
-| P2-12 | 35 → re-planned 60 min at start (08:24Z) | | biggest task (600 lines); split into checkpoints: (a) mode, eligibility, `Where`, prepare in place, work-dir resolver 15; (b) in-place fences, recorded ownership, release rollback point, reconcile rules 15; (c) commit of owned paths only, withheld on operator edits, abandon, `janus restore`, footprint exception 20; (d) replay scenario 10; reviewer |
-| P2-13 | 15 min | | |
-| phase end | 30 min | | 3.11 suite, live in-place run, adversarial review |
+| P2-12 | 35 → re-planned 60 min at start (08:24Z) | 18 min + 8 min fixes | biggest task (600 lines); split into checkpoints: (a) mode, eligibility, `Where`, prepare in place, work-dir resolver 15; (b) in-place fences, recorded ownership, release rollback point, reconcile rules 15; (c) commit of owned paths only, withheld on operator edits, abandon, `janus restore`, footprint exception 20; (d) replay scenario 10; reviewer |
+| P2-13 | 15 min | 10 min (incl. P2-12 fixes) | |
+| phase end | 30 min | 15 min | 3.11 suite green; live in-place run PASS (`tests/live/results/p2-12.md`), 2 defects fixed; per-task reviews stood in for a separate phase review |
+
+### Phase 2 code tasks: closed 2026-12-08 ~08:55Z
+
+Left for the calibration thread: P2-10 (harness and seeded sets, with the Phase 3 sets and the Phase 4 expectation), P2-11 (live calibration), and the adversarial review of the sets. The exit's "builder completes at least 8 of 10 seeded tasks" is theirs. Known gaps carried forward:
+- Strong-tier count caps (spec 15) wait for the Phase 3 stages they count.
+- `economy_only` (from the budget_80 card) is recorded but nothing routes on it until strong roles are spawned (Phase 3).
+- The meter re-reads the month file per hook. That is fine at today's volumes; a running total or cursor would be needed for very heavy months.
+- In place, `Approve and commit` is decided at stop. Operator edits made after the stop don't withdraw it, though the commit still stages only owned paths.
 
 ## Resume here
 

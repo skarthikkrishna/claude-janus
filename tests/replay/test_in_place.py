@@ -209,3 +209,22 @@ class ReviewFixes(Base):
             {"status": "done", "note": "created: ., README.md, made.txt, ../x, :(top)*"}))
         self.r.feed(self.b.subagent_stop(*BUILDER))
         self.assertEqual(inplace.owned(self.home, self.st()), ["made.txt", "src/app.py"])
+
+
+class LiveRunFixes(Base):
+    """Found by the P2-12 live run: the diff card named the pattern branch, and an
+    operator edit elsewhere voided the in-place diff card."""
+
+    def test_diff_card_names_the_operators_branch_and_survives_edits_elsewhere(self):
+        from janus import cards
+        self.go_in_place()
+        tok, _ = self.order()
+        self.agent.write(self.c / "src" / "app.py", "def greet():\n    return 'hello'\n")
+        self.stop_with(tok)
+        st = self.st()
+        self.assertEqual(cards._diff_detail(self.env, self.home, st)["branch"], "work")
+        before = cards._diff_artifacts(self.env, self.home, st)
+        (self.c / "README.md").write_text("# operator edit after the card\n")
+        self.assertEqual(cards._diff_artifacts(self.env, self.home, st)["tree"], before["tree"])
+        (self.c / "src" / "app.py").write_text("def greet():\n    return 'edited'\n")
+        self.assertNotEqual(cards._diff_artifacts(self.env, self.home, st)["tree"], before["tree"])

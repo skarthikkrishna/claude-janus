@@ -99,6 +99,8 @@ def _diff_detail(environ, home, state):
         branch, _ = provision.branch_for(home, state["repo"], state["slug"])
     except provision.ProvisionError:
         branch = "?"
+    if provision.in_place(state):  # 17.2: the operator's own branch
+        branch = state.get("in_place_branch") or branch
     from janus import ship
     return dict({"files": [list(r) for r in (ev.get("diff") or [])], "branch": branch,
                  "message": state.get("message_first_line", ""),
@@ -115,6 +117,11 @@ def _diff_artifacts(environ, home, state):
     wt = _workdir(home, state)
     msg = file_hash(home.ship_message(state["slug"], state["repo"]))
     try:
+        from janus import provision
+        if provision.in_place(state):  # in place only the builder's paths are the artifact
+            from janus import inplace, stop
+            return {"tree": inplace.snapshot(home, state, stop.repo_context(home, state)),
+                    "message": msg}
         return {"tree": fresh.snapshot_tree(home, state["slug"], state["repo"], wt), "message": msg}
     except (gitx.GitError, OSError):
         return {"tree": None, "message": msg}
