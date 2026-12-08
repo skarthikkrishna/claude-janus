@@ -30,6 +30,8 @@ Rules for this run: work inline; at most one small reviewer per risky task, give
 |---|---|---|---|
 | P2-01 | `1e3c3ff` | — | 0.10: an `omitClaudeMd` agent never gets the root instruction file or an external worktree's; a nested one under the session directory loads on demand (in place only). 0.12 local: sensor fields, `Stop` `effort.level`, cache-write split all present; transcript pricing equals reported cost. Probes about instruction files need `PROBE_CLEAN_ENV=1` and a repo under `~` |
 | P2-02 | `cb1feff` | green (3.14) | `lib/janus/slices.py`: validation returns every problem; ingest stamps blob shas, `late` for pointers into a dependency's files, stamped at release from the work tree |
+| P2-03 | `bc06356` | green (3.14) | `compiler.py`: spec 8.3 layout, previous-attempt/rules/inlined-code slots, instruction and code budgets fail with a reason; characters per token from the profile, else `data/families.json` (estimates, 3.5 per family). Setup card `{slot}` fix: unfilled slots dropped, "(a task may add test names)" |
+| P2-04 | `fbda7ac` | green (3.14) | `drafts.py` + non-builder stop pipeline (`stop.role_run`); four role files; one review round, 7 fixes (non-UTF-8 drafts, per-repo validation, citation check, order's repo for cards, evidence shape, empty cards). Choice: an order's `kind` and `repo` ride on `order_authorised` |
 
 ## Resume here
 
