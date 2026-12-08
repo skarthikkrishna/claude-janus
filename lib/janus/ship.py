@@ -31,6 +31,7 @@ resumes from the ledger (a commit already on the branch is recognised, a commit
 whose checks have not run is recorded as `commit_detected`).
 """
 import hashlib
+import json
 import os
 import time
 import re
@@ -109,6 +110,27 @@ def draft(rows, text, note=""):
     return subject + body + "\n"
 
 
+def subject_text(home, st):
+    """What the drafted subject describes. In a multi-repo feature, the titles of this
+    repo's own slices in slices.json (live P6-07: every consumer's commit reused the
+    intake text, which described the provider's change); otherwise the intake text."""
+    text = st.get("text", "")
+    if len(set((st.get("slice_repo") or {}).values())) < 2 or not st.get("repo"):
+        return text
+    try:
+        rows = json.loads((home.feature(st["slug"]).dir / "slices.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError):
+        return text
+    if not isinstance(rows, list):
+        return text
+    titles = [" ".join(r["title"].split()) for r in rows
+              if isinstance(r, dict) and r.get("repo") == st["repo"]
+              and isinstance(r.get("title"), str) and r["title"].strip()]
+    if not titles:
+        return text
+    return "; ".join([titles[0]] + [t[:1].lower() + t[1:] for t in titles[1:]])
+
+
 def message_path(home, st):
     return home.ship_message(st["slug"], st["repo"])
 
@@ -157,7 +179,7 @@ def prep(environ, home, L, remaining=None):
     if fresh_draft:
         c = stop.repo_context(home, st)
         base = (st["bases"].get(st["repo"]) or {}).get("commit")
-        text = draft(base_log(c["checkout"], base) if base else [], st.get("text", ""), _note(L))
+        text = draft(base_log(c["checkout"], base) if base else [], subject_text(home, st), _note(L))
     h, line = _sha(text), first_line(text)
     L.transact(lambda s: machine.ship_prepped(s, repo=s["repo"], tree=tree, message_hash=h,
                                               first_line=line))

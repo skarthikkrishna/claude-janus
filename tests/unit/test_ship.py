@@ -27,6 +27,51 @@ class DraftTest(unittest.TestCase):
         self.assertNotIn("\n", subject)
 
 
+class SubjectPerRepoTest(unittest.TestCase):
+    """Live P6-07 attempt 3: each consumer's commit reused the feature's first line,
+    which described the provider's change. In a multi-repo feature each repo's subject
+    comes from its own slices' titles in slices.json."""
+
+    def home(self, slices):
+        import json
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        if slices is not None:
+            (d / "slices.json").write_text(json.dumps(slices), encoding="utf-8")
+        return SimpleNamespace(feature=lambda slug: SimpleNamespace(dir=d))
+
+    SLICES = [{"n": 1, "repo": "lib", "title": "Rename greet to greeting in acme-lib"},
+              {"n": 2, "repo": "app1", "title": "Call greeting in app1"},
+              {"n": 3, "repo": "app2", "title": "Call greeting in app2"}]
+    TEXT = "rename greet to greeting(name, punctuation) in lib, lib ships first"
+
+    def st(self, repo):
+        return {"slug": "f", "repo": repo, "text": self.TEXT,
+                "slice_repo": {"1": "lib", "2": "app1", "3": "app2"}}
+
+    def test_each_repo_gets_its_own_slice_titles(self):
+        h = self.home(self.SLICES)
+        self.assertEqual(ship.subject_text(h, self.st("app1")), "Call greeting in app1")
+        self.assertEqual(ship.subject_text(h, self.st("app2")), "Call greeting in app2")
+        self.assertEqual(ship.subject_text(h, self.st("lib")), "Rename greet to greeting in acme-lib")
+
+    def test_two_slices_in_one_repo_are_joined(self):
+        sl = self.SLICES + [{"n": 4, "repo": "app1", "title": "Update app1 docs"}]
+        self.assertEqual(ship.subject_text(self.home(sl), self.st("app1")),
+                         "Call greeting in app1; update app1 docs")
+
+    def test_single_repo_and_fallbacks_keep_the_intake_text(self):
+        st = dict(self.st("lib"), slice_repo={"1": "lib", "2": "lib"})
+        self.assertEqual(ship.subject_text(self.home(self.SLICES), st), self.TEXT)  # one repo
+        self.assertEqual(ship.subject_text(self.home(None), self.st("app1")), self.TEXT)  # no file
+        untitled = [{"n": 1, "repo": "lib"}, {"n": 2, "repo": "app1"}]
+        self.assertEqual(ship.subject_text(self.home(untitled), self.st("app1")), self.TEXT)
+        self.assertEqual(ship.subject_text(self.home(self.SLICES), {"text": self.TEXT}), self.TEXT)
+
+
 class TimeBoxTest(unittest.TestCase):
     def test_the_bash_hook_entry_covers_the_commit_time_box(self):
         import json
