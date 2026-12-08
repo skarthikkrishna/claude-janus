@@ -15,7 +15,7 @@ Not yet: the hook-counted turn cap (P1-19), in-place extras (P2-12).
 import os
 import re
 
-from janus import ledger, machine, orders, paths, requests, session
+from janus import hostos, ledger, machine, orders, paths, requests, session, store
 from janus.hook.decision import Decision
 
 D13_WORDS = ("push", "commit", "gh", "remote", "fetch", "pull")
@@ -25,6 +25,33 @@ WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_pat
 READ_TOOLS = {"Read": "file_path", "Grep": "path", "Glob": "path", "LS": "path"}
 ALWAYS = {"SubagentHandback"}  # hands back to a workflow; writes nothing [probed]
 JANUS_VERB = re.compile(r"^\s*janus(\s+[A-Za-z0-9_.:/=-]+)+\s*$")
+
+
+TURN_CAPS = {"builder": 40, "planner": 30, "reviewer": 25, "judge": 12, "cartographer": 30}
+
+
+def turns_path(home, tok):
+    return home.local("turns") / (tok + ".json")
+
+
+def count_turn(home, tok):
+    """Hook-counted turns (D7): one per tool call of the holder. Returns the count."""
+    p = turns_path(home, tok)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with hostos.lock(p.with_suffix(".lock"), timeout=5):
+        try:
+            n = int(p.read_text()) + 1
+        except (OSError, ValueError):
+            n = 1
+        store.write_text(p, str(n), durable=False)
+    return n
+
+
+def turns(home, tok):
+    try:
+        return int(turns_path(home, tok).read_text())
+    except (OSError, ValueError):
+        return 0
 
 
 def held_order(state, agent_id):
@@ -76,6 +103,11 @@ def check(payload, ctx, lease):
     role = orders.parse_token(tok)["role"]
     draft = orders.draft_dir(home, tok)
     worktree = home.worktree(lease["feature"], st["repo"])
+    if count_turn(home, tok) > TURN_CAPS[role]:
+        p = _target(payload, WRITE_TOOLS.get(tool, "file_path")) if tool in WRITE_TOOLS else None
+        if p and paths.same_path(p, draft / "status.json"):
+            return Decision.allow()
+        return Decision.deny("janus: turn cap reached. Write %s/status.json and stop." % draft)
     if role == "builder":
         return _builder(payload, tool, ti, home, lease, st, worktree, draft)
     return _reader_role(payload, tool, ti, home, lease, worktree, draft)

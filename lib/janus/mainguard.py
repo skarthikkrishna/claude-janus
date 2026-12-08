@@ -1,0 +1,101 @@
+"""The main thread in a bound session (spec 7.6; P1-19).
+
+Allowed: Bash that is exactly one janus verb; Agent with a janus role and a prompt
+equal to the authorised token; AskUserQuestion (cards.show decides); Read under
+the feature's state directory; the janus skill; the host app's own UI tools,
+which change nothing in a repository (probe P0-06: desktop calls
+mcp__ccd_turn__update_plan and mcp__ccd_turn__wrap_up on every turn). Workflow is
+denied until grants exist (Phase 5), and any platform resume always (7.6).
+Everything else is denied with one line naming the single legal next action.
+Plan mode is refused: a hook's allow has no effect there. Three denials of the
+same rule in one operator turn park the feature (`denials`).
+"""
+import json
+import re
+
+from janus import hostos, ledger, machine, orders, paths, session, store
+from janus.hook.decision import Decision
+
+HOST_UI_TOOLS = frozenset({"mcp__ccd_turn__update_plan", "mcp__ccd_turn__wrap_up",
+                           "ToolSearch", "StructuredOutput"})
+JANUS_SKILLS = frozenset({"janus", "janus:janus"})
+VERB = re.compile(r"^\s*janus(\s+[A-Za-z0-9_.:/=-]+)*\s*$")
+DENIALS_TO_PARK = 3
+
+
+def _deny(rule, text):
+    d = Decision.deny(text)
+    d.log.append(rule)  # the rule id, counted for the three-denial park
+    return d
+
+
+def check(payload, ctx, lease):
+    """None to continue to the next rule (cards, request verbs), or a Decision."""
+    tool, ti = payload.get("tool_name"), payload.get("tool_input") or {}
+    home = session.home_of(lease, ctx.environ)
+    st = None
+    if lease.get("feature"):
+        st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
+    nxt = machine.next_action(st).text if st else "type /janus <what to change>"
+    if payload.get("permission_mode") == "plan":
+        return _deny("plan_mode", "janus: plan mode is not used in a janus session (a hook "
+                     "cannot allow anything there). Leave plan mode; next: %s." % nxt)
+    if tool in HOST_UI_TOOLS:
+        return Decision()
+    if tool == "Skill" and (ti.get("skill") or ti.get("name") or ti.get("command")) in JANUS_SKILLS:
+        return Decision()
+    if tool == "AskUserQuestion":
+        return None  # cards.show: replaced if a card is pending, denied if not
+    if tool == "Bash":
+        if VERB.match(ti.get("command") or ""):
+            return None  # read-only verbs run; request verbs are done by the hook
+        return _deny("bash", "janus: in this session the shell runs only `janus` verbs. "
+                     "Next: %s." % nxt)
+    if tool == "Agent":
+        tok = st.get("authorised") if st else None
+        want = orders.agent_type_for(orders.parse_token(tok)["role"]) if tok else None
+        if tok and ti.get("subagent_type") == want and (ti.get("prompt") or "").strip() == tok \
+                and st["orders"][tok]["status"] == "authorised":
+            return Decision.allow("janus: authorised spawn of %s" % tok)
+        return _deny("agent", "janus: only the authorised janus agent may be spawned, with "
+                     "its token as the whole prompt. Next: %s." % nxt)
+    if tool == "Workflow":
+        if any(k in ti for k in ("script", "scriptPath", "resumeFromRunId")):
+            return _deny("workflow", "janus: workflow resumes and scripts are not used; run "
+                         "`janus next` for fresh args.")
+        return _deny("workflow", "janus: no grant is running a workflow. Next: %s." % nxt)
+    if tool == "Read" and st:
+        p = ti.get("file_path") or ""
+        if p and paths.is_within(p, home.feature(lease["feature"]).dir):
+            return Decision.allow()
+    return _deny("tool:" + str(tool), "janus: this session does not use %s (janus sessions "
+                 "do not read or change code here; open another session for that). Next: %s."
+                 % (tool, nxt))
+
+
+def count_denial(environ, lease, payload, rule):
+    """Three denials of the same rule since the operator's last prompt park the
+    feature. Counted in local/denials/<session>.json under a lock."""
+    if not lease.get("feature"):
+        return False
+    home = session.home_of(lease, environ)
+    sid = paths.check_session(payload["session_id"])
+    path = home.local("denials") / (sid + ".json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with hostos.lock(path.with_suffix(".lock"), timeout=5):
+        try:
+            doc = json.loads(path.read_text())
+        except (OSError, ValueError):
+            doc = {}
+        turn = payload.get("prompt_id") or ""
+        if doc.get("turn") != turn:
+            doc = {"turn": turn, "counts": {}}
+        doc["counts"][rule] = doc["counts"].get(rule, 0) + 1
+        n = doc["counts"][rule]
+        store.write_text(path, json.dumps(doc), durable=False)
+    if n < DENIALS_TO_PARK:
+        return False
+    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid)
+    L.transact(lambda s: machine.park(s, "denials", {"text": "three denials of %s in one turn" % rule})
+               if s["feature"] and s["park"] is None and s["stage"] not in machine.TERMINAL else None)
+    return True

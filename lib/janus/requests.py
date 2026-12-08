@@ -20,8 +20,8 @@ HANDLERS = {}
 
 
 def _builtin():
-    from janus import orders
-    return {"order": orders.request}
+    from janus import orders, recover
+    return {"order": orders.request, "recover": recover.request}
 
 
 def handler_for(verb):

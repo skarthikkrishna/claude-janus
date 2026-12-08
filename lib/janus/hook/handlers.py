@@ -40,9 +40,12 @@ def _bound_prompt(payload, ctx):
         cards.reissue_on_prompt(ctx.environ, lease, payload.get("session_id"))
     if not lease.get("feature"):
         return Decision()
-    st = ledger.Ledger(session.home_of(lease, ctx.environ).feature(lease["feature"]),
-                       fold=machine.FOLD).view().state
-    return Decision(context="janus next: %s" % machine.next_action(st).text)
+    from janus import recover
+    L = ledger.Ledger(session.home_of(lease, ctx.environ).feature(lease["feature"]),
+                      fold=machine.FOLD)
+    st = L.view().state
+    nxt = machine.next_action(st, orphaned=recover.orphaned(ctx.environ, L, st))
+    return Decision(context="janus next: %s" % nxt.text)
 
 
 def post_tool_use(payload, ctx):
@@ -67,6 +70,13 @@ def pre_tool_use(payload, ctx):
     if lease and lease.get("state") == "detached":
         return Decision.deny("janus: this session's lease is detached; type /janus to re-bind. "
                              "Stop now.")
+    if lease and not payload.get("agent_id") and lease.get("state") == "active":
+        from janus import mainguard
+        d = mainguard.check(payload, ctx, lease)
+        if d is not None:
+            if d.kind == "deny" and d.log:
+                mainguard.count_denial(ctx.environ, lease, payload, d.log[0])
+            return d
     if lease and not payload.get("agent_id") and payload.get("tool_name") == "AskUserQuestion":
         from janus import cards
         return cards.show(payload, ctx, lease)

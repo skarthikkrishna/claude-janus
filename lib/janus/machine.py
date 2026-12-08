@@ -74,7 +74,7 @@ def initial():
     return {"feature": None, "slug": None, "size": None, "repo": None, "stage": None,
             "park": None, "attempt": 0, "needs": 0, "cards": {}, "orders": {},
             "authorised": None, "commit_requested": False, "ship": {}, "seq": 0,
-            "park_choice": None, "bases": {}, "checks_run": []}
+            "park_choice": None, "bases": {}, "checks_run": [], "recover_choice": None}
 
 
 def _card(state, gate):
@@ -106,6 +106,8 @@ def apply(state, ev):
         _card(state, d["gate"])["status"] = "voided"
     elif name == "gate_passed":
         _card(state, d["gate"])["status"] = "passed"
+        if d["gate"] == "recover":
+            state["recover_choice"] = d.get("option")
     elif name == "order_authorised":
         state["orders"][d["token"]] = {"status": "authorised", "agent": None}
         state["authorised"] = d["token"]
@@ -115,10 +117,16 @@ def apply(state, ev):
         state["orders"][d["token"]].update(status="completed", result=d["status"])
         if state["authorised"] == d["token"]:
             state["authorised"] = None
+        state["recover_choice"] = None
         if d["status"] in ("needs_decision", "needs_context"):
             state["needs"] += 1
     elif name == "order_orphaned":
         state["orders"][d["token"]]["status"] = "orphaned"
+        if state["authorised"] == d["token"]:
+            state["authorised"] = None
+        state["recover_choice"] = None
+    elif name == "recovered":
+        state["recover_choice"] = None
     elif name == "changes_requested":
         state["attempt"] = d["attempt"]
         state["change_note"] = d.get("note", "")
@@ -272,6 +280,21 @@ def order_parked(state, tok, reason, detail=None):
     if reason not in STOP_PARKS:
         raise Refused("the stop pipeline cannot park %r" % reason)
     return [event("order_completed", {"token": tok, "status": reason})] + park(state, reason, detail)
+
+
+def orphan_retry(state, tok):
+    """`Roll back and retry` on the recover card (8.2): the order is orphaned and
+    attempt n+1 is authorised (the work tree was rolled back to the release baseline)."""
+    _require_stage(state, "build")
+    o = state["orders"].get(tok)
+    if not o or o["status"] != "released":
+        raise Refused("order %s is not live" % tok)
+    n = state["attempt"] + 1
+    orphaned = event("order_orphaned", {"token": tok})
+    retry = event("changes_requested", {"attempt": n, "stage": "build",
+                                        "note": "the previous attempt was lost; start again"})
+    after = apply(apply(_copy(state), orphaned), retry)
+    return [orphaned, retry] + _enter(after, "build", n)
 
 
 def commit_seen(state, *, repo, commit, tree_matches):
@@ -472,8 +495,9 @@ class Action:
     verb: str = field(default="")
 
 
-def next_action(state):
-    """The single legal next action (spec 4.4, 7.6)."""
+def next_action(state, *, orphaned=False):
+    """The single legal next action (spec 4.4, 7.6). `orphaned`: the live order's
+    holder is gone (the caller checks liveness; the machine is pure)."""
     if state["feature"] is None:
         return Action("operator", "type /janus <what to change>")
     stage, f = state["stage"], state["slug"]
@@ -496,6 +520,8 @@ def next_action(state):
         if tok and state["orders"][tok]["status"] == "authorised":
             return Action("main", "spawn janus:builder with prompt %s" % tok, "Agent")
         if live_orders(state):
+            if state.get("recover_choice") or orphaned:
+                return Action("main", "run `janus recover %s`" % f, "janus recover")
             return Action("agent", "wait for the builder (%s)" % live_orders(state)[0])
         return Action("main", "run `janus recover %s`" % f, "janus recover")
     if stage == "ship_prep":

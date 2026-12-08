@@ -78,7 +78,9 @@ def cmd_next(environ, out, slug):
     except LookupError:
         out.write("janus: no feature %s\n" % slug)
         return 1
-    a = machine.next_action(st)
+    from janus import ledger, recover
+    L = ledger.Ledger(_home(environ).feature(slug), fold=machine.FOLD)
+    a = machine.next_action(st, orphaned=recover.orphaned(environ, L, st))
     out.write("%s: %s\n" % ({"main": "do", "agent": "wait", "operator": "wait for the operator",
                             "none": "done"}[a.who], a.text))
     return 0

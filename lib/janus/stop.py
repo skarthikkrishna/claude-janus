@@ -121,6 +121,10 @@ def run(environ, home, L, tok, payload):
         u = _spend(payload)
         L.transact(lambda s: ledger.event("usage_recorded", dict(u, token=tok, role="builder")))
 
+    # turn cap (8.5): the status is recorded as turn_cap whatever status.json says
+    if fences.turns(home, tok) > fences.TURN_CAPS["builder"]:
+        return finish(lambda s: machine.order_done(s, tok, status="turn_cap"))
+
     # 2. status
     got = orders.read_status(home, tok)
     if got is None:
