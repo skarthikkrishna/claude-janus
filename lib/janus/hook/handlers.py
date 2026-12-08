@@ -147,7 +147,32 @@ def subagent_stop(payload, ctx):
     return d
 
 
+def stop(payload, ctx):
+    """Main-thread Stop in a bound session: meter the main transcript (spec 15)."""
+    lease = _lease(payload, ctx)
+    if not lease or payload.get("agent_id") or not lease.get("feature"):
+        return Decision()
+    from janus import meter
+    home = session.home_of(lease, ctx.environ)
+    import os
+    if not payload.get("transcript_path") or not os.path.exists(payload["transcript_path"]):
+        return Decision()  # nothing to read yet (a first prompt); nothing is charged
+    try:  # for the doctor's transcript-schema check (machine-local)
+        from janus import store as _store
+        _store.write_text(ctx.plugin_data.path / "transcripts" / (payload["session_id"] + ".txt"),
+                          payload["transcript_path"], durable=False)
+    except Exception:
+        pass
+    try:
+        meter.ingest(home, payload.get("transcript_path"), role="main", feature=lease["feature"],
+                     session=payload.get("session_id"))
+    except Exception:
+        pass  # metering never blocks the operator's session; doctor reports a broken meter
+    return Decision()
+
+
 DEFAULT = {
+    "Stop": stop,
     "UserPromptSubmit": user_prompt_submit,
     "SessionStart": session_start,
     "PreToolUse": pre_tool_use,

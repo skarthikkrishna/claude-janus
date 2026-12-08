@@ -405,6 +405,44 @@ def check_fixtures(version=None, root=None):
     return OK, "payload fixtures present for Claude Code %s" % version
 
 
+def last_transcript(environ):
+    """The transcript of the most recently metered bound session, or None."""
+    best = None
+    for pd in plugin_data_dirs(environ):
+        d = pd.path / "transcripts"
+        for f in (d.glob("*.txt") if d.is_dir() else ()):
+            m = f.stat().st_mtime
+            if best is None or m > best[0]:
+                best = (m, f.read_text().strip())
+    return best[1] if best else None
+
+
+def check_transcript_schema(environ):
+    from janus import meter
+    t = last_transcript(environ)
+    if not t:
+        return OK, "no bound session metered yet"
+    ok, text = meter.check_transcript(t)
+    return (OK if ok else FAIL), text
+
+
+def check_prices(environ):
+    from janus import meter
+    ok, text = meter.check_prices()
+    if not ok:
+        return WARN, text
+    t = last_transcript(environ)
+    if t:
+        try:
+            models = {m for _, m, _ in meter.read_rows(t)}
+        except OSError:
+            models = set()
+        missing = sorted(m for m in models if m and meter.resolve(m) is None)
+        if missing:
+            return WARN, "no price for %s" % ", ".join(missing)
+    return OK, text
+
+
 def run(environ=None, *, out=sys.stdout, rebaseline=False):
     environ = os.environ if environ is None else environ
     try:
@@ -423,7 +461,9 @@ def run(environ=None, *, out=sys.stdout, rebaseline=False):
               ("Commit hooks", check_commit_hooks(environ)),
               ("Permission mode", check_permission_mode(environ)),
               ("Footprint", check_footprint(environ, rebaseline=rebaseline)),
-              ("Fixtures", check_fixtures())] + checks
+              ("Fixtures", check_fixtures()),
+              ("Transcript", check_transcript_schema(environ)),
+              ("Prices", check_prices(environ))] + checks
     worst = OK
     for name, (status, text) in checks:
         out.write("%-4s  %-15s %s\n" % (status, name, text))

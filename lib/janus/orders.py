@@ -108,6 +108,11 @@ def release_parks(home, state, worktree):
         return "repo_missing", {"text": "repo %s is missing from its recorded path" % state["repo"]}
     if not (worktree / ".git").exists():
         return "worktree_missing", {"text": "work tree %s does not exist" % worktree}
+    from janus import meter
+    g = meter.gate(home)
+    if g == "budget_100" or (g == "budget_80" and state.get("budget_ack") != meter.month_of()):
+        return g, {"text": "this month's spend is %.2f USD of %.2f" % (
+            meter.month_total(home), meter.budget(home)), "month": meter.month_of()}
     fdir = home.feature(state["slug"]).dir
     for name, a in sorted((state.get("approved") or {}).items()):
         if cards.file_hash(fdir / a["path"]) != a["hash"]:

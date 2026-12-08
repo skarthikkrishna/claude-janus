@@ -5,7 +5,7 @@ before the next begins, and every step first looks in the ledger for its own
 event for this order, so a run killed half way is finished by the next call
 (`janus recover`, P1-19) without re-running the builder or a passed check:
 
-1. spend      usage_recorded (stub: tokens summed by message id; the meter is P2-08)
+1. spend      usage_recorded: tokens by message id, priced into the month file (meter.py)
 2. status     status.json; missing or invalid blocks once
 3. reconcile  against the release baseline (11); ownership and test-lock
               violations block once; the rest park at once
@@ -116,6 +116,17 @@ def _spend(payload):
     return dict(tot, messages=len(seen), unreadable=False)
 
 
+def spend(home, payload, role, state, tok):
+    """Step 1: token totals for the ledger, priced into the month file (spec 15).
+    An unreadable transcript is charged the role's ceiling."""
+    from janus import meter
+    u = _spend(payload)
+    m = meter.ingest(home, None if u["unreadable"] else payload.get("agent_transcript_path"),
+                     role=role, feature=state.get("slug"), session=payload.get("session_id"),
+                     agent=payload.get("agent_id") or tok)
+    return dict(u, usd=m["usd"], over_step=m["over_step"])
+
+
 class Blocked(Exception):
     def __init__(self, step, text):
         self.step, self.text = step, text
@@ -141,7 +152,7 @@ def run(environ, home, L, tok, payload):
 
     # 1. spend
     if not _mine(L, tok, "usage_recorded"):
-        u = _spend(payload)
+        u = spend(home, payload, "builder", st, tok)
         L.transact(lambda s: ledger.event("usage_recorded", dict(u, token=tok, role="builder")))
 
     # turn cap (8.5): the status is recorded as turn_cap whatever status.json says
@@ -371,7 +382,7 @@ def role_run(environ, home, L, tok, payload, role):
         return Decision.block(text[:600])
 
     if not _mine(L, tok, "usage_recorded"):
-        u = _spend(payload)
+        u = spend(home, payload, role, st, tok)
         L.transact(lambda s: ledger.event("usage_recorded", dict(u, token=tok, role=role)))
     if fences.turns(home, tok) > fences.TURN_CAPS[role]:
         return finish("turn_cap")

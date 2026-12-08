@@ -335,3 +335,31 @@ class HandEditAndArtifacts(Base):
         self.assertTrue(pre.denied)
         self.assertEqual(self.st()["park"]["reason"], "repo_missing")
         self.assertEqual(self.labels(), ["Re-check", "Abandon"])
+
+
+class Budget(Base):
+    """P2-08: the 80% and 100% gates park at release; Continue holds for the month."""
+
+    def spend(self, usd):
+        from janus import meter
+        mp = self.home.meter_month(meter.month_of())
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        store.append_jsonl(mp, {"id": "x%s" % usd, "usd": usd})
+
+    def order(self):
+        pre, _ = FakeActor(self.r, self.b, agent=BUILDER).bash("janus order " + self.st()["authorised"])
+        return pre
+
+    def test_80_parks_then_continue_releases(self):
+        self.spend(0.81 * 2000)
+        self.assertTrue(self.order().denied)
+        self.assertEqual(self.st()["park"]["reason"], "budget_80")
+        self.assertEqual(self.labels(), ["Continue", "Switch strong roles to economy", "Abandon"])
+        self.answer("Continue")
+        self.assertFalse(self.order().denied)
+
+    def test_100_parks(self):
+        self.spend(2000)
+        self.assertTrue(self.order().denied)
+        self.assertEqual(self.st()["park"]["reason"], "budget_100")
+        self.assertEqual(self.labels(), ["Re-check", "Abandon"])

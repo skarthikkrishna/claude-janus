@@ -55,6 +55,8 @@ PARK_LABELS = {
     "test_edited": ("Retry with a note", "Accept the paths into this task", "Abandon"),
     "foreign_change": ("Re-check", "Adopt it", "Abandon"),
     "artifact_edited": ("Re-open the gate with my edit", "Restore the approved version", "Abandon"),
+    "budget_80": ("Continue", "Switch strong roles to economy", "Abandon"),
+    "budget_100": ("Re-check", "Abandon"),
 }
 ADOPT_EDIT, EXCLUDE_EDIT = "Adopt my edit", "Exclude it"
 RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
@@ -208,6 +210,8 @@ def apply(state, ev):
         state["awaiting_note"] = False
     elif name == "value_set" and d.get("field") == "message":
         state.update(message_hash=d.get("hash"), message_first_line=d.get("first_line"))
+    elif name == "value_set" and d.get("field") in ("budget_ack", "economy_only"):
+        state[d["field"]] = d.get("value")
     elif name == "value_set" and d.get("field") == "commit_withheld":
         state["commit_withheld"] = d.get("why") or "withheld"
     elif name == "ship_prepped":
@@ -950,6 +954,16 @@ def _on_park(state, option):
             c = state["cards"][gate]
             out.append(_issue(state, gate, kind=c.get("kind"), labels=c.get("labels"),
                               detail=dict(c.get("detail") or {}, note="Re-opened with your edit.")))
+        return out
+    if state["park"]["reason"] == "budget_80" and option in ("Continue",
+                                                             "Switch strong roles to economy"):
+        # acknowledged for this month (the release re-checks); economy routing is recorded
+        out = [event("gate_passed", {"gate": "park", "option": option}),
+               event("value_set", {"field": "budget_ack",
+                                   "value": (state["cards"]["park"].get("detail") or {}).get("month")}),
+               event("resumed", {"reason": "budget_80", "stage": stage, "option": option})]
+        if option != "Continue":
+            out.insert(2, event("value_set", {"field": "economy_only", "value": True}))
         return out
     if option == ACCEPT_AS_IS:  # judge_reject: the operator overrides the judge
         resumed = event("resumed", {"reason": state["park"]["reason"], "stage": "diff_review",
