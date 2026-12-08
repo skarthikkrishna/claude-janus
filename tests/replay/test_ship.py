@@ -111,6 +111,23 @@ class CommitForMeTest(ShipBase):
         st = self.st()
         self.assertEqual(st["stage"], "done")
         self.assertEqual(self.evs("ship_committed")[-1]["by"], "janus")
+        # the eval card (P1-22): committed as <user.name> on <branch>, the push command
+        branch = "feature/%s" % self.slug
+        self.assertIn("janus eval, for the operator · f1 %s · repo app" % self.slug, out)
+        self.assertIn("Committed as Replay Operator on %s: " % branch, out)
+        self.assertIn("(by janus)", out)
+        self.assertEqual(out.count("git push -u origin %s" % branch), 1)
+        self.assertIn("Work tree: %s" % self.wt, out)
+        self.assertIn("`janus clean %s` removes it" % self.slug, out)
+        import io
+        from janus import cli
+        buf = io.StringIO()
+        self.assertEqual(cli.main(["status"], environ=self.env, out=buf, err=io.StringIO()), 0)
+        self.assertNotIn("janus eval", buf.getvalue())  # not on the loop path
+        buf = io.StringIO()
+        self.assertEqual(cli.main(["card", self.slug], environ=self.env, out=buf,
+                                  err=io.StringIO()), 0)
+        self.assertIn("Committed as Replay Operator on %s" % branch, buf.getvalue())
         commits = self.commits()
         self.assertEqual(len(commits), 1)
         tree = self.gitc("rev-parse", commits[0] + "^{tree}").strip()
@@ -232,6 +249,10 @@ class DetectionTest(ShipBase):
         self.assertIn("holds the evaluated tree", self.context(out))
         self.assertEqual(self.st()["stage"], "done")
         self.assertEqual(self.evs("ship_committed")[-1]["by"], "operator")
+        from janus import ship
+        card = ship.eval_text(self.home, self.st())
+        self.assertIn("(by operator)", card)
+        self.assertIn("Committed as Replay Operator", card)
 
     def test_a_different_committed_tree_reruns_the_checks(self):
         self.to_diff()

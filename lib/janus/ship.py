@@ -34,10 +34,11 @@ import hashlib
 import os
 import time
 import re
+import shlex
 import shutil
 import textwrap
 
-from janus import checks, fetch, fresh, gitx, ledger, machine, session, stop, store
+from janus import checks, fetch, fresh, gitx, ledger, machine, render, session, stop, store
 from janus.hook.decision import Decision
 
 COMMIT_TIMEOUT_S = 300   # 17.4: a first pre-commit run installs its environments
@@ -212,6 +213,39 @@ def set_message(home, L, value):
     return line
 
 
+# --- the eval card ------------------------------------------------------------------------
+
+def eval_text(home, st):
+    """The eval card (render.eval_card) for a feature's evaluated, and maybe
+    committed, change. Never raises: a card that cannot be built is left out."""
+    try:
+        c = stop.repo_context(home, st)
+        shipped = st.get("shipped") or {}
+        committer = None
+        if shipped.get("commit"):
+            committer = gitx.run(["show", "-s", "--format=%an", shipped["commit"]],
+                                 c["checkout"], check=False).strip() or None
+        wt = c["worktree"]
+        return render.eval_card({
+            "feature": st["feature"], "slug": st["slug"], "repo": c["repo"],
+            "branch": c["branch"], "worktree": str(wt),
+            "files": [tuple(r) for r in (st.get("evaluated") or {}).get("diff") or []],
+            "checks": digest_notes(home, st).get("checks"),
+            "try": [shlex.join(x["argv"]) for x in _check_list(home, c["repo"])],
+            "commit": shipped.get("commit"), "by": shipped.get("by"), "committer": committer,
+            "remote": c["remotes"][0] if c["remotes"] else None,
+            "checkout_changed": list(st.get("checkout_changed") or []),
+            "cleaned": bool(st.get("cleaned")) or not (wt / ".git").exists()})
+    except Exception:
+        return ""
+
+
+def _with_eval(home, L, text):
+    st = L.view().state
+    card = eval_text(home, st) if st["stage"] == "done" else ""
+    return text + ("\n" + card + "\n" if card else "")
+
+
 # --- request verbs: shared -------------------------------------------------------------
 
 def _open(payload, ctx, args, verb, usage, nargs):
@@ -360,7 +394,7 @@ def commit_request(payload, ctx, args):
     repo = args[1]
     try:
         if st["stage"] == "ship_prep" and not st["park"] and st["to_verify"] and repo == st["repo"]:
-            return Decision(), _verify(ctx.environ, home, L, st, ctx.remaining)
+            return Decision(), _with_eval(home, L, _verify(ctx.environ, home, L, st, ctx.remaining))
         box = {}
 
         def guard(s):  # step 1, with 17.1 read inside the transaction
@@ -381,7 +415,8 @@ def commit_request(payload, ctx, args):
         except machine.Refused as e:
             return Decision.deny("janus: commit refused: %s. Next: %s." % (
                 e, machine.next_action(st).text)), ""
-        return Decision(), _commit(ctx.environ, home, L, L.view().state, box["c"], ctx.remaining)
+        return Decision(), _with_eval(home, L, _commit(ctx.environ, home, L, L.view().state,
+                                                       box["c"], ctx.remaining))
     except OutOfTime as e:
         return Decision(), _out(L, "janus: stopped before %s to stay inside the hook's time box; "
                                 "run `janus commit %s %s` again to continue" % (e, args[0], repo))
@@ -489,7 +524,7 @@ def _commit(environ, home, L, st, c, remaining):
         return _out(L, "janus: the commit did not go through", [excerpt.splitlines()[0]])
     _record(environ, home, L, c, new, "janus", remaining, lines)
     who = gitx.config_get(wt, "user.name") or "your git identity"
-    if c["remotes"]:
+    if c["remotes"] and L.view().state["stage"] != "done":  # done: the eval card says it
         lines.append("janus never pushes; when ready: git push -u %s %s" % (c["remotes"][0],
                                                                            c["branch"]))
     return _out(L, "janus: committed %s as %s on %s" % (new[:12], who, c["branch"]), lines)

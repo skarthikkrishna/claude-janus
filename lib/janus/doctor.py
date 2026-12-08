@@ -1,8 +1,10 @@
 """janus doctor (spec 18), built in stages (D18). Writes only machine-local files
 and never spawns a session (D8). P1-03: Python, plugin, heartbeats, locking,
-WSL2 drives. Each check returns (status, text); status is ok | warn | fail."""
+WSL2 drives. P1-22: git, permission mode, footprint, fixtures. Each check returns
+(status, text); status is ok | warn | fail. It never creates the janus root."""
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -153,7 +155,257 @@ def check_answer_timeout(environ):
     return OK, "no answer timeout set"
 
 
-def run(environ=None, *, out=sys.stdout):
+# --- P1-22 ------------------------------------------------------------------------
+
+GIT_FLOOR = (2, 29)  # --no-write-fetch-head
+# Probe 0.1: a hook's deny holds in these modes, main thread and agents (spec 7.7).
+CLEARED_MODES = ("default", "acceptEdits", "auto", "dontAsk", "bypassPermissions")
+FIXTURES = ROOT / "tests" / "fixtures" / "payloads"
+
+
+def workspaces(environ):
+    """[StateHome] of every registered workspace under the janus root; creates nothing."""
+    try:
+        root = paths.janus_root(environ)
+        subs = sorted(root.iterdir())
+    except (OSError, paths.PathRefused):
+        return []
+    return [paths.StateHome(p) for p in subs
+            if paths.NAME.match(p.name) and (p / "workspace.json").is_file()]
+
+
+def _repos(home):
+    ws = store.read_json(home.workspace_json, "workspace") or {}
+    local = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
+    return [dict(r, path=(local.get(r["id"]) or {}).get("path")) for r in ws.get("repos", [])]
+
+
+def _stdout(argv, timeout):
+    r = hostos.spawn(argv, timeout=timeout)
+    return r.stdout.decode("utf-8", "replace")
+
+
+def git_version(run=None):
+    """(major, minor, patch) of the git on PATH, or None."""
+    try:
+        text = (run or (lambda: _stdout(["git", "--version"], 10)))()
+    except OSError:
+        return None
+    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
+def _repo_name(home, r):
+    return "%s/%s" % (home.path.name, r["id"])
+
+
+def check_git(environ, version=None):
+    version = version or git_version()
+    if version is None:
+        return FAIL, "git not found on PATH"
+    v = ".".join(map(str, version))
+    if version[:2] < GIT_FLOOR:
+        return FAIL, "git %s is older than %d.%d (needs --no-write-fetch-head)" % ((v,) + GIT_FLOOR)
+    from janus import footprint, gitx, workspace
+    bad = []
+    n = 0
+    for home in workspaces(environ):
+        for r in _repos(home):
+            n += 1
+            p = r.get("path")
+            if not footprint.is_repo(p):  # .git may be a file (a linked work tree)
+                bad.append("%s: no repository at %s" % (_repo_name(home, r), p))
+                continue
+            if r.get("remote_name"):
+                try:
+                    url = gitx.config_get(p, "remote.%s.url" % r["remote_name"])
+                except gitx.GitError as e:
+                    bad.append("%s: %s" % (_repo_name(home, r), e))
+                    continue
+                if workspace.normalise_remote(url) != r.get("remote"):
+                    bad.append("%s: remote %s is now %s, registered %s" % (
+                        _repo_name(home, r), r["remote_name"],
+                        workspace.normalise_remote(url) if url else "gone", r.get("remote")))
+    if bad:
+        return FAIL, "; ".join(bad)
+    return OK, "git %s; %d registered repo(s) present" % (v, n)
+
+
+def check_fetch(environ):
+    """Per repo: the last fetch failed (its first stderr line); disabled is reported."""
+    from janus import fetch
+    bad, notes, n = [], [], 0
+    for home in workspaces(environ):
+        for r in _repos(home):
+            n += 1
+            if not (r.get("fetch") or {}).get("enabled", True) or not r.get("remote_name"):
+                notes.append("%s: fetch disabled" % _repo_name(home, r))
+                continue
+            res = fetch.read_result(home, r["id"])
+            if res.get("finished") and res.get("exit") not in (0, None):
+                bad.append("%s: last fetch failed: %s" % (_repo_name(home, r),
+                                                         res.get("err") or "exit %s" % res["exit"]))
+    if bad:
+        return FAIL, "; ".join(bad + notes) + (" (credentials that need a prompt are the usual "
+                                               "cause)")
+    if not n:
+        return OK, "no registered repo"
+    return OK, "; ".join(notes) if notes else "%d repo(s): last fetch fine or not run yet" % n
+
+
+def check_commit_hooks(environ):
+    """A repo's core.hooksPath must resolve inside each of its work trees (17.3)."""
+    from janus import footprint, provision
+    bad, n = [], 0
+    for home in workspaces(environ):
+        for r in _repos(home):
+            p = r.get("path")
+            if not footprint.is_repo(p):
+                continue
+            wt_root = home.path / "wt"
+            for wt in sorted(wt_root.glob("*/%s" % r["id"])) if wt_root.is_dir() else ():
+                if not (wt / ".git").exists():
+                    continue
+                n += 1
+                ok, why = provision.hooks_path_ok(p, wt)
+                if not ok:
+                    bad.append("%s in %s: %s" % (_repo_name(home, r), wt, why))
+    if bad:
+        return FAIL, "; ".join(bad)
+    return OK, "core.hooksPath resolves in %d work tree(s)" % n
+
+
+MODE_STALE_S = HEARTBEAT_STALE_S
+
+
+def session_modes(environ, now=None):
+    """{session: mode}: the permission mode in each bound session's newest heartbeat,
+    for sessions heard from in the last MODE_STALE_S."""
+    now = time.time() if now is None else now
+    bound = bound_sessions(environ)
+    newest = {}
+    for pd in plugin_data_dirs(environ):
+        hb = pd.path / "heartbeat"
+        for s in bound:
+            d = hb / s
+            for f in d.iterdir() if d.is_dir() else ():
+                try:
+                    parts = f.read_text().split()
+                    ts = float(parts[1])
+                except (OSError, ValueError, IndexError):
+                    continue
+                if len(parts) >= 4 and now - ts <= MODE_STALE_S and ts > newest.get(s, (0, None))[0]:
+                    newest[s] = (ts, parts[3])
+    return {s: m for s, (_, m) in newest.items()}
+
+
+def check_permission_mode(environ, now=None):
+    modes = session_modes(environ, now)
+    if not modes:
+        return OK, "no bound session reported a permission mode in the last hour"
+    plan = sorted(s for s, m in modes.items() if m == "plan")
+    if plan:
+        return FAIL, ("plan mode in bound session(s) %s: a hook's allow has no effect there; "
+                      "leave plan mode" % ", ".join(plan))
+    odd = sorted("%s (%s)" % (s, m) for s, m in modes.items() if m not in CLEARED_MODES)
+    if odd:
+        return FAIL, ("permission mode not cleared by probe 0.1 in %s; use one of %s"
+                      % (", ".join(odd), ", ".join(CLEARED_MODES)))
+    return OK, "bound sessions in cleared modes: " + ", ".join(sorted(set(modes.values())))
+
+
+FOOTPRINT_BUDGET_S = 120  # all checkouts together; well inside the 360 s Bash hook
+
+
+def check_footprint(environ, *, rebaseline=False, budget_s=FOOTPRINT_BUDGET_S):
+    """Spec 3 against the baseline the hook recorded when each repo was registered.
+    A missing baseline is reported, never adopted silently; only the operator's
+    `janus doctor --rebaseline` (refused in a bound session) records the current
+    state. The doctor cannot tell the operator's own edits from anyone else's."""
+    from janus import footprint
+    deadline = time.monotonic() + budget_s
+    recorded, missing, bad, slow, n = [], [], [], [], 0
+    for home in workspaces(environ):
+        for r in _repos(home):
+            p = r.get("path")
+            if not footprint.is_repo(p):
+                continue  # the git check reports it
+            n += 1
+            name = _repo_name(home, r)
+            base_p = footprint.baseline_path(home, r["id"])
+            if rebaseline:
+                (recorded if footprint.record(home, r["id"], p, deadline=deadline)
+                 else slow).append(name)
+                continue
+            try:
+                base = json.loads(base_p.read_text())
+            except (OSError, ValueError):
+                missing.append(name)
+                continue
+            try:
+                now = footprint.inventory(p, exact=False, deadline=deadline)
+            except footprint.TimeUp:
+                slow.append(name)
+                continue
+            except Exception as e:
+                bad.append("%s: inventory failed: %s" % (name, e))
+                continue
+            v = footprint.violations(base, now, branch_pattern=r.get("branch_pattern") or
+                                     "feature/{slug}", remote_name=r.get("remote_name") or "",
+                                     default_branch=r.get("default_branch") or "")
+            if v:
+                bad.append("%s: %s%s" % (name, "; ".join(v[:5]),
+                                         " (and %d more)" % (len(v) - 5) if len(v) > 5 else ""))
+    tail = []
+    if missing:
+        tail.append("no baseline for %s (it is recorded when a repo is registered); nothing "
+                    "was compared" % ", ".join(missing))
+    if slow:
+        tail.append("inventory of %s did not finish in %d s; not checked" % (
+            ", ".join(slow), budget_s))
+    if bad:
+        return FAIL, " | ".join(bad + tail) + (
+            ". For the operator: if these are your own changes, run `janus doctor "
+            "--rebaseline` in your own terminal (a bound session may not)")
+    if recorded and not slow:
+        return OK, "baseline recorded for %s" % ", ".join(recorded)
+    if missing or slow:
+        return WARN, "; ".join(tail) + (". For the operator: `janus doctor --rebaseline` in "
+                                        "your own terminal records the checkout as it is now")
+    if not n:
+        return OK, "no registered main checkout"
+    return OK, "%d main checkout(s) match their baseline" % n
+
+
+def claude_version(run=None):
+    try:
+        text = (run or (lambda: _stdout(["claude", "--version"], 15)))()
+    except OSError:
+        return None
+    m = re.match(r"\s*(\d+(?:\.\d+)+)", text or "")
+    return m.group(1) if m else None
+
+
+def check_fixtures(version=None, root=None):
+    root = Path(root or FIXTURES)
+    version = version or claude_version()
+    if version is None:
+        return WARN, "claude not found on PATH; cannot tell the installed version"
+    d = root / version
+    have = any(f.suffix == ".json" and not f.name.endswith(".meta.json")
+               for f in d.rglob("*.json")) if d.is_dir() else False
+    if not have:
+        try:
+            sets = sorted((p.name for p in root.iterdir() if p.is_dir() and "-" not in p.name),
+                          key=lambda n: [int(x) for x in n.split(".") if x.isdigit()])
+        except OSError:
+            sets = []
+        return FAIL, ("no payload fixtures for Claude Code %s (have: %s); capture them with "
+                      "tests/probes/baseline.sh and run the suite" % (version, ", ".join(sets) or "none"))
+    return OK, "payload fixtures present for Claude Code %s" % version
+
+
+def run(environ=None, *, out=sys.stdout, rebaseline=False):
     environ = os.environ if environ is None else environ
     try:
         root = paths.janus_root(environ)
@@ -165,10 +417,16 @@ def run(environ=None, *, out=sys.stdout):
             checks.append(("Locking", check_locking(root)))
     checks = [("Python", check_python()), ("Plugin", check_plugin(environ=environ)),
               ("Heartbeats", check_heartbeats(environ)),
-              ("Answer timeout", check_answer_timeout(environ))] + checks
+              ("Answer timeout", check_answer_timeout(environ)),
+              ("Git", check_git(environ)),
+              ("Fetch", check_fetch(environ)),
+              ("Commit hooks", check_commit_hooks(environ)),
+              ("Permission mode", check_permission_mode(environ)),
+              ("Footprint", check_footprint(environ, rebaseline=rebaseline)),
+              ("Fixtures", check_fixtures())] + checks
     worst = OK
     for name, (status, text) in checks:
-        out.write("%-4s  %-14s %s\n" % (status, name, text))
+        out.write("%-4s  %-15s %s\n" % (status, name, text))
         if status == FAIL or (status == WARN and worst == OK):
             worst = status
     return 1 if worst == FAIL else 0

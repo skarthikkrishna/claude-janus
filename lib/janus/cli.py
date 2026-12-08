@@ -22,7 +22,9 @@ def build_parser():
     parser = argparse.ArgumentParser(prog="janus", description="Janus v2 harness CLI.")
     parser.add_argument("--version", action="version", version="janus " + __version__)
     sub = parser.add_subparsers(dest="verb")
-    sub.add_parser("doctor", help="check the installation and the state home")
+    d = sub.add_parser("doctor", help="check the installation and the state home")
+    d.add_argument("--rebaseline", action="store_true",
+                   help="record each registered main checkout as the footprint baseline")
     sub.add_parser("status", help="open features, their stage and next action")
     for name, text in (("next", "the single legal next action"), ("card", "the pending card")):
         p = sub.add_parser(name, help=text)
@@ -94,6 +96,12 @@ def cmd_card(environ, out, slug):
         out.write("janus: no feature %s\n" % slug)
         return 1
     gate = machine.pending_gate(st)
+    if gate is None and st["stage"] == "done":  # the eval card, again (17.4)
+        from janus import ship
+        card = ship.eval_text(_home(environ), st)
+        if card:
+            out.write(card + "\n")
+            return 0
     if gate is None:
         out.write("janus: no card is pending for %s\n" % slug)
         return 1
@@ -125,7 +133,7 @@ def main(argv=None, environ=None, out=None, err=None):
         return 0
     if args.verb == "doctor":
         from janus import doctor
-        return doctor.run(environ, out=out)
+        return doctor.run(environ, out=out, rebaseline=args.rebaseline)
     ok, why = hooks_running(environ)
     if not ok:
         err.write("janus: %s\n" % why)

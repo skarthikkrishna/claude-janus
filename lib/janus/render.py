@@ -131,6 +131,52 @@ def digest_park(reason, stage, detail=""):
     return text + ("\n" + detail if detail else "")
 
 
+# --- the eval card (plan 4.10, spec 11.5, 17.4, 17.5) ------------------------------
+
+def eval_card(d):
+    """Text the CLI prints for the operator when a change lands (`janus commit` at
+    done, and `janus card <feature>` afterwards): what landed, what is now testable
+    and how to try it, where the work tree is, who committed it and how to push,
+    main-checkout changes seen while the builder worked, and what the kept work
+    tree blocks. Plain text, not a question: nothing on it is answered."""
+    files = d.get("files") or []
+    added = sum(a for _, a, _ in files)
+    removed = sum(r for _, _, r in files)
+    branch = d.get("branch") or "?"
+    lines = ["janus eval, for the operator · %s %s · repo %s" % (
+                 d.get("feature") or "?", d.get("slug") or "?", d.get("repo") or "?"),
+             "Landed: %d file%s, +%d −%d, on %s" % (len(files), "" if len(files) == 1 else "s",
+                                                    added, removed, branch)]
+    for path, a, r in files[:6]:
+        lines.append("  %s  +%d −%d" % (path, a, r))
+    if len(files) > 6:
+        lines.append("  … and %d more" % (len(files) - 6))
+    if d.get("checks"):
+        lines.append("Checks at this tree: %s" % d["checks"])
+    wt = d.get("worktree")
+    for cmd in (d.get("try") or [])[:3]:  # the operator's, in their own terminal
+        lines.append("To try it yourself, in your terminal: cd '%s' && %s" % (wt, cmd))
+    if wt:
+        lines.append("Work tree: %s" % wt)
+    if d.get("commit"):
+        lines.append("Committed as %s on %s: %s (by %s)" % (
+            d.get("committer") or "your git identity", branch, d["commit"][:12],
+            d.get("by") or "operator"))
+        if d.get("remote"):
+            lines.append("Janus never pushes; when ready: git push -u %s %s" % (d["remote"], branch))
+    else:
+        lines.append("Not committed yet.")
+    if d.get("checkout_changed"):
+        ch = d["checkout_changed"]
+        lines.append("Your main checkout changed while the builder worked: %s%s" % (
+            ", ".join(ch[:8]), " …" if len(ch) > 8 else ""))
+    if wt and not d.get("cleaned"):
+        lines.append("While the work tree exists, %s cannot be checked out in your main "
+                     "checkout; `janus clean %s` removes it (the branch stays)." % (
+                         branch, d.get("slug") or "<feature>"))
+    return "\n".join(lines)
+
+
 # --- status ----------------------------------------------------------------------
 
 VERBS = {

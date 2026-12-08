@@ -92,6 +92,8 @@ def on_register(environ, home, lease, option, answers, sid):
     except workspace.SetRefused as e:
         ensure_register_card(home, sid, note="Not registered: %s" % e)
         return "not registered: %s" % e
+    from janus import footprint
+    footprint.record_registered(home)  # spec 18: before janus first touches a repo
     text = lease.get("intake")
     if text:
         issue_intake(environ, home, text, sid)

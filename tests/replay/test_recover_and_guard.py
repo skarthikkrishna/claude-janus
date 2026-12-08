@@ -143,6 +143,31 @@ class AllowlistTest(Base):
             self.assertTrue(pre.denied)
             self.assertIn("Next:", pre.stderr)
         self.assertFalse(self.main.bash("janus status")[0].denied)
+        for cmd in ("janus status", "janus next fix", "janus card fix", "janus doctor"):
+            self.assertEqual(self.main.bash(cmd)[0].decision, "allow", cmd)  # no prompt (7.7)
+
+    def test_janus_lines_with_anything_else_are_denied(self):
+        """P1-22 review: `\\s` and `$` let a second command ride on an allowed verb."""
+        bad = ["janus status\nrm -rf /tmp/x", "janus status\rrm -rf /tmp/x",
+               "janus status\trm", "janus status\n", "janus next fix\n",
+               "janus status; rm -rf /tmp/x", "janus status && rm -rf /tmp/x",
+               "janus next $(rm -rf /tmp/x)", "janus next `rm -rf /tmp/x`",
+               "janus status > /tmp/x", "janus status < /tmp/x", "janus status | sh",
+               "FOO=1 janus status", "janus prepare fix\nrm -rf /tmp/x",
+               "janus next", "janus next fix extra", "janus status fix", "janus card",
+               "janus doctor --rebaseline", "janus", "janus --version"]
+        for cmd in bad:
+            pre = self.main.bash(cmd)[0]
+            self.assertNotEqual(pre.decision, "allow", repr(cmd))
+            self.assertTrue(pre.denied, repr(cmd))
+        from janus import requests, session
+        self.assertIsNone(requests.parse("janus prepare fix\nrm -rf /tmp/x"))
+        self.assertIsNone(requests.parse("janus prepare fix\n"))
+        self.assertEqual(requests.parse("janus prepare fix"), ("prepare", ["fix"]))
+        self.assertIsNone(requests.words("janus status\n"))
+        root = str(self.ws.janus_home)
+        self.assertTrue(session.touches_state_home(self.env, {
+            "tool_name": "Bash", "tool_input": {"command": "janus status\nrm -rf " + root}}))
         self.assertEqual(self.main.read(self.home.feature("fix").ledger)[0].decision, "allow")
 
     def test_host_ui_tools_and_the_skill_pass(self):

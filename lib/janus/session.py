@@ -256,7 +256,6 @@ def summary(environ, lease, limit=3000):
 # --- the state-home rule ---------------------------------------------------------
 
 DOT_JANUS = re.compile(r"\.janus(?![A-Za-z0-9_-])")
-JANUS_VERB = re.compile(r"^\s*janus(\s+[A-Za-z0-9_.:/=-]+)*\s*$")
 WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
                "NotebookEdit": "notebook_path"}
 
@@ -274,7 +273,8 @@ def touches_state_home(environ, payload):
         return paths.is_within(target, root)
     if tool == "Bash":
         cmd = ti.get("command") or ""
-        if JANUS_VERB.match(cmd):
+        from janus import requests
+        if requests.words(cmd) is not None:
             return False
         return os.fspath(root) in cmd or "JANUS_HOME" in cmd or DOT_JANUS.search(cmd) \
             or os.fspath(root).replace(os.path.expanduser("~"), "~", 1) in cmd

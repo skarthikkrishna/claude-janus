@@ -1,0 +1,1 @@
+In a single message, make three Bash tool calls in parallel: echo p1, echo p2, echo p3. Then reply done.

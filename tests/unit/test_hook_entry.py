@@ -83,7 +83,7 @@ class DecisionTest(unittest.TestCase):
 
 class EntryTest(Tmp):
     def test_every_baseline_fixture_yields_a_well_formed_decision(self):
-        payloads = fixtures.load()
+        payloads = [p for name in fixtures.sets() if "-" not in name for p in fixtures.load(name)]
         self.assertGreater(len(payloads), 20)
         for p in payloads:
             if p.event not in hook.EVENTS:

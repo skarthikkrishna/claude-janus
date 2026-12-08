@@ -1,0 +1,1 @@
+Do these in order, one tool call each: 1) run the shell command: echo main-tools  2) read README.md  3) write a new file notes.txt containing the line alpha  4) edit notes.txt so the line reads beta. Then reply done.

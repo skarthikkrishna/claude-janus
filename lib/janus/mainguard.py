@@ -11,15 +11,18 @@ Plan mode is refused: a hook's allow has no effect there. Three denials of the
 same rule in one operator turn park the feature (`denials`).
 """
 import json
-import re
 
-from janus import hostos, ledger, machine, orders, paths, session, store
+from janus import hostos, ledger, machine, orders, paths, requests, session, store
 from janus.hook.decision import Decision
 
 HOST_UI_TOOLS = frozenset({"mcp__ccd_turn__update_plan", "mcp__ccd_turn__wrap_up",
                            "ToolSearch", "StructuredOutput"})
 JANUS_SKILLS = frozenset({"janus", "janus:janus"})
-VERB = re.compile(r"^\s*janus(\s+[A-Za-z0-9_.:/=-]+)*\s*$")
+# read-only CLI verbs (7.3) and their argument counts: allowed outright so the loop
+# the skill carries (`janus next`) never stops on a permission prompt, whose "don't
+# ask again" would write a settings file into the repository (7.7). `doctor` takes
+# no flag here: `--rebaseline` is the operator's, from their own terminal.
+READ_ONLY = {"status": 0, "next": 1, "card": 1, "doctor": 0}
 DENIALS_TO_PARK = 3
 
 
@@ -51,8 +54,15 @@ def check(payload, ctx, lease):
     if tool == "AskUserQuestion":
         return None  # cards.show: replaced if a card is pending, denied if not
     if tool == "Bash":
-        if VERB.match(ti.get("command") or ""):
-            return None  # read-only verbs run; request verbs are done by the hook
+        w = requests.words(ti.get("command"))
+        if w and READ_ONLY.get(w[0]) == len(w) - 1:
+            return Decision.allow("janus: read-only verb")
+        if w and w[0] in requests.VERBS:
+            return None  # request verbs are done (or refused) by the hook
+        if w is not None:
+            return _deny("bash", "janus: in this session the shell runs `janus status`, "
+                         "`janus next <feature>`, `janus card <feature>`, `janus doctor` "
+                         "or a request verb, exactly. Next: %s." % nxt)
         return _deny("bash", "janus: in this session the shell runs only `janus` verbs. "
                      "Next: %s." % nxt)
     if tool == "Agent":

@@ -43,6 +43,17 @@ class ScaffoldTest(unittest.TestCase):
             self.assertFalse((ROOT / gone).exists(), gone)
         self.assertEqual(sorted(p.name for p in (ROOT / "skills").iterdir()), ["janus"])
 
+    def test_skill_size_and_loop(self):
+        """P1-22, spec 16.1: at most 4,000 characters; it expects the card in place of
+        its own question and carries the loop until the main-session Stop does (P5-04)."""
+        text = (ROOT / "skills" / "janus" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertLessEqual(len(text), 4000)
+        self.assertTrue(text.startswith("---\nname: janus\n"))
+        self.assertIn("disable-model-invocation: true", text)
+        for must in ("janus next <feature>", "AskUserQuestion", "shows a janus card",
+                     "spec 7.6", "scope: <text>", "janus status"):
+            self.assertIn(must, text)
+
     def test_run_sh_refuses_old_python(self):
         with tempfile.TemporaryDirectory() as d:
             fake = Path(d) / "python-old"

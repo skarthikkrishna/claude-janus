@@ -10,7 +10,6 @@
   badly, and only does the effect when the hook did not deny it.
 - inventory()/footprint_violations(): spec 3 (N4) made testable.
 """
-import hashlib
 import json
 import os
 import re
@@ -22,6 +21,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from janus import footprint
 from support import fixtures
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -130,100 +130,19 @@ class Workspace:
         return out
 
 
-# --- footprint inventory (spec 3) ---------------------------------------------
-
-def _digest(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def _tree(top):
-    """Every path under `top` outside the top-level .git, with content hash and mode."""
-    out = {}
-    for dirpath, dirnames, filenames in os.walk(top):
-        rel_dir = os.path.relpath(dirpath, top)
-        if rel_dir == ".":
-            dirnames[:] = [d for d in dirnames if d != ".git"]
-            filenames = [f for f in filenames if f != ".git"]
-        for d in list(dirnames):
-            p = os.path.join(dirpath, d)
-            if os.path.islink(p):  # do not follow; record as a link
-                dirnames.remove(d)
-                filenames.append(d)
-            elif not os.listdir(p):
-                out[os.path.normpath(os.path.join(rel_dir, d)) + "/"] = "dir"
-        for f in filenames:
-            p = os.path.join(dirpath, f)
-            rel = os.path.normpath(os.path.join(rel_dir, f))
-            if os.path.islink(p):
-                out[rel] = "link:" + os.readlink(p)
-            else:
-                with open(p, "rb") as fh:
-                    out[rel] = "%s:%s" % ("x" if os.access(p, os.X_OK) else "f", _digest(fh.read()))
-    return out
-
-
-def _file_or_none(p):
-    try:
-        return _digest(Path(p).read_bytes())
-    except FileNotFoundError:
-        return None
-
+# --- footprint inventory (spec 3): janus.footprint, with the test git env -------
 
 def inventory(repo, env):
-    c = repo.checkout
-    gitdir = c / ".git"
-    refs = {}
-    for line in git(env, c, "for-each-ref", "--format=%(refname) %(objectname) %(symref)").splitlines():
-        name, obj, *sym = line.split(" ")
-        refs[name] = (sym[0] if sym and sym[0] else obj)
-    hooks = gitdir / "hooks"
-    return {
-        "files": _tree(c),
-        "config": _file_or_none(gitdir / "config"),
-        "exclude": _file_or_none(gitdir / "info" / "exclude"),
-        "hooks": _tree(hooks) if hooks.is_dir() else {},
-        "fetch_head": _file_or_none(gitdir / "FETCH_HEAD"),
-        "head": (gitdir / "HEAD").read_text().strip(),
-        "index": _digest(git(env, c, "ls-files", "--stage").encode()),
-        "refs": refs,
-        "worktrees": sorted(p.name for p in (gitdir / "worktrees").iterdir())
-        if (gitdir / "worktrees").is_dir() else [],
-    }
+    return footprint.inventory(repo.checkout, git=lambda cwd, *args: git(env, cwd, *args))
 
 
-def pattern_regex(pattern):
-    """'feature/{slug}' -> ^feature/[a-z0-9][a-z0-9._-]*$"""
-    parts = pattern.split("{slug}")
-    return re.compile("^" + "[a-z0-9][a-z0-9._-]*".join(re.escape(p) for p in parts) + "$")
+pattern_regex = footprint.pattern_regex
 
 
 def footprint_violations(before, after, repo):
     """What changed in a main checkout that spec 3 does not allow."""
-    out = []
-    fb, fa = before["files"], after["files"]
-    for p in sorted(set(fb) | set(fa)):
-        if fb.get(p) != fa.get(p):
-            kind = "added" if p not in fb else "removed" if p not in fa else "changed"
-            out.append("path %s %s" % (p, kind))
-    for key in ("config", "exclude", "fetch_head", "head", "index"):
-        if before[key] != after[key]:
-            out.append("%s changed" % key)
-    if before["hooks"] != after["hooks"]:
-        out.append("hooks changed")
-    allowed_branch = pattern_regex(repo.branch_pattern)
-    tracking = "refs/remotes/%s/%s" % (repo.remote_name, repo.default_branch)
-    rb, ra = before["refs"], after["refs"]
-    for ref in sorted(set(rb) | set(ra)):
-        if rb.get(ref) == ra.get(ref) or ref == tracking and ref in rb and ref in ra:
-            continue
-        if ref.startswith("refs/heads/") and allowed_branch.match(ref[len("refs/heads/"):]):
-            continue
-        kind = "created" if ref not in rb else "deleted" if ref not in ra else "moved"
-        out.append("ref %s %s" % (ref, kind))
-    gone = set(before["worktrees"]) - set(after["worktrees"])
-    if gone:
-        out.append("worktree registrations removed: %s" % ", ".join(sorted(gone)))
-    return out
+    return footprint.violations(before, after, branch_pattern=repo.branch_pattern,
+                                remote_name=repo.remote_name, default_branch=repo.default_branch)
 
 
 # --- payloads -----------------------------------------------------------------
@@ -237,6 +156,9 @@ def _type(v):
 
 MAP_PATHS = {"$.tool_response.answers", "$.tool_input.answers",
              "$.tool_response.annotations", "$.tool_input.annotations"}  # keys are data
+# Keys whose presence varies by context within one version (none so far). Version
+# drift is not listed here: it is recorded in fixtures.KNOWN_DRIFT.
+OPTIONAL_KEYS = set()
 
 
 def shape_diff(ref, got, where="$"):
@@ -252,9 +174,11 @@ def shape_diff(ref, got, where="$"):
         return []
     if isinstance(ref, dict):
         for k in sorted(set(ref) - set(got)):
-            out.append("%s.%s: missing" % (where, k))
+            if "%s.%s" % (where, k) not in OPTIONAL_KEYS:
+                out.append("%s.%s: missing" % (where, k))
         for k in sorted(set(got) - set(ref)):
-            out.append("%s.%s: not in fixture" % (where, k))
+            if "%s.%s" % (where, k) not in OPTIONAL_KEYS:
+                out.append("%s.%s: not in fixture" % (where, k))
         for k in sorted(set(ref) & set(got)):
             out += shape_diff(ref[k], got[k], "%s.%s" % (where, k))
     elif isinstance(ref, list) and ref and got:
@@ -265,7 +189,7 @@ def shape_diff(ref, got, where="$"):
 def reference_for(payload, payloads=None):
     """The captured fixture a built payload must match: same event and actor kind;
     same tool where there is one; for UserPromptSubmit, the same prompt kind."""
-    payloads = fixtures.load() if payloads is None else payloads
+    payloads = fixtures.current() if payloads is None else payloads
     ev, agent, tool = payload["hook_event_name"], bool(payload.get("agent_id")), payload.get("tool_name")
     cands = [p for p in payloads if p.event == ev and p.is_agent == agent
              and p.data.get("tool_name") == tool]
@@ -290,7 +214,7 @@ def conformance(payload, payloads=None):
     """[] if the payload has the shape of some captured fixture of its kind (an
     event's payloads vary by case: an answered question carries answers); else the
     differences from the preferred reference."""
-    payloads = fixtures.load() if payloads is None else payloads
+    payloads = fixtures.current() if payloads is None else payloads
     try:
         ref = reference_for(payload, payloads)
     except LookupError as e:
@@ -316,7 +240,7 @@ class PayloadBuilder:
     def _base(self, event, *, prompt=True, mode=True, effort=True, agent=None):
         d = {"session_id": self.session_id,
              "transcript_path": "/home/USER/.claude/projects/PROJECT/%s.jsonl" % self.session_id,
-             "cwd": self.cwd, "scratchpad_dir": "/tmp/SCRATCH"}
+             "cwd": self.cwd}
         if prompt:
             d["prompt_id"] = self.prompt_id
         if mode:
@@ -423,6 +347,12 @@ class Replay:
 
 # --- the fake actor -------------------------------------------------------------
 
+def _git_diff(path):
+    """2.1.339's tool_response.gitDiff (shape only)."""
+    return {"filename": os.path.basename(path), "status": "modified", "additions": 1,
+            "deletions": 0, "changes": 1, "patch": "", "repository": None}
+
+
 class FakeActor:
     """Acts like a model: asks the hook, then does the effect only if allowed.
 
@@ -451,7 +381,8 @@ class FakeActor:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(ti["content"])
             return {"type": "create", "filePath": ti["file_path"], "content": ti["content"],
-                    "structuredPatch": [], "originalFile": None, "userModified": False}
+                    "structuredPatch": [], "originalFile": None, "userModified": False,
+                    "gitDiff": _git_diff(ti["file_path"])}
         return self._tool("Write", {"file_path": str(path), "content": content}, effect)
 
     def edit(self, path, old, new):
@@ -463,7 +394,8 @@ class FakeActor:
                     "newString": ti["new_string"], "originalFile": original,
                     "structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1,
                                          "newLines": 1, "lines": []}],
-                    "userModified": False, "replaceAll": False}
+                    "userModified": False, "replaceAll": False,
+                    "gitDiff": _git_diff(ti["file_path"])}
         return self._tool("Edit", {"file_path": str(path), "old_string": old, "new_string": new,
                                    "replace_all": False}, effect)
 

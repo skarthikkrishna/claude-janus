@@ -24,7 +24,6 @@ WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_pat
                "NotebookEdit": "notebook_path"}
 READ_TOOLS = {"Read": "file_path", "Grep": "path", "Glob": "path", "LS": "path"}
 ALWAYS = {"SubagentHandback"}  # hands back to a workflow; writes nothing [probed]
-JANUS_VERB = re.compile(r"^\s*janus(\s+[A-Za-z0-9_.:/=-]+)+\s*$")
 
 
 TURN_CAPS = {"builder": 40, "planner": 30, "reviewer": 25, "judge": 12, "cartographer": 30}
@@ -151,7 +150,7 @@ def _reader_role(payload, tool, ti, home, lease, worktree, draft):
             return Decision.allow()
         return Decision.deny("janus: write only under %s." % draft)
     if tool == "Bash":
-        if JANUS_VERB.match(ti.get("command") or ""):
+        if requests.words(ti.get("command")):
             return None if requests.parse(ti.get("command")) else Decision.allow()
         return Decision.deny("janus: your shell may run exactly one janus verb.")
     if tool in READ_TOOLS:

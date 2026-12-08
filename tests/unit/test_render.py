@@ -44,6 +44,18 @@ class GoldenTest(unittest.TestCase):
                                                          "Last good fetch: 3h ago.") + "\n")
         self.assertIn("weird thing", render.digest_park("weird_thing", "build"))
 
+    def test_eval_card(self):
+        committed = {"feature": "f1", "slug": "fix", "repo": "app", "branch": "feature/fix",
+                     "worktree": "/home/USER/.janus/default/wt/fix/app",
+                     "files": [("src/app.py", 3, 1), ("tests/test_app.py", 12, 0)],
+                     "checks": "test passed", "try": ["python3 -m pytest -q"],
+                     "commit": "0123456789abcdef0123", "by": "janus", "committer": "Ada Operator",
+                     "remote": "origin", "checkout_changed": ["notes.txt"]}
+        pending = {"feature": "f2", "slug": "typo", "repo": "app", "branch": "feature/typo",
+                   "worktree": None, "files": [("README.md", 1, 1)], "cleaned": True}
+        self.check("eval_card.txt", render.eval_card(committed) + "\n\n" +
+                   render.eval_card(pending) + "\n")
+
     def test_status_lines(self):
         lines = [
             render.status_line(machine.FOLD.initial(), "type /janus"),

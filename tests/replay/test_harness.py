@@ -120,7 +120,7 @@ class ConformanceTest(Base):
         ]
 
     def test_builder_output_matches_fixtures(self):
-        payloads = fixtures.load()
+        payloads = fixtures.current()
         for p in self.builder_payloads():
             with self.subTest(event=p["hook_event_name"], tool=p.get("tool_name"),
                               agent=bool(p.get("agent_id"))):

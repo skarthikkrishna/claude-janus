@@ -210,7 +210,8 @@ def apply(state, ev):
     elif name == "ship_committed":
         state["ship"][d["repo"]] = "committed"
         state.update(commit_requested=False, to_verify=None, park_choice=None,
-                     commit_inflight=False, shipped={"commit": d["commit"], "tree": d.get("tree")})
+                     commit_inflight=False, shipped={"commit": d["commit"], "tree": d.get("tree"),
+                                                    "by": d.get("by")})
     elif name == "parked":
         state["park"] = {"reason": d["reason"], "stage": state["stage"]}
     elif name in ("resumed", "abandoned"):

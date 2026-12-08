@@ -55,15 +55,18 @@ class Context:
         return self.deadline - time.monotonic()
 
 
-def heartbeat(environ, session_id, event, phase):
-    """heartbeat/<session>/<event>: 'enter <ts> <pid>' then 'exit <ts> <pid>'.
-    Best effort and not durable: the doctor reads it, nothing depends on it."""
+def heartbeat(environ, session_id, event, phase, mode=None):
+    """heartbeat/<session>/<event>: 'enter <ts> <pid> [<permission mode>]' then
+    'exit <ts> <pid> [<mode>]'. Best effort and not durable: the doctor reads it
+    (the mode for its permission-mode check, 18), nothing depends on it."""
     try:
         p = paths.plugin_data(environ).heartbeat(session_id, event)
     except paths.PathRefused:
         return
+    mode = mode if isinstance(mode, str) and mode.isalpha() and len(mode) <= 40 else None
     try:
-        store.write_text(p, "%s %.3f %d\n" % (phase, time.time(), os.getpid()), durable=False)
+        store.write_text(p, "%s %.3f %d%s\n" % (phase, time.time(), os.getpid(),
+                                                " " + mode if mode else ""), durable=False)
     except OSError:
         pass
 
@@ -95,7 +98,7 @@ def run(event, raw, environ):
     except paths.PathRefused:
         sid = None
     if sid:
-        heartbeat(environ, sid, event, "enter")
+        heartbeat(environ, sid, event, "enter", payload.get("permission_mode"))
     ctx = Context(event, environ, start, start + deadline_for(event, payload.get("tool_name")))
     from janus.hook import handlers
     fn = HANDLERS.get(event) or handlers.DEFAULT.get(event)
@@ -108,7 +111,7 @@ def run(event, raw, environ):
             d = Decision()  # already blocked once for this stop: do not loop the session
         result = render(event, d)
     if sid:
-        heartbeat(environ, sid, event, "exit")
+        heartbeat(environ, sid, event, "exit", payload.get("permission_mode"))
     return result
 
 

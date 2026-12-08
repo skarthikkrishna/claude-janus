@@ -4,6 +4,11 @@ Layout: tests/fixtures/payloads/<claude version>[-label]/<scenario>/<Event>-<n>.
 with an optional <Event>-<n>.meta.json beside each. A directory whose name has a
 label suffix (for example "2.1.332-recon") is a secondary set; contract tests key
 on the newest unlabelled version.
+
+Interactive kinds (an answered AskUserQuestion) cannot be captured headless, so a
+new version's set may lack them. current() is the newest set plus, for each kind
+(event, actor, tool) it lacks, that kind's payloads from the newest older
+unlabelled set that has it: "the newest captured fixture of that event" (spec 20).
 """
 import json
 import re
@@ -63,13 +68,58 @@ def load(set_name=None):
     return out
 
 
+def kind(p):
+    return (p.event, p.is_agent, p.data.get("tool_name"))
+
+
+def current():
+    """The newest set, with kinds it lacks filled from older unlabelled sets. A filled
+    payload keeps only its tool_* fields from the older set; the envelope (every
+    other top-level key) is the newest set's for the same event and actor, so a
+    change to the envelope is drift even for kinds captured only interactively."""
+    out = load()
+    newest = list(out)
+    have = {kind(p) for p in out}
+    for name in sets()[1:]:
+        if VERSION.match(name).group(2) is not None:
+            continue
+        older = [p for p in load(name) if kind(p) not in have]
+        out += [_reframe(p, newest) for p in older]
+        have |= {kind(p) for p in older}
+    return out
+
+
+def _reframe(p, newest):
+    env = next((q for q in newest if q.event == p.event and q.is_agent == p.is_agent
+                and "tool_name" in q.data), None) or \
+        next((q for q in newest if q.event == p.event and q.is_agent == p.is_agent), None)
+    if env is None:
+        return p
+    data = {k: v for k, v in env.data.items() if not k.startswith("tool_")}
+    data.update({k: v for k, v in p.data.items() if k.startswith("tool_")})
+    return Payload(p.set, p.scenario, p.event, p.n, data, p.meta)
+
+
+# Shape changes between consecutive unlabelled sets, found and accepted (spec 20:
+# conformance fails on drift; a new set's drift is recorded here once reviewed, with
+# whether janus needed a change). (older, newer) -> sorted distinct differences.
+KNOWN_DRIFT = {
+    ("2.1.332", "2.1.339"): [
+        # absent from every 2.1.339 payload (headless); janus never reads it
+        "$.scratchpad_dir: missing",
+        # Write/Edit results gained a structured diff; janus never reads it
+        "$.tool_response.gitDiff: not in fixture",
+    ],
+}
+
+
 def _tool(event, tool, agent):
     return lambda p: p.event == event and p.data.get("tool_name") == tool and p.is_agent == agent
 
 
 # The event kinds Phase 1 handlers are written against (P0-04). Each entry is
 # (name, predicate over a Payload, minimum count).
-REQUIRED = [
+HEADLESS = [
     ("SessionStart", lambda p: p.event == "SessionStart", 1),
     ("SessionEnd", lambda p: p.event == "SessionEnd", 1),
     ("Stop main", lambda p: p.event == "Stop", 1),
@@ -93,16 +143,23 @@ REQUIRED = [
     ("SubagentStop workflow agent", lambda p: p.event == "SubagentStop" and p.scenario == "workflow", 2),
     ("PreToolUse workflow agent", lambda p: p.event == "PreToolUse" and p.scenario == "workflow"
         and p.is_agent, 2),
+    ("PreToolUse parallel Bash", lambda p: p.event == "PreToolUse" and p.scenario == "parallel"
+        and p.data.get("tool_name") == "Bash", 3),
+]
+
+# Kinds only an operator at a real dialog produces (P0-06); not capturable headless.
+INTERACTIVE = [
     ("PostToolUse AskUserQuestion click", lambda p: p.event == "PostToolUse"
         and p.data.get("tool_name") == "AskUserQuestion"
         and "Alpha" in p.data.get("tool_response", {}).get("answers", {}).values(), 1),
     ("PostToolUse AskUserQuestion free text", lambda p: p.event == "PostToolUse"
         and p.data.get("tool_name") == "AskUserQuestion"
         and "free text answer" in p.data.get("tool_response", {}).get("answers", {}).values(), 1),
-    ("PreToolUse parallel Bash", lambda p: p.event == "PreToolUse" and p.scenario == "parallel"
-        and p.data.get("tool_name") == "Bash", 3),
 ]
 
+REQUIRED = HEADLESS + INTERACTIVE
 
-def missing(payloads):
-    return [name for name, pred, need in REQUIRED if sum(1 for p in payloads if pred(p)) < need]
+
+def missing(payloads, required=None):
+    return [name for name, pred, need in (REQUIRED if required is None else required)
+            if sum(1 for p in payloads if pred(p)) < need]

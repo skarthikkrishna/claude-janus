@@ -10,7 +10,18 @@ from janus import paths, store
 
 VERBS = ("order", "prepare", "commit", "ship", "clean", "leave", "recover", "restore")
 ARG = re.compile(r"^[A-Za-z0-9_.:/=-]+$")
-LINE = re.compile(r"^\s*janus((?:\s+[A-Za-z0-9_.:/=-]+)+)\s*$")
+# One `janus` command line and nothing else: literal spaces only (no tab, CR or
+# newline, which a shell treats as a separator), words from a charset with no shell
+# metacharacter, anchored at both ends (fullmatch, not `$`, which matches before a
+# trailing newline).
+LINE = re.compile(r" *janus((?: +[A-Za-z0-9_.:/=-]+)*) *")
+
+
+def words(command):
+    """['prepare', 'fix'] for 'janus prepare fix'; [] for a bare 'janus'; None if the
+    command is anything but exactly one janus command line."""
+    m = LINE.fullmatch(command) if isinstance(command, str) else None
+    return m.group(1).split() if m else None
 FRESH_S = 120
 HEADER = "janus-out"
 
@@ -31,13 +42,10 @@ def handler_for(verb):
 
 def parse(command):
     """'janus prepare fix' -> ('prepare', ['fix']); None if not exactly a request verb."""
-    m = LINE.match(command or "")
-    if not m:
+    w = words(command)
+    if not w or w[0] not in VERBS:
         return None
-    words = m.group(1).split()
-    if words[0] not in VERBS:
-        return None
-    return words[0], words[1:]
+    return w[0], w[1:]
 
 
 def write_out(environ, verb, args, text, *, exit_code=0, now=None):
