@@ -179,6 +179,27 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
                       "(or \"needs_context\" with what is missing), then stop." % draft}
 
 
+def reviewer_spec(home, state, tok, draft, feature_dir):
+    """DO and FINISH for a reviewer's challenge order (spec 10)."""
+    from janus import pushback
+    repo = state.get("repo") or "?"
+    if state["stage"] == "spec":
+        what = "the spec at %s/spec.md" % feature_dir
+    else:
+        what = ("the design for slice %d at %s (design.md, slices.json, tasks.jsonl), against the "
+                "approved spec.md there" % (state.get("slice") or 1, feature_dir))
+    do = ("Challenge %s. Raise only what would make the build go wrong or decide something the "
+          "operator must decide: missing behaviour, forks with different outcomes, risks, "
+          "contradictions. Anchor every item to a requirement id or a path:line at the base; say "
+          "what goes wrong and what you would do instead. No style opinions. Write %s. Read code at "
+          "the base with `janus show %s <path>:<from>-<to>` or `janus grep %s <word>`."
+          % (what, pushback.ITEM_SHAPE, repo, repo))
+    return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
+            "done_when": "items.json in your draft directory passes janus's validation when you stop",
+            "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": \"...\"}, "
+                      "then stop." % draft}
+
+
 def _why(state, note):
     if note or state.get("change_note"):
         return "The operator asked for these changes: %s." % (note or state["change_note"])[:1500]

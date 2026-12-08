@@ -85,8 +85,12 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
         spec.update(planning.planner_spec(home, state, tok, kind, draft_dir(home, tok),
                                           home.feature(state["slug"]).dir),
                     previous=None, owns=[], new=[])
-        if state.get("stage") in machine.F_STAGES:  # no work tree before the plan card
-            spec["worktree"] = "none yet; read code at the base with janus show / janus grep"
+    elif t["role"] == "reviewer":
+        from janus import planning
+        spec.update(planning.reviewer_spec(home, state, tok, draft_dir(home, tok),
+                                           home.feature(state["slug"]).dir))
+    if t["role"] in ("planner", "reviewer") and state.get("stage") in machine.F_STAGES:
+        spec["worktree"] = "none yet; read code at the base with janus show / janus grep"
     try:
         return compiler.compile_order(spec)
     except compiler.CompileError as e:

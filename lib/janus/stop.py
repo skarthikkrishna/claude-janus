@@ -396,6 +396,19 @@ def draft_context(home, state, order=None):
         ctx["citation_ok"] = lambda path, blob: (kr[1](path) or "").startswith(blob)
     else:
         ctx["citation_ok"] = lambda path, blob: False
+
+    def line_count(path):  # a reviewer's path:line anchor resolves at the base (10)
+        sha = kr[1](path) if kr else None
+        if not sha:
+            return None
+        try:
+            return len(gitx.run(["cat-file", "blob", sha], kr[2]).splitlines())
+        except gitx.GitError:
+            return None
+    ctx["line_count"] = line_count
+    rec = recs.get(krepo) or {}
+    ctx["security_paths"] = list(rec.get("security_paths") or [])
+    ctx["external_consumers"] = bool(rec.get("external_consumers"))
     return ctx
 
 

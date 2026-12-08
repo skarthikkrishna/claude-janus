@@ -34,8 +34,8 @@ class Base(unittest.TestCase):
         self.b = PayloadBuilder(self.app.checkout)
         self.r.feed(self.b.user_prompt("/janus"))
 
-    def take(self, n=1):
-        self.agent_ids = ("a%016d" % n, "janus:planner")
+    def take(self, n=1, role="planner"):
+        self.agent_ids = ("a%016d" % n, "janus:" + role)
         self.agent = FakeActor(self.r, self.b, agent=self.agent_ids)
         self.tok = self.st()["authorised"]
         pre, out = self.agent.bash("janus order " + self.tok)
@@ -123,6 +123,43 @@ class DesignOrder(Base):
         st = self.st()
         self.assertEqual(st["size"], "M", out.stdout + out.stderr)
         self.assertEqual(machine.pending_gate(st), "plan")
+
+
+class ReviewerOrder(Base):
+    """P3-03: the reviewer's challenge order and the ingest's admission."""
+
+    def test_items_admitted_at_ingest(self):
+        self.take()
+        self.put("spec.md", "# Farewell\n\nWhy.\n\nR1: say bye.\nR2: keep hello.\n")
+        self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
+        self.stop()
+        order = self.take(2, role="reviewer")
+        self.assertIn("Challenge the spec", order)
+        self.assertIn("items.json", order)
+        good = {"topic": "bye-wording", "severity": "P1", "kind": "fork", "anchor": "R1",
+                "outcomes": ["says bye", "says goodbye"], "question": "Which word?", "why": "users see it",
+                "options": [{"label": "bye"}, {"label": "goodbye"}], "recommend": 0, "reversible": True}
+        loose = dict(good, topic="loose", anchor="src/app.py:999")
+        self.put("items.json", json.dumps([good, loose]))
+        self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
+        self.stop()
+        kept = json.loads((self.home.feature("feat").dir / "items.json").read_text())
+        self.assertEqual([i["severity"] for i in kept], ["P1", "P2"])  # past the file's end
+        self.assertEqual(kept[1]["demoted_from"], "P1")
+
+    def test_five_options_block_once(self):
+        self.take()
+        self.put("spec.md", "# F\n\nR1: x.\n")
+        self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
+        self.stop()
+        self.take(2, role="reviewer")
+        bad = {"topic": "t", "severity": "P2", "kind": "gap", "anchor": "R1", "outcomes": [],
+               "question": "q", "why": "w", "options": [{"label": str(i)} for i in range(5)],
+               "recommend": 0, "reversible": True}
+        self.put("items.json", json.dumps([bad]))
+        self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
+        out = self.stop()
+        self.assertIn("5 options", out.stdout + out.stderr)
 
 
 class Caps(unittest.TestCase):

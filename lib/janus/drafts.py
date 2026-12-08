@@ -185,7 +185,19 @@ def validate_knowledge(draft, ctx):
     return files, out
 
 
-VALIDATORS = {"spec": validate_spec, "design": validate_design, "knowledge": validate_knowledge,
+def validate_challenge(draft, ctx):
+    from janus import pushback
+    raw = _read(draft, "items.json")
+    if raw is None:
+        return {}, ["items.json is missing (write [] if nothing matters)"]
+    items, problems = pushback.validate(raw)
+    if problems:
+        return {}, problems
+    admitted = pushback.admit(items, ctx)
+    return {"items.json": json.dumps(admitted, indent=1, sort_keys=True) + "\n"}, []
+
+
+VALIDATORS = {"challenge": validate_challenge, "spec": validate_spec, "design": validate_design, "knowledge": validate_knowledge,
               "spec_delta": validate_spec, "design_delta": validate_design}
 
 
