@@ -18,9 +18,8 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
 new AsyncFunction('args', 'agent', 'phase', src)(JSON.parse(process.argv[3]), agent, phase)
   .then(r => console.log(JSON.stringify({ result: r, calls })))
 """
-ARGS = {"grant": "g1", "converge": "f1.s1.t00.r3", "steps": [
-    {"b": "f1.s1.t01.b1", "j": "f1.s1.t01.j1", "rb": "f1.s1.t01.b2", "rj": "f1.s1.t01.j2"},
-    {"b": None, "j": "f1.s1.t02.j1", "rb": "f1.s1.t02.b2", "rj": "f1.s1.t02.j2"}]}
+ARGS = {"grant": "g1", "scope": "f1.s1", "judge": True, "converge": "t00.r3",
+        "steps": ["t01.1", "=t02.1"]}
 
 
 @unittest.skipIf(shutil.which("node") is None, "node is not installed")
@@ -47,6 +46,11 @@ class SliceScript(unittest.TestCase):
         self.assertEqual(out["result"]["stopped"], "f1.s1.t01.j1")
         out = self.run_js({"f1.s1.t01.b1": "STATUS refused"})
         self.assertEqual(len(out["calls"]), 1)
+        # a judged step skips its judge; without `judge` no judge runs at all
+        out = self.run_js({}, args=dict(ARGS, steps=["=t02.2-"], converge=None))
+        self.assertEqual(out["calls"], [])
+        out = self.run_js({}, args=dict(ARGS, judge=False, converge=None))
+        self.assertEqual([c[0] for c in out["calls"]], ["f1.s1.t01.b1"])
 
     def test_args_as_a_string_and_size(self):
         out = self.run_js({}, args=json.dumps(ARGS))  # args arrive as a JSON string

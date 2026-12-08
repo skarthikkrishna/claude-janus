@@ -483,8 +483,8 @@ def role_run(environ, home, L, tok, payload, role):
         return Decision()
 
     def block_or(step, text):
-        if blocks >= 1:
-            return finish("wrong_output", {"step": step})
+        if blocks >= 1:  # 4.12: the one retry carries the evidence (machine.role_done)
+            return finish("wrong_output", {"step": step, "problems": text[:1000]})
         L.transact(lambda s: ledger.event("stop_blocked", {"token": tok, "step": step}))
         return Decision.block(text[:600])
 

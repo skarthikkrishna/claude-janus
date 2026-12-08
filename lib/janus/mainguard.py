@@ -93,7 +93,7 @@ def check(payload, ctx, lease):
                 got = None
         extra = set(ti) - {"name", "args", "description"}
         if ti.get("name") not in ("janus:slice", "slice") or got != want or extra:
-            return _deny("workflow", "janus: run the workflow janus:slice with exactly the args "
+            return _deny("workflow", "janus: call the Workflow tool with name janus:slice and exactly the args "
                          "`janus next %s` prints." % lease["feature"])
         L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
                           session=payload.get("session_id"), actor="main")

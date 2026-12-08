@@ -352,6 +352,8 @@ def apply(state, ev):
         state["migration_note"] = d.get("note")
     elif name == "obligations_discharged":
         state.setdefault("discharges", {})["%s/%s" % (d["repo"], d["slice"])] = d.get("hits")
+    elif name == "value_set" and d.get("field") == "retry_note":
+        state["retry_note"] = d.get("value")
     elif name == "value_set" and d.get("field") == "migration_note":
         state["migration_note"] = d.get("value")
     elif name == "mode_set":
@@ -391,6 +393,8 @@ def apply(state, ev):
     elif name == "task_finished":
         state.setdefault("tasks_done", []).append(d["id"])
         state["task"] = None
+        # the next task's judge reads only that task's change, not the slice so far
+        state["task_base_tree"] = (state.get("evaluated") or {}).get("tree") or state.get("task_base_tree")
     elif name == "converged":
         state.setdefault("converged", []).append(d["slice"])
     elif name == "converge_delta":
@@ -531,30 +535,45 @@ def workflow_due(state):
 
 
 def grant_args(state):
-    """16.2: the grant's remaining work as issued tokens, rebuilt from the ledger every
-    time the grant starts or resumes. A step whose builder is complete has `b: null`;
-    a finished task is not listed. Tokens of later attempts are predicted, so the
-    script can ask for them; janus denies any that is not the authorised one."""
+    """16.2: the grant's remaining work, rebuilt from the ledger every time the grant
+    starts or resumes. Compact, because the args are echoed into the main session three
+    times per run (the call, the deny text, the notification; live P5-09): each step is
+    `<task>.<attempt>`, with `=` in front when its builder is complete and `-` after when
+    its judge is; a finished task is not listed. slice.js expands a step to the tokens
+    `<scope>.<task>.b<n>`, `.j<n>`, and the rework pair `.b<n+1>`, `.j<n+1>` when `judge`
+    is set; janus denies any token that is not the authorised one."""
     g = state.get("grant") or {}
     if not g or state["stage"] != "build":
         return None
     judge = bool(preset(state).get("judge"))
+    scope = "%s.s%d" % (state["feature"], state["slice"])
     steps = []
     for tid in _slice_tasks(state):
         cur = (state.get("task") or {}).get("id") == tid
         n = state["attempt"] if cur else 0
-        scope = "%s.s%d.%s" % (state["feature"], state["slice"], tid)
+        t = "%s.%s" % (scope, tid)
         built = cur and state.get("evaluated") is not None and \
-            (state["orders"].get("%s.b%d" % (scope, n + 1)) or {}).get("status") == "completed"
-        judged = (state["orders"].get("%s.j%d" % (scope, n + 1)) or {}).get("status") == "completed"
-        steps.append({"b": None if built else "%s.b%d" % (scope, n + 1),
-                      "j": "%s.j%d" % (scope, n + 1) if judge and not judged else None,
-                      "rb": "%s.b%d" % (scope, n + 2) if judge else None,
-                      "rj": "%s.j%d" % (scope, n + 2) if judge else None})
+            (state["orders"].get("%s.b%d" % (t, n + 1)) or {}).get("status") == "completed"
+        judged = (state["orders"].get("%s.j%d" % (t, n + 1)) or {}).get("status") == "completed"
+        steps.append("%s%s.%d%s" % ("=" if built else "", tid, n + 1, "-" if judged else ""))
     conv = None
     if preset(state).get("converge") and state["slice"] not in (state.get("converged") or []):
-        conv = feature_token(state, "r")  # the next reviewer token in this slice's scope
-    return {"grant": g.get("id"), "steps": steps, "converge": conv}
+        conv = feature_token(state, "r")[len(scope) + 1:]  # the next reviewer token in this scope
+    return {"grant": g.get("id"), "scope": scope, "judge": judge, "steps": steps, "converge": conv}
+
+
+def grant_tokens(args):
+    """The tokens slice.js asks for, from grant_args' compact form (tests and doctor)."""
+    out = []
+    for st in args["steps"]:
+        built, judged = st.startswith("="), st.endswith("-")
+        tid, n = st.strip("=-").rsplit(".", 1)
+        t, n = "%s.%s" % (args["scope"], tid), int(n)
+        out.append({"b": None if built else "%s.b%d" % (t, n),
+                    "j": "%s.j%d" % (t, n) if args["judge"] and not judged else None,
+                    "rb": "%s.b%d" % (t, n + 1) if args["judge"] else None,
+                    "rj": "%s.j%d" % (t, n + 1) if args["judge"] else None})
+    return out
 
 
 def live_orders(state):
@@ -944,6 +963,15 @@ def role_done(state, tok, *, status, data=None):
     if status not in ROLE_STATUSES:
         raise Refused("unknown role status %r" % status)
     done = event("order_completed", dict(data or {}, token=tok, status=status))
+    if status == "wrong_output" and state["park"] is None and o.get("kind") in FEATURE_KINDS \
+            and not any(x.get("kind") == o.get("kind") and x.get("result") == "wrong_output"
+                        for t, x in state["orders"].items() if t != tok):
+        # 4.12: only wrong_output retries, once, with evidence (found live: a handed-back
+        # agent never sees a block, so its retry is a new attempt carrying the problems)
+        note = event("value_set", {"field": "retry_note", "value": (
+            "your previous draft was rejected: %s" % (data or {}).get("problems", ""))[:1200]})
+        after = apply(apply(_copy(state), done), note)
+        return [done, note] + _role_order(after, o["kind"])
     if status in ("turn_cap", "wrong_output") and state["park"] is None:
         return [done] + park(state, status)
     if state["stage"] == "build" and state["park"] is None and o.get("kind") == "decision" \
@@ -1950,7 +1978,7 @@ def next_action(state, *, orphaned=False):
                           "the planner")
         return Action("operator", "send any prompt to continue")
     if stage == "build" and workflow_due(state):
-        return Action("main", "run the workflow janus:slice with args %s"
+        return Action("main", "call the Workflow tool (not Skill) with name janus:slice and args %s"
                       % json.dumps(grant_args(state), separators=(",", ":")), "Workflow")
     if stage == "build" and state.get("workflow") and \
             state.get("workflow") == (state.get("grant") or {}).get("id"):

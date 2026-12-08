@@ -142,6 +142,8 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
     repo = state.get("repo") or "?"
     reads = ("To read more code at the base, run `janus show %s <path>:<from>-<to>` or `janus grep "
              "%s <word>` (one janus command per shell call)." % (repo, repo))
+    if kind in ("design", "design_delta"):  # found live: the planner wrote commands, not ids
+        reads += " " + _check_ids(home)
     if kind == "spec":
         do = ("Write the spec for this feature. The operator asked: %s\n%s. At most %d lines and "
               "%d requirements. %s" % ((state.get("text") or "").strip()[:1500], SPEC_SHAPE,
@@ -255,6 +257,20 @@ def cartographer_spec(home, state, tok, draft):
                          "evidence check when you stop",
             "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": \"...\"}, "
                       "then stop." % draft}
+
+
+def _check_ids(home):
+    from janus import checks
+    ws = store.read_json(home.workspace_json, "workspace") or {}
+    parts = []
+    for r in ws.get("repos", []):
+        try:
+            ids = [c["id"] for c in checks.approved(home, r["id"])["checks"] if c["id"] != "setup"]
+        except Exception:
+            ids = []
+        parts.append("%s: %s" % (r["id"], ", ".join(ids) or "none"))
+    return "A task's `checks` lists approved check ids, never commands. Approved check ids: %s." % (
+        "; ".join(parts) or "none")
 
 
 def _why(state, note):

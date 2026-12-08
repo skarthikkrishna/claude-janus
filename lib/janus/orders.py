@@ -99,7 +99,7 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
         kind = (state["orders"].get(tok) or {}).get("kind") or "spec"
         spec.update(planning.planner_spec(home, state, tok, kind, draft_dir(home, tok),
                                           home.feature(state["slug"]).dir),
-                    previous=None, owns=[], new=[])
+                    previous=state.get("retry_note") if t["attempt"] > 1 else None, owns=[], new=[])
     elif t["role"] == "cartographer":
         from janus import planning
         spec.update(planning.cartographer_spec(home, state, tok, draft_dir(home, tok)))
@@ -108,6 +108,8 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
         kind = (state["orders"].get(tok) or {}).get("kind") or "challenge"
         spec.update(planning.reviewer_spec(home, state, tok, draft_dir(home, tok),
                                            home.feature(state["slug"]).dir, kind=kind))
+    if t["role"] != "builder" and t["attempt"] > 1 and state.get("retry_note"):
+        spec["previous"] = state["retry_note"]  # 4.12: the retry carries its evidence
     if t["role"] == "builder" and state.get("repo"):  # 13.4: cards, stale lines withheld
         try:
             from janus import knowledge, planning
@@ -129,8 +131,11 @@ def _judge_spec(home, state, tok, task):
     ev = state.get("evaluated") or {}
     if not ev.get("tree"):
         raise OrderRefused("nothing has been evaluated for the judge to read")
-    base_tree = ev.get("base_tree") or gitx.rev(
-        ctx["worktree"], state["bases"][ctx["repo"]]["commit"] + "^{tree}")
+    # a feature task's judge reads that task's own change: the cumulative slice diff
+    # outgrew the inlined-code budget by task 9 (live P5-09)
+    base_tree = (state.get("task_base_tree") if state.get("tasks_done") else None) or \
+        ev.get("base_tree") or gitx.rev(
+            ctx["worktree"], state["bases"][ctx["repo"]]["commit"] + "^{tree}")
     diff = gitx.diff_text(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, ev["tree"])
     do, block = judge.pack(state, task, diff)
     return {"do": do, "code": [block], "checks": [], "previous": None,

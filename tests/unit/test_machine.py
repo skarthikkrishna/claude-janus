@@ -573,13 +573,16 @@ class Grants(unittest.TestCase):
 
     def test_args_from_the_ledger(self):
         s = self.build()
-        self.assertEqual(machine.grant_args(s.state), {"grant": "g1", "converge": "f1.s1.t00.r2", "steps": [
+        args = machine.grant_args(s.state)
+        self.assertEqual(args, {"grant": "g1", "scope": "f1.s1", "judge": True, "converge": "t00.r2",
+                                "steps": ["t01.1", "t02.1"]})
+        self.assertEqual(machine.grant_tokens(args), [
             {"b": "f1.s1.t01.b1", "j": "f1.s1.t01.j1", "rb": "f1.s1.t01.b2", "rj": "f1.s1.t01.j2"},
-            {"b": "f1.s1.t02.b1", "j": "f1.s1.t02.j1", "rb": "f1.s1.t02.b2", "rj": "f1.s1.t02.j2"}]})
+            {"b": "f1.s1.t02.b1", "j": "f1.s1.t02.j1", "rb": "f1.s1.t02.b2", "rj": "f1.s1.t02.j2"}])
         tok = s.state["authorised"]
         s.do(machine.release_order, tok, "ag")
         s.do(machine.order_done, tok, status="done", checks_green=True, reconciled=True, files=1, lines=2)
-        self.assertIsNone(machine.grant_args(s.state)["steps"][0]["b"])  # restart at the judge
+        self.assertEqual(machine.grant_args(s.state)["steps"][0], "=t01.1")  # restart at the judge
 
     def test_every_stop_condition_ends_the_grant_with_its_reason(self):
         for reason in ("check_failed", "check_hung", "irreversible", "budget_80", "budget_100",
@@ -607,7 +610,7 @@ class Grants(unittest.TestCase):
         s.do(machine.park, "denials")
         s.answer("Resume", tid="tuR")
         self.assertEqual(s.state["grant"]["kind"], "slice")
-        self.assertEqual([x["b"] for x in machine.grant_args(s.state)["steps"]], ["f1.s1.t02.b1"])
+        self.assertEqual(machine.grant_args(s.state)["steps"], ["t02.1"])
 
     def test_one_shot_m_feature_needs_no_slice_cards(self):
         s = self.build(grant="Approve and run to ship prep")
