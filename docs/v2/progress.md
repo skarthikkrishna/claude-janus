@@ -19,16 +19,21 @@ Per task: an implementer sub-agent builds it with its proof; a fresh reviewer su
 | baseline | `14d834c` | 292 OK (py 3.14, Claude Code 2.1.339) | |
 | P1-21 | `ae80f2f` | 340 OK on 3.14 and 3.11; smoke PASS | two review rounds, 12 must-fix items fixed; also fixed a pre-existing 3.11 break (posix_spawn setsid) in hostos.detach. Python 3.11 for testing: `uv python install 3.11`, then `PYTHON=$(uv python find 3.11) tests/run.sh` |
 | P1-22 | `181b05f` | 377 OK on 3.14 and 3.11; smoke PASS | review found a newline smuggling hole in the read-only verb allowlist and `--rebaseline` open to the model; both fixed with a single strict parser. Not capturable headless: AskUserQuestion answer payloads, desktop Notification |
+| P1-24 fixes | `ab2024e` | green | status names the pending workspace card; a done feature can be bound to clean it |
+| P1-24 | (this commit) | green on 3.14 and 3.11 | PASS; `tests/live/results/p1-24.md`. Phase 1 closed |
 
 ## Resume here
 
-P1-24 next (live run on a locally isolated clone of a real repo).
+Phase 1 is closed. The next thread starts Phase 2 at P2-01; question the operator before locking the Phase 2 plan. Owed small: the setup card shows `{slot}` literally (render). Known gaps carried from the handoff, section 8: the main-session `Stop` continuation (P5-04); `PARK_TEXT` coverage. The P1-24 run showed that the builder runs as a background agent whose completion wakes the main session, which covers the small path's continuation for now.
 
 ## Process notes (2026-12-08)
 
 The operator found P1-21/P1-22 slow (about 63 and 40 minutes) next to P1-01..P1-20 in one session. No limits were hit. Cost came from two review rounds on P1-21, cold-start re-reading by each new sub-agent, and dual-interpreter suite runs. From here: one long-lived implementer agent across tasks, at most one review round per task, Python 3.11 suite only at phase end.
 
-## PAUSED 2026-12-08 ~04:15 UTC at the operator's request (token use)
+## Pause and resume (2026-12-08)
 
-P1-24 live run stopped mid-way (agent killed before the first `/janus`). Its uncommitted, UNREVIEWED edits are in the working tree: lib/janus/{cli,render,session}.py and tests/replay/{test_ship,test_small_path}.py (about 80 lines). Review or discard before resuming. Scratch for the run (clone, bare origin, JANUS_HOME, inventories) is under the session scratchpad `p1-24/`, which may not survive.
-Token record for this session: 60.6M total, about 97% cache reads; implementer agents 15.2M (P1-21) and 19.0M (P1-22), the P1-24 driver 13.6M, four reviewers about 2M each, coordinator thread 6.6M, nested claude runs 3.4M. The previous Phase 1 session (P1-01..P1-20 plus handoff) was 90.6M.
+Paused about 04:15 UTC at the operator's request over token use. This session had used 60.6M tokens, about 97% of them cache reads: implementer agents 15.2M (P1-21) and 19.0M (P1-22), the first P1-24 driver agent 13.6M, four reviewers about 2M each, the coordinating thread 6.6M, and nested claude runs 3.4M. For comparison, the previous Phase 1 session (P1-01..P1-20 plus the handoff) used 90.6M. The driver was cost × context × calls: each sub-agent re-read the docs cold, then grew to 200-300k.
+
+**Operator decision: continue inline.** No implementer sub-agents. At most a small reviewer per task, given only the diff and its spec section. Drive live runs directly (tmux capture of the last lines only).
+
+The first P1-24 run's two fixes were reviewed and committed (`ab2024e`). Run 2 was driven inline and PASSED.
