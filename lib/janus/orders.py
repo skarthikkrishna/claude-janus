@@ -169,6 +169,9 @@ def request(payload, ctx, args):
     # side files after the event that announces them (5.3)
     draft_dir(home, tok).mkdir(parents=True, exist_ok=True)
     store.write_text(order_file(home, tok), text)
+    if t["role"] in WRITING_ROLES:
+        from janus import stop
+        stop.record_baseline(home, L.view().state, tok)
     return Decision(), text
 
 
@@ -184,38 +187,6 @@ def read_status(home, tok):
     if not isinstance(doc, dict) or doc.get("status") not in STATUSES:
         return None
     return doc["status"], str(doc.get("note", ""))[:2000]
-
-
-def stop(payload, ctx, lease):
-    """SubagentStop for an agent holding an order. TRACER STEP (P1-T1): records
-    order_completed from status.json; no checks, reconcile or advance. P1-18
-    replaces this with the full stop pipeline (8.4)."""
-    if not lease.get("feature"):
-        return Decision()
-    from janus import fences
-    home = session.home_of(lease, ctx.environ)
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
-                      session=payload.get("session_id"), actor=payload["agent_id"])
-    tok = fences.held_order(L.view().state, payload["agent_id"])
-    if tok is None:
-        return Decision()  # no held order: allow, the ledger has nothing to add
-    got = read_status(home, tok)
-    if got is None:
-        if payload.get("stop_hook_active"):
-            got = ("wrong_output", "no valid status.json")
-        else:
-            return Decision.block("janus: before you stop, write %s/status.json as "
-                                  "{\"status\": \"done\", \"note\": \"...\"}."
-                                  % draft_dir(home, tok))
-    status, note = got
-
-    def guard(state):
-        o = state["orders"].get(tok)
-        if not o or o["status"] != "released":
-            return None
-        return ledger.event("order_completed", {"token": tok, "status": status, "note": note})
-    L.transact(guard)
-    return Decision()
 
 
 def _refuse(L, tok, why):

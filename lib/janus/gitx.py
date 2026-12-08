@@ -166,6 +166,21 @@ def diff_names(worktree, objdir, index, old, new):
     return list(zip(parts[0::2], parts[1::2]))
 
 
+def numstat(worktree, objdir, index, old, new):
+    """[(path, added, removed)] between two trees (binary files count 0 lines)."""
+    env = _object_env(worktree, objdir, index)
+    out = run(["diff-tree", "-r", "-z", "--no-renames", "--numstat", old, new], worktree, extra_env=env)
+    rows, parts = [], out.split("\0")
+    for part in parts:
+        if not part:
+            continue
+        cols = part.split("\t")
+        if len(cols) == 3:
+            a, r, p = cols
+            rows.append((p, int(a) if a.isdigit() else 0, int(r) if r.isdigit() else 0))
+    return rows
+
+
 def rollback(worktree, objdir, index, tree):
     """Make the work tree equal `tree` (ignored files untouched). Work tree only."""
     env = _object_env(worktree, objdir, index)

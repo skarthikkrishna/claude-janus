@@ -113,8 +113,8 @@ def subagent_stop(payload, ctx):
     lease = _lease(payload, ctx)
     if not (lease and payload.get("agent_id")):
         return Decision()
-    from janus import orders
-    d = orders.stop(payload, ctx, lease)
+    from janus import stop
+    d = stop.subagent_stop(payload, ctx, lease)
     if d.kind != "block":
         session.agent_stopped(ctx.plugin_data, payload["session_id"], payload["agent_id"])
     return d

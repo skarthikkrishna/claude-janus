@@ -1,0 +1,215 @@
+"""The builder's stop pipeline (spec 8.4; P1-18). Replaces the tracer's step.
+
+SubagentStop for an agent holding a released order. Each step appends its event
+before the next begins, and every step first looks in the ledger for its own
+event for this order, so a run killed half way is finished by the next call
+(`janus recover`, P1-19) without re-running the builder or a passed check:
+
+1. spend      usage_recorded (stub: tokens summed by message id; the meter is P2-08)
+2. status     status.json; missing or invalid blocks once
+3. reconcile  against the release baseline (11); ownership and test-lock
+              violations block once; the rest park at once
+4. checks     the repo's approved checks on the reconciled tree; a failure
+              blocks once with at most 600 characters; a timeout parks check_hung
+5. snapshot   re-snapshot, so what a check wrote is not later a hand edit
+6. advance    order_completed and the machine's next event
+
+One block per order across steps 2-4, counted on the order (stop_blocked) and
+cross-checked with stop_hook_active. A second failure: wrong_output (status),
+the verdict's park (reconcile), or check_failed (checks).
+"""
+import json
+import os
+
+from janus import checks, fences, fresh, gitx, ledger, machine, orders, paths, reconcile, store
+from janus.hook.decision import Decision
+
+BLOCK_STEPS = ("status", "reconcile", "checks")
+SECOND_TIME = {"outside_ownership", "test_edited"}  # verdicts that get the one block first
+
+
+def baseline_path(home, tok):
+    return home.local("baselines") / (tok + ".json")
+
+
+def repo_context(home, state):
+    repo = state["repo"]
+    ws = store.read_json(home.workspace_json, "workspace") or {}
+    rec = next(r for r in ws["repos"] if r["id"] == repo)
+    loc = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
+    branch = (rec.get("branch_pattern") or "feature/{slug}").replace("{slug}", state["slug"])
+    return {"repo": repo, "checkout": loc[repo]["path"], "default": rec["default_branch"],
+            "remotes": [rec["remote_name"]] if rec.get("remote_name") else [], "branch": branch,
+            "worktree": home.worktree(state["slug"], repo), "objdir": home.objects(repo),
+            "index": home.local("snap") / ("%s-%s.index" % (state["slug"], repo))}
+
+
+def gather(home, state):
+    c = repo_context(home, state)
+    return c, reconcile.gather(checkout=c["checkout"], worktree=c["worktree"], branch=c["branch"],
+                               remotes=c["remotes"], objdir=c["objdir"], index=c["index"])
+
+
+def record_baseline(home, state, tok):
+    """At order release (11): what the stop compares against. Written after the
+    order_released event that announces it (5.3)."""
+    _, base = gather(home, state)
+    store.write_text(baseline_path(home, tok), json.dumps(base, sort_keys=True))
+    return base
+
+
+# --- the pipeline ----------------------------------------------------------------
+
+def _mine(L, tok, ev, **match):
+    out = []
+    for e in L.events():
+        if e["ev"] == ev and e["data"].get("token") == tok and \
+                all(e["data"].get(k) == v for k, v in match.items()):
+            out.append(e["data"])
+    return out
+
+
+def _spend(payload):
+    """Usage summed by message id (agent transcripts repeat assistant rows)."""
+    seen, tot = set(), {"input": 0, "output": 0, "cache_read": 0, "cache_creation": 0}
+    path = payload.get("agent_transcript_path")
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    msg = json.loads(line).get("message") or {}
+                except ValueError:
+                    continue
+                u, mid = msg.get("usage"), msg.get("id")
+                if not u or not mid or mid in seen:
+                    continue
+                seen.add(mid)
+                tot["input"] += u.get("input_tokens", 0)
+                tot["output"] += u.get("output_tokens", 0)
+                tot["cache_read"] += u.get("cache_read_input_tokens", 0)
+                tot["cache_creation"] += u.get("cache_creation_input_tokens", 0)
+    except (OSError, TypeError):
+        return dict(tot, messages=0, unreadable=True)
+    return dict(tot, messages=len(seen), unreadable=False)
+
+
+class Blocked(Exception):
+    def __init__(self, step, text):
+        self.step, self.text = step, text
+
+
+def run(environ, home, L, tok, payload):
+    """Run (or resume) the pipeline for `tok`. Returns a Decision for SubagentStop."""
+    st = L.view().state
+    blocks = len(_mine(L, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0)
+
+    def block_or(step, text, give_up):
+        if blocks >= 1:
+            return give_up()
+        L.transact(lambda s: ledger.event("stop_blocked", {"token": tok, "step": step}))
+        return Decision.block(text)
+
+    def finish(fn):
+        def guard(s):
+            o = s["orders"].get(tok)
+            return fn(s) if o and o["status"] == "released" else None
+        L.transact(guard)
+        return Decision()
+
+    # 1. spend
+    if not _mine(L, tok, "usage_recorded"):
+        u = _spend(payload)
+        L.transact(lambda s: ledger.event("usage_recorded", dict(u, token=tok, role="builder")))
+
+    # 2. status
+    got = orders.read_status(home, tok)
+    if got is None:
+        return block_or("status", "janus: before you stop, write %s/status.json as "
+                        "{\"status\": \"done\", \"note\": \"...\"} (status one of %s)."
+                        % (orders.draft_dir(home, tok), ", ".join(orders.STATUSES)),
+                        lambda: finish(lambda s: machine.order_done(s, tok, status="wrong_output")))
+    status, note = got
+
+    # 3. reconcile
+    try:
+        base = json.loads(baseline_path(home, tok).read_text())
+    except (OSError, ValueError):
+        return finish(lambda s: machine.order_parked(s, tok, "foreign_change",
+                                                     {"text": "no release baseline for %s" % tok}))
+    ctx, now = gather(home, st)
+    diff = gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"], base["tree"], now["tree"]) \
+        if now["tree"] and base.get("tree") else []
+    verdicts = reconcile.judge(base, now, base_commit=st["bases"].get(ctx["repo"], {}).get("commit")
+                               or base["head"], branch=ctx["branch"], default_branch=ctx["default"],
+                               remotes=ctx["remotes"], diff=diff,
+                               ship_record=st["ship"].get(ctx["repo"], "none"))
+    if not _mine(L, tok, "reconciled", phase="stop", tree=now["tree"]):
+        L.transact(lambda s: ledger.event("reconciled", {
+            "token": tok, "phase": "stop", "tree": now["tree"],
+            "verdicts": [{"kind": v.kind, **v.detail} for v in verdicts]}))
+    bad = reconcile.parks(verdicts)
+    if bad:
+        detail = {"text": "%s: %s" % (bad.kind.replace("_", " "),
+                                      ", ".join(bad.detail.get("paths", [])) or bad.detail)}
+        park = lambda: finish(lambda s: machine.order_parked(s, tok, bad.park, detail))
+        if bad.kind in SECOND_TIME:
+            return block_or("reconcile", "janus: you changed paths outside this task: %s. Put "
+                            "them back, then stop." % ", ".join(bad.detail.get("paths", [])), park)
+        return park()
+
+    if status != "done":
+        return finish(lambda s: machine.order_done(s, tok, status=status))
+
+    # 4. checks, on the reconciled tree
+    rec = checks.approved(home, ctx["repo"])
+    for c in [c for c in rec["checks"] if c["id"] != "setup"]:
+        passed = [r for r in st.get("checks_run", []) if r.get("id") == c["id"] and
+                  r.get("tree") == now["tree"] and r.get("exit") == 0 and not r.get("timed_out")]
+        if passed:
+            continue  # resumed run: this check already passed on this tree
+        ev = checks.run(home, ctx["repo"], c["id"], ctx["worktree"], tree=now["tree"], environ=environ)
+        data = {k: ev[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree", "log_hash")}
+        L.transact(lambda s, data=data: ledger.event("check_run", dict(data, token=tok, phase="stop")))
+        st = L.view().state
+        if ev["timed_out"]:
+            return finish(lambda s: machine.order_parked(
+                s, tok, "check_hung", {"text": "%s ran past %ss" % (c["id"], c["timeout_s"])}))
+        if ev["exit"] != 0:
+            text = checks.excerpt(ev)
+            return block_or("checks", "janus: a check failed. Fix it, then stop again.\n" + text,
+                            lambda: finish(lambda s: machine.order_parked(s, tok, "check_failed",
+                                                                          {"text": text})))
+
+    # 5. re-snapshot after checks
+    after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
+    if not _mine(L, tok, "reconciled", phase="after_checks"):
+        added = [p for s_, p in gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"],
+                                                now["tree"], after) if s_ == "A"] \
+            if after != now["tree"] else []
+        L.transact(lambda s: ledger.event("reconciled", {"token": tok, "phase": "after_checks",
+                                                         "tree": after, "check_output": added}))
+
+    # 6. advance
+    base_tree = gitx.rev(ctx["worktree"], (st["bases"].get(ctx["repo"], {}).get("commit") or
+                                           base["head"]) + "^{tree}")
+    rows = gitx.numstat(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, after)
+    lines = sum(a + r for _, a, r in rows)
+    return finish(lambda s: machine.order_done(
+        s, tok, status="done", checks_green=True, reconciled=True, files=len(rows), lines=lines,
+        evidence={"tree": after, "diff": rows[:50], "note": note}))
+
+
+def subagent_stop(payload, ctx, lease):
+    """SubagentStop entry for a bound session."""
+    from janus import session
+    if not lease.get("feature"):
+        return Decision()
+    home = session.home_of(lease, ctx.environ)
+    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+                      session=payload.get("session_id"), actor=payload["agent_id"])
+    tok = fences.held_order(L.view().state, payload["agent_id"])
+    if tok is None:
+        return Decision()  # no held order (or a platform agent): allow, nothing to add
+    if orders.parse_token(tok)["role"] != "builder":
+        return Decision()  # other roles' pipelines arrive in Phase 2
+    return run(ctx.environ, home, L, tok, payload)

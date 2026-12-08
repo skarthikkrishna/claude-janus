@@ -138,32 +138,6 @@ class BuilderFenceTest(Base):
         self.assertTrue(other.write(self.wt / "x.py", "x")[0].denied)
 
 
-class TracerStopTest(Base):
-    """The P1-T1 stop step: status.json in, order_completed out (P1-18 replaces it)."""
-
-    def setUp(self):
-        super().setUp()
-        self.take_order()
-
-    def test_missing_status_blocks_once_then_records_wrong_output(self):
-        out = self.r.feed(self.b.subagent_stop(*AGENT))
-        self.assertEqual(out.exit, 2)
-        self.assertIn("status.json", out.stderr)
-        out = self.r.feed(self.b.subagent_stop(*AGENT, stop_hook_active=True))
-        self.assertEqual(out.exit, 0)
-        done = [e for e in self.L.events() if e["ev"] == "order_completed"]
-        self.assertEqual(done[0]["data"]["status"], "wrong_output")
-
-    def test_status_recorded(self):
-        self.agent.write(self.draft / "status.json", json.dumps({"status": "done", "note": "ok"}))
-        out = self.r.feed(self.b.subagent_stop(*AGENT))
-        self.assertEqual(out.exit, 0, out.stderr)
-        done = [e["data"] for e in self.L.events() if e["ev"] == "order_completed"]
-        self.assertEqual(done, [{"token": TOK, "status": "done", "note": "ok"}])
-        self.r.feed(self.b.subagent_stop(*AGENT))  # a repeat stop is a no-op
-        self.assertEqual([e["ev"] for e in self.L.events()].count("order_completed"), 1)
-
-
 class RoleFileTest(unittest.TestCase):
     def test_builder_role_file(self):
         text = (ROOT / "agents" / "builder.md").read_text()

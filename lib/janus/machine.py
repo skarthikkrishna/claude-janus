@@ -122,6 +122,8 @@ def apply(state, ev):
     elif name == "changes_requested":
         state["attempt"] = d["attempt"]
         state["change_note"] = d.get("note", "")
+    elif name == "task_done":
+        state["evaluated"] = {k: d.get(k) for k in ("tree", "files", "lines", "diff")}
     elif name == "commit_requested":
         state["commit_requested"] = True
     elif name == "commit_failed":
@@ -230,8 +232,10 @@ def release_order(state, tok, agent_id):
     return [event("order_released", {"token": tok, "agent_id": agent_id})]
 
 
-def order_done(state, tok, *, status, checks_green=False, reconciled=False, files=0, lines=0):
-    """The stop pipeline's verdict for the S task (spec 8.4, 6.1)."""
+def order_done(state, tok, *, status, checks_green=False, reconciled=False, files=0, lines=0,
+               evidence=None):
+    """The stop pipeline's verdict for the S task (spec 8.4, 6.1). `evidence` (the
+    evaluated tree, diff size) rides on task_done for the diff card."""
     _require_stage(state, "build")
     o = state["orders"].get(tok)
     if not o or o["status"] != "released":
@@ -242,8 +246,8 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
             raise Refused("done needs green checks and a clean reconcile")
         if files > S_CAPS["files"] or lines > S_CAPS["lines"]:
             return [done] + park(state, "resize")
-        return [done] + _move(state, event("task_done", {"task": "t01", "stage": "diff_review"}),
-                              "diff_review")
+        data = dict(evidence or {}, task="t01", files=files, lines=lines, stage="diff_review")
+        return [done] + _move(state, event("task_done", data), "diff_review")
     if status in ("needs_decision", "needs_context"):
         after = apply(_copy(state), done)
         if after["needs"] >= MAX_NEEDS:
@@ -252,6 +256,22 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     if status in ("test_defect", "env_blocked", "turn_cap", "wrong_output"):
         return [done] + park(state, status)
     raise Refused("unknown status %r" % status)
+
+
+STOP_PARKS = ("check_failed", "check_hung", "outside_ownership", "test_edited", "head_moved",
+              "default_branch", "foreign_change", "irreversible", "worktree_missing")
+
+
+def order_parked(state, tok, reason, detail=None):
+    """The stop pipeline ends an order on a park (8.4): order_completed with the
+    reason as its status, then the park."""
+    _require_stage(state, "build")
+    o = state["orders"].get(tok)
+    if not o or o["status"] != "released":
+        raise Refused("order %s is not live" % tok)
+    if reason not in STOP_PARKS:
+        raise Refused("the stop pipeline cannot park %r" % reason)
+    return [event("order_completed", {"token": tok, "status": reason})] + park(state, reason, detail)
 
 
 def commit_seen(state, *, repo, commit, tree_matches):
