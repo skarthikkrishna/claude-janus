@@ -50,7 +50,7 @@ Every task gets a time budget before it starts; over budget by ~50%, or 300 s wi
 | P2-07 | 15 min | 15 min | review: 5 fixes |
 | P2-08 | 25 min | 6 min + fixes in P2-09 | Opus run cost 0.07 USD; meter equals reported cost on both recorded runs; review: 7 fixes |
 | P2-09 | 12 min | 8 min | |
-| P2-12 | 35 min | | biggest task (600 lines); reviewer |
+| P2-12 | 35 → re-planned 60 min at start (08:24Z) | | biggest task (600 lines); split into checkpoints: (a) mode, eligibility, `Where`, prepare in place, work-dir resolver 15; (b) in-place fences, recorded ownership, release rollback point, reconcile rules 15; (c) commit of owned paths only, withheld on operator edits, abandon, `janus restore`, footprint exception 20; (d) replay scenario 10; reviewer |
 | P2-13 | 15 min | | |
 | phase end | 30 min | | 3.11 suite, live in-place run, adversarial review |
 
