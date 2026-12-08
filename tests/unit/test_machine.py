@@ -361,7 +361,7 @@ class FeaturePath(unittest.TestCase):
         self.assertIn("Approve and run to ship prep", s.state["cards"]["plan"]["labels"])
         s.answer("Approve and run this slice", tid="tu3")
         self.assertEqual(s.state["stage"], "prepare")  # the repo's first slice (17.3)
-        self.assertEqual(s.state["grant"], {"kind": "slice", "slice": 1})
+        self.assertEqual(s.state["grant"], {"kind": "slice", "slice": 1, "id": "g1"})
         self.assertEqual(machine.next_action(s.state).verb, "janus prepare")
 
     def test_prototype_skips_the_challenge_and_large_has_no_one_shot(self):
@@ -531,6 +531,123 @@ class Decisions(unittest.TestCase):
         self.assertEqual([machine.blocked_by(s.state, t) for t in tasks], [["retry"], [], []])
         with self.assertRaises(Refused):
             s.do(machine.undo_decision, "d3")
+
+
+class Grants(unittest.TestCase):
+    """P5-02: grant record and args, stop conditions end the grant, one-shot auto-pass."""
+
+    def build(self, grant="Approve and run this slice", plan=None, preset="standard"):
+        s = Sim()
+        s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app", preset=preset)
+        for data in ({}, {}):
+            tok = s.state["authorised"]
+            s.do(machine.release_order, tok, "ag")
+            s.do(machine.role_done, tok, status="done", data=data)
+        s.answer("Approve")
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done",
+             data={"tasks": 3, "repos": 1, "plan": plan or {"1": ["t01", "t02"], "2": ["t03"]},
+                   "consumes": {}})
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done", data={})
+        s.do(lambda st: [ledger.event("base_taken", {"repo": "app", "commit": "c0", "mode": "worktree"})])
+        s.answer(grant, tid="tuG")
+        return s
+
+    def done(self, s, judge=True):
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.order_done, tok, status="done", checks_green=True, reconciled=True, files=1, lines=2)
+        if judge:
+            j = s.state["authorised"]
+            s.do(machine.release_order, j, "ag")
+            s.do(machine.judge_done, j, verdict="approve")
+
+    def test_args_from_the_ledger(self):
+        s = self.build()
+        self.assertEqual(machine.grant_args(s.state), {"grant": "g1", "converge": None, "steps": [
+            {"b": "f1.s1.t01.b1", "j": "f1.s1.t01.j1", "rb": "f1.s1.t01.b2", "rj": "f1.s1.t01.j2"},
+            {"b": "f1.s1.t02.b1", "j": "f1.s1.t02.j1", "rb": "f1.s1.t02.b2", "rj": "f1.s1.t02.j2"}]})
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.order_done, tok, status="done", checks_green=True, reconciled=True, files=1, lines=2)
+        self.assertIsNone(machine.grant_args(s.state)["steps"][0]["b"])  # restart at the judge
+
+    def test_every_stop_condition_ends_the_grant_with_its_reason(self):
+        for reason in ("check_failed", "check_hung", "irreversible", "budget_80", "budget_100",
+                       "context_hard", "denials", "obligation_armed", "operator_stop"):
+            with self.subTest(reason=reason):
+                s = self.build()
+                evs = s.do(machine.park, reason)
+                ended = [e["data"] for e in evs if e["ev"] == "grant_ended"]
+                self.assertEqual([e["reason"] for e in ended], [reason])
+                self.assertIsNone(s.state["grant"])
+        # an open question on a consumed topic stops the grant before the task starts
+        s = self.build(plan={"1": ["t01", "t02"]})
+        s.do(lambda st: [ledger.event("plan_recorded", {"plan": {"1": ["t01", "t02"]},
+                                                         "consumes": {"t02": ["retry"]}})])
+        s.do(lambda st: [ledger.event("rulings_recorded", {"scope": "s0", "rulings": [
+            {"topic": "retry", "answer": "3"}]})])
+        s.do(machine.undo_decision, "d1", ["t02"])
+        self.done(s)
+        self.assertEqual(s.state["park"]["reason"], "needs_decision")
+        self.assertIsNone(s.state["grant"])
+
+    def test_a_resumed_grant_lists_no_finished_task(self):
+        s = self.build()
+        self.done(s)
+        s.do(machine.park, "denials")
+        s.answer("Resume", tid="tuR")
+        self.assertEqual(s.state["grant"]["kind"], "slice")
+        self.assertEqual([x["b"] for x in machine.grant_args(s.state)["steps"]], ["f1.s1.t02.b1"])
+
+    def test_one_shot_m_feature_needs_no_slice_cards(self):
+        s = self.build(grant="Approve and run to ship prep")
+        for _ in range(3):
+            self.done(s)
+        issued = [e["data"]["gate"] for e in s.log if e["ev"] == "card_issued"]
+        self.assertNotIn("slice", issued)
+        self.assertEqual(s.state["stage"], "ship_prep")
+        self.assertEqual(machine.current_gate(s.state), "ship")
+        self.assertEqual(s.state["cards"]["ship"]["labels"], ["Commit for me", "I'll commit", "Park"])
+
+    def test_a_slice_grant_ends_at_its_slice_card(self):
+        s = self.build()
+        self.done(s)
+        self.done(s)
+        self.assertEqual((s.state["stage"], s.state["grant"]), ("slice_ready", None))
+        ended = [e["data"]["reason"] for e in s.log if e["ev"] == "grant_ended"]
+        self.assertEqual(ended, ["slice_ready"])
+
+    def test_review_fixes(self):
+        # a second `go` while the task it started runs is refused
+        s = self.build(grant="Approve, stepwise")
+        self.done(s)
+        s.do(machine.go)
+        with self.assertRaises(Refused):
+            s.do(machine.go)
+        # `stop` ends the grant for good: Resume does not re-grant
+        s.do(machine.stop_grant)
+        self.assertEqual([e["data"]["reason"] for e in s.log if e["ev"] == "grant_ended"], ["stop"])
+        s.answer("Resume", tid="tuS")
+        self.assertIsNone(s.state["grant"])
+        # a park's other resume options keep the grant too (budget_80 Continue)
+        s = self.build(grant="Approve, stepwise")
+        s.do(machine.park, "budget_80", {"month": "2026-12"})
+        s.answer("Continue", tid="tuB")
+        self.assertEqual(s.state["grant"]["kind"], "stepwise")
+        # one-shot: a later slice with no tasks yet gets its slice card
+        s = self.build(grant="Approve and run to ship prep", plan={"1": ["t01"], "2": []})
+        self.done(s)
+        self.assertEqual((s.state["stage"], s.state["grant"]), ("slice_ready", None))
+        # the ship card comes back after Park and Resume
+        s = self.build(grant="Approve and run to ship prep", plan={"1": ["t01"]})
+        self.done(s)
+        s.answer("Park", tid="tuP")
+        s.answer("Resume", tid="tuQ")
+        self.assertEqual(machine.current_gate(s.state), "ship")
 
 
 class PropertyTest(unittest.TestCase):
@@ -727,6 +844,40 @@ class PropertyTest(unittest.TestCase):
         step("answer", machine.answer_card, "tuL", "Approve, stepwise")
         self.assertEqual(s.state["stage"], "build")  # the repo is prepared already
         step("scope", machine.scope_change, "less")
+
+        # grants (P5-02): one-shot passes slice gates and ends on the ship card; stepwise `go`
+        def to_build(grant, plan):
+            f = Sim()
+            f.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app", preset="prototype")
+            nonlocal s
+            s = f
+            role()
+            s.do(machine.show_card, "tuM")
+            step("answer", machine.answer_card, "tuM", "Approve")
+            role({"tasks": 3, "repos": 1, "plan": plan})
+            s.do(lambda st: [ledger.event("base_taken", {"repo": "app", "commit": "c0",
+                                                         "mode": "worktree"})])
+            s.do(machine.show_card, "tuN")
+            step("answer", machine.answer_card, "tuN", grant)
+
+        def task():
+            tok = s.state["authorised"]
+            step("release", machine.release_order, tok, "ag")
+            step("order_done", machine.order_done, tok, status="done", checks_green=True,
+                 reconciled=True, files=1, lines=2)
+        for option in ("Commit for me", "I'll commit", "Park"):
+            to_build("Approve and run to ship prep", {"1": ["t01"], "2": ["t02"]})
+            task()
+            task()
+            self.assertEqual(s.state["stage"], "ship_prep")
+            s.do(machine.show_card, "tuO")
+            step("answer", machine.answer_card, "tuO", option)
+        to_build("Approve, stepwise", {"1": ["t01", "t02"]})
+        task()
+        self.assertTrue(s.state["awaiting_go"])
+        step("go", machine.go)
+        task()
+        self.assertEqual(s.state["stage"], "slice_ready")
 
     def check(self, seed, name, before, s, evs, seen_rows):
         st, ctx = s.state, (seed, name, [e["ev"] for e in evs])
