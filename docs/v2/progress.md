@@ -28,10 +28,31 @@ Rules for this run: work inline; at most one small reviewer per risky task, give
 
 | Task | Commit | Suite | Notes |
 |---|---|---|---|
+| P2-05 | `eff9fbb` | green (3.14) | judge under `strict`; checkable-evidence rule (approved check argv + slot args naming diff paths, run on the evaluated tree; or requirement + `file:line` in changed lines); feature-wide test lock (`test_roots`, else common test layouts), enforced against later tasks |
+| P2-06 | `91d62e2` | green (3.14) | park cards for every Phase 2 reason; options that act on the work tree run under `janus recover` (re-evaluate, roll back, re-create, unlock); includes the P2-05 review's 7 fixes |
 | P2-01 | `1e3c3ff` | — | 0.10: an `omitClaudeMd` agent never gets the root instruction file or an external worktree's; a nested one under the session directory loads on demand (in place only). 0.12 local: sensor fields, `Stop` `effort.level`, cache-write split all present; transcript pricing equals reported cost. Probes about instruction files need `PROBE_CLEAN_ENV=1` and a repo under `~` |
 | P2-02 | `cb1feff` | green (3.14) | `lib/janus/slices.py`: validation returns every problem; ingest stamps blob shas, `late` for pointers into a dependency's files, stamped at release from the work tree |
 | P2-03 | `bc06356` | green (3.14) | `compiler.py`: spec 8.3 layout, previous-attempt/rules/inlined-code slots, instruction and code budgets fail with a reason; characters per token from the profile, else `data/families.json` (estimates, 3.5 per family). Setup card `{slot}` fix: unfilled slots dropped, "(a task may add test names)" |
 | P2-04 | `fbda7ac` | green (3.14) | `drafts.py` + non-builder stop pipeline (`stop.role_run`); four role files; one review round, 7 fixes (non-UTF-8 drafts, per-repo validation, citation check, order's repo for cards, evidence shape, empty cards). Choice: an order's `kind` and `repo` ride on `order_authorised` |
+
+### Time budgets (operator rule, 2026-12-08 07:49Z)
+
+Every task gets a time budget before it starts; over budget by ~50%, or 300 s without progress, means stop, record, replan. Thread start 06:58Z. Commit times give the actuals.
+
+| Task | Budget | Actual | Notes |
+|---|---|---|---|
+| P2-01 | — (set before the rule) | 9 min | two detours: nested env and `/tmp` both stop instruction files loading |
+| P2-02 | — | 5 min | |
+| P2-03 | — | 6 min | |
+| P2-04 | — | 12 min | incl. review round |
+| P2-05 | — | 8 min | review ran during P2-06 |
+| P2-06 | — | 13 min | incl. P2-05 fixes |
+| P2-07 | 15 min | | |
+| P2-08 | 25 min | | one short Opus headless run for the meter's reference |
+| P2-09 | 12 min | | |
+| P2-12 | 35 min | | biggest task (600 lines); reviewer |
+| P2-13 | 15 min | | |
+| phase end | 30 min | | 3.11 suite, live in-place run, adversarial review |
 
 ## Resume here
 
