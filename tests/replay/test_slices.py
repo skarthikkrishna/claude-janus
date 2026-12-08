@@ -46,7 +46,7 @@ class TwoSlices(Base):
         self.n += 1
         return Agent(self, role, self.n)
 
-    def test_two_slice_feature_walks_the_table(self):
+    def to_plan(self):
         self.prompt("/janus add a farewell to the app")
         self.card("Register these")
         checks.stage(self.home, "app", [checks.make("app", "test", ["node", "-e", "process.exit(0)"])])
@@ -84,6 +84,10 @@ class TwoSlices(Base):
         stamped = [json.loads(l) for l in (self.home.feature(st["slug"]).dir / "tasks.jsonl")
                    .read_text().splitlines()]
         self.assertEqual(stamped[0]["pointers"][0]["blob"], blob)
+        return blob
+
+    def test_two_slice_feature_walks_the_table(self):
+        self.to_plan()
         self.card("Approve and run this slice")                         # plan card, slice 1
         self.assertEqual(self.st()["stage"], "prepare")
         self.prepare()
@@ -121,3 +125,38 @@ class TwoSlices(Base):
         st = self.st()
         self.assertEqual((st["stage"], st["commit_requested"]), ("ship_prep", True))
         self.assertEqual(self.ws.violations(self.before), [])
+
+
+class WorkflowRule(TwoSlices):
+    """P5-03: PreToolUse(Workflow) allows janus:slice with exactly the grant's args."""
+
+    def test_only_the_grant_args_run(self):
+        self.to_plan()
+        self.card("Approve and run this slice")
+        self.prepare()
+        st = self.st()
+        args = machine.grant_args(st)
+        nxt = machine.next_action(st)
+        self.assertEqual(nxt.verb, "Workflow")
+        self.assertIn(json.dumps(args, separators=(",", ":")), nxt.text)
+        def wf(ti):
+            self.r.check = "script" not in ti and "scriptPath" not in ti and "name" in ti
+            ti = dict(ti, args=json.dumps(ti["args"]) if not isinstance(ti["args"], str) else ti["args"])
+            out = self.r.feed(self.b.pre_tool("Workflow", ti))
+            self.r.check = True
+            return out
+        self.assertTrue(wf({"name": "janus:slice", "args": args, "script": "agent('x')"}).denied)
+        self.assertTrue(wf({"name": "janus:slice", "args": dict(args, steps=args["steps"][:1])}).denied)
+        self.r.feed(self.b.user_prompt("go on"))  # three denials of one rule in a turn would park
+        self.assertTrue(wf({"name": "other", "args": args}).denied)
+        self.assertTrue(wf({"scriptPath": "/x.js", "resumeFromRunId": "r1", "args": args}).denied)
+        self.r.feed(self.b.user_prompt("go on"))
+        out = wf({"name": "janus:slice", "args": json.dumps(args)})
+        self.assertEqual(out.decision, "allow", out.stderr)
+        self.assertEqual(self.st()["workflow"], "g1")
+        self.assertIn("wait for the workflow", machine.next_action(self.st()).text)
+        self.assertTrue(wf({"name": "janus:slice", "args": args}).denied)  # one run at a time
+        # the run ends early: a task notification, and janus offers it again, fresh
+        self.r.feed(self.b.user_prompt("<task-notification><status>completed</status></task-notification>"))
+        self.assertIsNone(self.st()["workflow"])
+        self.assertEqual(machine.next_action(self.st()).verb, "Workflow")

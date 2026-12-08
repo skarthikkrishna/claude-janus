@@ -66,6 +66,8 @@ def _bound_prompt(payload, ctx):
     sid = payload.get("session_id")
     prompt = (payload.get("prompt") or "").strip()
     said = None
+    if prompt.startswith("<task-notification>") and lease.get("feature"):
+        _workflow_may_have_ended(ctx, lease, sid)
     from janus import verbs  # 7.5: whole-message verbs, gated by provenance (7.4); a verb
     # takes precedence over staging a note (type a longer sentence to say "stop" as a note)
     if verbs.parse(prompt) is not None:
@@ -92,6 +94,21 @@ def _bound_prompt(payload, ctx):
         return Decision(context=context)
     where = render.surface(ctx.environ, payload.get("transcript_path"))
     return Decision(context=context, status=render.status_message(where, "janus: " + said))
+
+
+def _workflow_may_have_ended(ctx, lease, sid):
+    """16.2: a finished (or dead) workflow wakes the main session with a task
+    notification. Whatever it says, janus forgets the run; if work remains, `janus
+    next` offers the workflow again with args rebuilt from the ledger (restart, not
+    resume). A notification for something else costs one re-offer at most."""
+    from janus import ledger, machine
+    L = ledger.Ledger(session.home_of(lease, ctx.environ).feature(lease["feature"]),
+                      fold=machine.FOLD, session=sid, actor="main")
+    try:
+        L.transact(lambda s: [ledger.event("workflow_finished", {"grant": s.get("workflow")})]
+                   if s.get("workflow") and not machine.live_orders(s) else None)
+    except Exception:
+        pass
 
 
 def _rotation(ctx, lease, payload):

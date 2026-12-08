@@ -81,7 +81,24 @@ def check(payload, ctx, lease):
         if any(k in ti for k in ("script", "scriptPath", "resumeFromRunId")):
             return _deny("workflow", "janus: workflow resumes and scripts are not used; run "
                          "`janus next` for fresh args.")
-        return _deny("workflow", "janus: no grant is running a workflow. Next: %s." % nxt)
+        want = machine.grant_args(st) if st else None
+        if want is None or not machine.workflow_due(st):
+            return _deny("workflow", "janus: no grant is waiting for its workflow. Next: %s." % nxt)
+        got = ti.get("args")
+        if isinstance(got, str):
+            try:
+                got = json.loads(got)
+            except ValueError:
+                got = None
+        extra = set(ti) - {"name", "args", "description"}
+        if ti.get("name") not in ("janus:slice", "slice") or got != want or extra:
+            return _deny("workflow", "janus: run the workflow janus:slice with exactly the args "
+                         "`janus next %s` prints." % lease["feature"])
+        L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+                          session=payload.get("session_id"), actor="main")
+        L.transact(lambda s: [ledger.event("workflow_started", {"grant": want["grant"],
+                                                                "tool_use_id": payload.get("tool_use_id")})])
+        return Decision.allow("janus: grant %s runs as janus:slice" % want["grant"])
     if tool == "Read" and st:
         p = ti.get("file_path") or ""
         if p and paths.is_within(p, home.feature(lease["feature"]).dir):
