@@ -302,6 +302,38 @@ class AbandonAndCleanTest(ShipBase):
         self.assertTrue(self.st()["cleaned"])
         self.assertEqual(self.ws.violations(self.before), [])
 
+    def test_a_done_feature_can_be_cleaned_after_the_session_moved_on(self):
+        """Found by the P1-24 live run: once a second change was abandoned (which
+        unbinds the session), `janus clean <done slug>` was refused as not bound, and
+        `/janus <done slug>` did not bind, since done features are not open: the
+        done feature's work tree could never be removed through janus."""
+        self.to_diff()
+        self.card("Approve and commit")
+        self.commit()
+        done, wt, branch = self.slug, self.wt, self.branch
+        tip = self.gitc("rev-parse", branch).strip()
+        self.prompt("/janus make greet say hi")  # a second change, then abandoned
+        self.card("Small fix", Preset="Standard", Delegation="Ask me")
+        self.prepare()
+        self.build("def greet():\n    return 'hi'\n")
+        self.slug = self.st()["slug"]
+        self.card("Park")
+        self.card("Abandon")
+        self.clean()
+        self.assertIsNone(self.lease()["feature"])
+        self.assertTrue(wt.exists())
+        out = self.prompt("/janus " + done)  # the operator names the done feature
+        self.assertEqual(self.lease()["feature"], done, self.context(out))
+        self.slug = done
+        self.clean()
+        self.card("Remove the work trees")
+        self.clean()
+        self.assertFalse(wt.exists())
+        self.assertEqual(self.gitc("rev-parse", branch).strip(), tip)
+        self.assertEqual(self.ws.violations(self.before), [])
+        out = self.prompt("/janus " + done)  # cleaned: nothing left to bind to
+        self.assertIsNone(self.lease()["feature"])
+
 
 class ResumeTest(ShipBase):
     def test_a_hand_commit_before_janus_commit_is_recognised(self):

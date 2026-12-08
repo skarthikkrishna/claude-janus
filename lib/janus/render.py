@@ -208,10 +208,13 @@ def status_line(state, next_text):
     return "%s  |  %s" % (head, " · ".join(verbs_for(state)))
 
 
-def status_text(features, workspace_name, next_of):
-    """`janus status`. features: [(slug, state)]; next_of(state) -> text."""
+def status_text(features, workspace_name, next_of, pending=None):
+    """`janus status`. features: [(slug, state)]; next_of(state) -> text; pending: the
+    workspace ledger's next action (a register or intake card), if any."""
     if not features:
-        return "no open feature in workspace %s\nverbs: /janus <what to change>\n" % workspace_name
+        nxt = "next: %s\n" % pending if pending else ""
+        return "no open feature in workspace %s\n%sverbs: /janus <what to change>\n" % (
+            workspace_name, nxt)
     out = []
     for slug, st in features:
         park = "  parked: %s" % st["park"]["reason"] if st.get("park") else ""

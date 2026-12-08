@@ -50,6 +50,17 @@ def open_features(home):
     return out
 
 
+def cleanable(home, slug):
+    """A done feature whose work tree `janus clean` has not removed yet. It is not
+    open, so only `/janus <slug>` binds to it (found by the P1-24 live run: once the
+    session had moved on, nothing could bind it and its work tree stayed)."""
+    if not paths.NAME.match(slug) or not home.feature(slug).ledger.exists():
+        return False
+    st = ledger.Ledger(home.feature(slug), fold=machine.FOLD).view().state
+    return st["feature"] is not None and st["stage"] == "done" and not st["cleaned"] \
+        and bool(st.get("bases"))
+
+
 def _mtime(p):
     try:
         return os.stat(p).st_mtime
@@ -181,6 +192,8 @@ def bind(environ, sid, text, *, cwd=None, now=None):
             features = []
             text = text[len("new"):].strip()
         elif first in dict(features):
+            slug, text = first, text[len(first):].strip()
+        elif first and cleanable(home, first):  # named: a done feature, to clean it
             slug, text = first, text[len(first):].strip()
         elif len(features) == 1:
             slug = features[0][0]

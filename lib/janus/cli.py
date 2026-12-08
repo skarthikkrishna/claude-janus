@@ -68,8 +68,16 @@ def _state(home, slug):
 def cmd_status(environ, out):
     from janus import machine, render, session
     home = _home(environ)
-    out.write(render.status_text(session.open_features(home), home.path.name,
-                                 lambda st: machine.next_action(st).text))
+    features = session.open_features(home)
+    pending = None
+    if not features:  # a register or intake card waits in the workspace ledger (found live)
+        from janus import ledger
+        wl = home.workspace_ledger()
+        if wl.ledger.exists():
+            act = machine.next_action(ledger.Ledger(wl, fold=machine.FOLD).view().state)
+            pending = act.text if act.who == "main" or "card" in act.text else None
+    out.write(render.status_text(features, home.path.name,
+                                 lambda st: machine.next_action(st).text, pending=pending))
     return 0
 
 

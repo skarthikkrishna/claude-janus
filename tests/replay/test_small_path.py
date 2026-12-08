@@ -140,6 +140,21 @@ class OneFileFixTest(Base):
         self.assertEqual(st["bases"]["app"]["commit"],
                          git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main").strip())
 
+    def test_status_names_the_pending_workspace_card(self):
+        """Found by the P1-24 live run: after the register card, `janus status` said
+        only "no open feature", so the model guessed `janus next` with no feature and
+        was denied. The intake card pending in the workspace ledger is the next action."""
+        import io
+        from janus import cli
+        self.prompt("/janus make greet say hello")
+        out = io.StringIO()
+        cli.main(["status"], environ=self.env, out=out, err=io.StringIO())
+        self.assertIn("next: call AskUserQuestion (janus shows the register card)", out.getvalue())
+        self.card("Register these")
+        out = io.StringIO()
+        cli.main(["status"], environ=self.env, out=out, err=io.StringIO())
+        self.assertIn("next: call AskUserQuestion (janus shows the intake card)", out.getvalue())
+
     def test_set_up_repo_takes_exactly_three_touches(self):
         self.first_use_to_build()
         self.build("def greet():\n    return 'hello'\n")
