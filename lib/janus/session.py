@@ -214,11 +214,20 @@ def bind(environ, sid, text, *, cwd=None, now=None):
             if hlease.get("transferable") or not (is_live(pd, hsid, now) or open_agents(pd, hsid)):
                 write_lease(pd, hsid, **dict(hlease, state="detached"))
                 _record(home, slug, sid, "lease_transferred", {"from": hsid})
-            else:
-                lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=slug, state="detached",
-                                    held_by=hsid)
-                return Bound(lease, "feature %s is held by another live session; this "
-                             "session is read-only" % slug, feature=slug)
+            else:  # 16.1: a live holder: the operator decides on a takeover card, here
+                lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None,
+                                    takeover=slug, held_by=hsid)
+                from janus import cards
+                try:
+                    cards.issue_generic(home, TAKEOVER_GATE, "confirm", TAKEOVER_LABELS, {
+                        "slug": slug, "from": hsid, "session": sid,
+                        "text": "Feature %s is held by another live session. Take it over? The "
+                                "other session will then refuse everything until it types "
+                                "/janus again." % slug}, session=sid)
+                except machine.Refused:
+                    pass  # a takeover card is already pending
+                return Bound(lease, "feature %s is held by another live session; a takeover "
+                             "card asks whether to move it here" % slug)
         lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=slug, state="active")
         if not (mine and mine.get("feature") == slug and mine.get("state") == "active"):
             _record(home, slug, sid, "bound", {})
@@ -226,6 +235,29 @@ def bind(environ, sid, text, *, cwd=None, now=None):
     from janus import fetch  # binding starts background fetches (16.1, 13.5); never waits
     fetch.start_all(home, ws, [state["repo"]] if state.get("repo") else [], environ=environ)
     return Bound(lease, "bound to %s" % slug, feature=slug, state=state)
+
+
+TAKEOVER_GATE, TAKEOVER_LABELS = "takeover", ("Take over", "Not now")
+
+
+def take_over(environ, home, lease, option, answers, sid, rec):
+    """The takeover card's answer (16.1): the old lease is detached and denies
+    everything; this session holds the feature."""
+    d = rec.get("detail") or {}
+    if d.get("session") != sid:
+        return "this card belongs to the session that asked for the feature"
+    pd = paths.plugin_data(environ)
+    if option != TAKEOVER_LABELS[0]:
+        return "the feature stays with the other session"
+    slug = d.get("slug")
+    with lease_lock(pd):
+        old = read_lease(pd, d.get("from"))
+        if old and old.get("feature") == slug:
+            write_lease(pd, d["from"], **dict(old, state="detached"))
+        write_lease(pd, sid, **{k: v for k, v in dict(lease, feature=slug, state="active").items()
+                                if k not in ("takeover", "held_by")})
+    _record(home, slug, sid, "lease_transferred", {"from": d.get("from"), "takeover": True})
+    return "feature %s is bound here; the other session is detached" % slug
 
 
 def _holder(pd, home, slug, *, exclude):

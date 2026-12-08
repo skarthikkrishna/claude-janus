@@ -128,11 +128,11 @@ class LeaseTest(Base):
         self.r.feed(a.user_prompt("/janus"))
         out = self.r.feed(b.user_prompt("/janus"))
         self.assertIn("held by another live session", self.context(out))
-        self.assertEqual(session.read_lease(self.pd, b.session_id)["state"], "detached")
+        lb = session.read_lease(self.pd, b.session_id)  # P5-07: it asks on a takeover card
+        self.assertEqual((lb.get("feature"), lb.get("takeover")), (None, "fix"))
         actor = FakeActor(self.r, b)
         pre, _ = actor.read(self.app.checkout / "README.md")
         self.assertTrue(pre.denied)
-        self.assertIn("detached", pre.stderr)
         self.assertEqual(session.read_lease(self.pd, a.session_id)["state"], "active")
 
     def test_stale_holder_loses_the_lease_without_a_card(self):
@@ -181,7 +181,8 @@ class LeaseTest(Base):
         for f in (self.ws.plugin_data / "heartbeat" / a.session_id).iterdir():
             os.utime(f, (old, old))
         self.r.feed(b.user_prompt("/janus"))
-        self.assertEqual(session.read_lease(self.pd, b.session_id)["state"], "detached")
+        self.assertIsNone(session.read_lease(self.pd, b.session_id).get("feature"))  # a card asks
+        self.assertEqual(session.read_lease(self.pd, a.session_id)["state"], "active")
         self.r.feed(a.subagent_stop("a0123456789abcdef", "janus:builder"))
         self.assertEqual(session.open_agents(self.pd, a.session_id), {})
 

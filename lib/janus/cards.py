@@ -257,6 +257,7 @@ def _on_verb(*a):
 
 
 ON_ANSWER["verb"] = _on_verb
+ON_ANSWER["takeover"] = lambda *a: __import__("janus.session", fromlist=["take_over"]).take_over(*a)
 
 AFTER_ANSWER = {"setup": _setup_answered, "hand_edit": _hand_edit_answered,
                 "spec": _keep_approved, "plan": _keep_approved}

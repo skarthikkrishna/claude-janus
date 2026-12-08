@@ -43,3 +43,24 @@ class Rotation(Base):
         self.assertIn("lease_transferred", [e["ev"] for e in self.L().events()])
         self.assertEqual(self.spawn(b2, tok).decision, "allow")
         self.assertTrue(self.r.feed(self.b.pre_tool("Bash", {"command": "ls", "description": "x"})).denied)
+
+
+class Takeover(Rotation):
+    def test_a_live_holder_needs_the_takeover_card(self):
+        tok = self.to_prepare()
+        from janus import paths
+        pd = paths.PluginData(self.ws.plugin_data)
+        a = self.b
+        self.r.feed(a.stop())  # a heartbeat: session A is live
+        b2 = PayloadBuilder(self.app.checkout)
+        out = self.r.feed(b2.user_prompt("/janus"))
+        self.assertIn("takeover card", out.output["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(session.read_lease(pd, a.session_id)["state"], "active")
+        self.b = b2                                # B answers its card
+        card, _ = self.card("Take over")
+        self.assertEqual(card["questions"][0]["options"][0]["label"], "Take over")
+        self.assertEqual(session.read_lease(pd, a.session_id)["state"], "detached")
+        self.assertEqual(session.read_lease(pd, b2.session_id)["feature"], self.st()["slug"])
+        # the old session denies everything; the new one works
+        self.assertTrue(self.r.feed(a.pre_tool("Bash", {"command": "janus status", "description": "x"})).denied)
+        self.assertEqual(self.spawn(b2, tok).decision, "allow")
