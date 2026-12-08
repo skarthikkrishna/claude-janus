@@ -47,9 +47,9 @@ Every task gets a time budget before it starts; over budget by ~50%, or 300 s wi
 | P2-04 | — | 12 min | incl. review round |
 | P2-05 | — | 8 min | review ran during P2-06 |
 | P2-06 | — | 13 min | incl. P2-05 fixes |
-| P2-07 | 15 min | | |
-| P2-08 | 25 min | | one short Opus headless run for the meter's reference |
-| P2-09 | 12 min | | |
+| P2-07 | 15 min | 15 min | review: 5 fixes |
+| P2-08 | 25 min | 6 min + fixes in P2-09 | Opus run cost 0.07 USD; meter equals reported cost on both recorded runs; review: 7 fixes |
+| P2-09 | 12 min | 8 min | |
 | P2-12 | 35 min | | biggest task (600 lines); reviewer |
 | P2-13 | 15 min | | |
 | phase end | 30 min | | 3.11 suite, live in-place run, adversarial review |
