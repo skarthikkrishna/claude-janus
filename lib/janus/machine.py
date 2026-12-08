@@ -271,6 +271,8 @@ def apply(state, ev):
                                        "kind": d.get("kind"), "repo": d.get("repo"),
                                        "seq": ev.get("seq", state["seq"])}
         state["authorised"] = d["token"]
+    elif name == "spawn_seen":  # PreToolUse(Agent) allowed it; release comes at its start
+        state["orders"][d["token"]]["spawned"] = True
     elif name == "order_released":
         state["orders"][d["token"]].update(status="released", agent=d["agent_id"])
     elif name == "order_completed":
@@ -576,6 +578,16 @@ def grant_tokens(args):
                     "rb": "%s.b%d" % (t, n + 1) if args["judge"] else None,
                     "rj": "%s.j%d" % (t, n + 1) if args["judge"] else None})
     return out
+
+
+def _spawn_action(state, tok):
+    """Spawn the authorised agent; once its spawn was allowed, wait for it (the main
+    session's Stop fires before the agent's start releases the order: live P5-09)."""
+    role = _role_of(tok)
+    if state["orders"][tok].get("spawned"):
+        return Action("agent", "wait for the %s (%s); if it never started, spawn janus:%s with "
+                      "prompt %s" % (role, tok, role, tok))
+    return Action("main", "spawn janus:%s with prompt %s" % (role, tok), "Agent")
 
 
 def live_orders(state):
@@ -965,15 +977,18 @@ def role_done(state, tok, *, status, data=None):
     if status not in ROLE_STATUSES:
         raise Refused("unknown role status %r" % status)
     done = event("order_completed", dict(data or {}, token=tok, status=status))
-    if status == "wrong_output" and state["park"] is None and o.get("kind") in FEATURE_KINDS \
-            and not any(x.get("kind") == o.get("kind") and x.get("result") == "wrong_output"
-                        for t, x in state["orders"].items() if t != tok):
+    if status == "wrong_output" and state["park"] is None and o.get("kind") in FEATURE_KINDS:
         # 4.12: only wrong_output retries, once, with evidence (found live: a handed-back
-        # agent never sees a block, so its retry is a new attempt carrying the problems)
+        # agent never sees a block, so its retry is a new attempt carrying the problems).
+        # The note is kept for a Resume after the park too (live P6-07: the resumed
+        # planner was handed the first attempt's problems, not the latest).
         note = event("value_set", {"field": "retry_note", "value": (
             "your previous draft was rejected: %s" % (data or {}).get("problems", ""))[:1200]})
-        after = apply(apply(_copy(state), done), note)
-        return [done, note] + _role_order(after, o["kind"])
+        if not any(x.get("kind") == o.get("kind") and x.get("result") == "wrong_output"
+                   for t, x in state["orders"].items() if t != tok):
+            after = apply(apply(_copy(state), done), note)
+            return [done, note] + _role_order(after, o["kind"])
+        return [done, note] + park(apply(_copy(state), note), status)
     if status in ("turn_cap", "wrong_output") and state["park"] is None:
         return [done] + park(state, status)
     if state["stage"] == "build" and state["park"] is None and o.get("kind") == "decision" \
@@ -1970,7 +1985,7 @@ def next_action(state, *, orphaned=False):
     if stage in F_STAGES:
         tok = state["authorised"]
         if tok and state["orders"][tok]["status"] == "authorised":
-            return Action("main", "spawn janus:%s with prompt %s" % (_role_of(tok), tok), "Agent")
+            return _spawn_action(state, tok)
         if live_orders(state):
             if state.get("recover_choice") or orphaned:
                 return Action("main", "run `janus recover %s`" % f, "janus recover")
@@ -1989,7 +2004,7 @@ def next_action(state, *, orphaned=False):
     if stage == "build":
         tok = state["authorised"]
         if tok and state["orders"][tok]["status"] == "authorised":
-            return Action("main", "spawn janus:%s with prompt %s" % (_role_of(tok), tok), "Agent")
+            return _spawn_action(state, tok)
         if live_orders(state):
             if state.get("recover_choice") or orphaned:
                 return Action("main", "run `janus recover %s`" % f, "janus recover")

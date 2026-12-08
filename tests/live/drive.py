@@ -32,9 +32,38 @@ def keys(target, *k):
 
 
 def type_line(target, text):
+    if "Enter to select" in screen(target):  # a card is up: an Enter would answer it (seen live)
+        return
+    keys(target, "C-u")
     subprocess.run(["tmux", "send-keys", "-t", target, "-l", text])
     time.sleep(0.5)
     keys(target, "Enter")
+    for i in range(4):  # an Enter that lands while the UI redraws is lost: check and resend
+        time.sleep(2)
+        if not re.search(r"\n❯ %s\s*\n" % re.escape(text), screen(target)):
+            break
+        if "Enter to select" in screen(target):
+            break
+        if i < 2:
+            keys(target, "Enter")
+        else:  # seen live: the input stuck until Escape; clear it and type again
+            keys(target, "Escape")
+            time.sleep(1)
+            keys(target, "C-u")
+            subprocess.run(["tmux", "send-keys", "-t", target, "-l", text])
+            time.sleep(1)
+            keys(target, "Enter")
+
+
+def ghost_only(target):
+    """The prompt holds only Claude Code's dimmed prompt suggestion (seen live: it reads as
+    typed text, so the session never looked idle and Enter on it did nothing)."""
+    raw = sh("tmux", "capture-pane", "-e", "-t", target, "-p")
+    lines = [l for l in raw.splitlines() if "❯" in l]
+    if not lines:
+        return False
+    rest = re.sub(r"\x1b\[2m.*?\x1b\[0m", "", lines[-1].split("❯", 1)[1])
+    return re.sub(r"\x1b\[[0-9;]*m", "", rest).strip() == ""
 
 
 def screen(target):
@@ -128,8 +157,9 @@ def main():
                 note("card", h.strip()[:60])
             time.sleep(3)
             continue
-        busy = re.search(r"esc to interrupt|Backgrounded agent|◯ janus:|janus:\w+\(|thinking|· ↓", s)
-        prompt_empty = re.search(r"\n❯ \s*\n", s)
+        tail = "\n".join(s.rstrip().splitlines()[-8:])  # old transcript lines are not activity
+        busy = re.search(r"esc to interrupt|◯ janus:|◯ slice|thinking|· ↓", tail)
+        prompt_empty = re.search(r"\n❯ \s*\n", s) or ghost_only(target)
         # a forced rotation fires mid-run, even while a workflow runs in the background
         due = a.rotate_after and not rotated and st and len(st.get("tasks_done") or []) >= a.rotate_after
         if prompt_empty and (not busy or due):

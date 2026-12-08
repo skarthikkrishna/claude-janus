@@ -154,6 +154,18 @@ def validate_design(draft, ctx):
                 if r not in reqs:
                     out.append("%s names requirement %s, which the spec does not have"
                                % (t.get("id"), r))
+        covered = {r for t in tasks if isinstance(t.get("requirement_ids"), list)
+                   for r in t["requirement_ids"]}
+        missing = sorted(reqs - covered, key=lambda r: (len(r), r))
+        # live P5-09: a design of half the spec, with no later slice, went to ship prep.
+        # A later slice in slices.json that has no tasks yet is designed when it opens.
+        designed = {t.get("slice") for t in tasks}
+        top = max([n for n in designed if isinstance(n, int)] or [0])
+        later = [x.get("n") for x in sl if isinstance(x, dict) and isinstance(x.get("n"), int)
+                 and x["n"] > top and x["n"] not in designed]
+        if missing and not later:
+            out.append("no task covers %s: every requirement of the spec needs a task, here or "
+                       "in a later slice listed in slices.json" % ", ".join(missing))
     files["tasks.jsonl"] = traw
     return files, out
 

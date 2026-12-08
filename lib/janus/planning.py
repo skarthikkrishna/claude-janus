@@ -268,8 +268,9 @@ def _check_ids(home):
             ids = [c["id"] for c in checks.approved(home, r["id"])["checks"] if c["id"] != "setup"]
         except Exception:
             ids = []
-        parts.append("%s: %s" % (r["id"], ", ".join(ids) or "none"))
-    return ("A task's `checks` lists approved check ids, never commands. Approved check ids: %s. "
+        parts.append("in repo %s: %s" % (r["id"], ", ".join('"%s"' % i for i in ids) or "none"))
+    return ("A task's `checks` lists approved check ids of its slice's repo, by id alone, never "
+            "commands or repo names. Approved check ids %s. "
             "Each task writes its tests in new test files of its own: a test file is locked once "
             "its task is approved, and a later task that owns it reopens it, which the "
             "operator must approve on the plan card." % ("; ".join(parts) or "none"))

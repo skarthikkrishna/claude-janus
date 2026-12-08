@@ -64,5 +64,27 @@ class JudgeRulings(unittest.TestCase):
         self.assertNotIn("gone", do)
 
 
+class DesignCoverage(unittest.TestCase):
+    """Live P5-09: a design must cover every requirement of the spec."""
+
+    def test_uncovered_requirement_refused(self):
+        import json, pathlib, tempfile
+        from janus import drafts
+        d = pathlib.Path(tempfile.mkdtemp())
+        (d / "design.md").write_text("design\n")
+        (d / "slices.json").write_text(json.dumps([{"n": 1, "repo": "app", "depends_on_release_of": []}]))
+        t = {"id": "t01", "slice": 1, "title": "a", "requirement_ids": ["R1"], "owns": [],
+             "new": ["app/k.py"], "pointers": [], "checks": [], "check_args": [],
+             "consumes_topics": [], "depends_on": []}
+        (d / "tasks.jsonl").write_text(json.dumps(t) + "\n")
+        _, probs = drafts.validate_design(d, {"repo_ids": ["app"], "requirement_ids": ["R1", "R2", "R10"]})
+        self.assertTrue(any("no task covers R2, R10" in p for p in probs), probs)
+        # a later slice still to be designed may take them
+        (d / "slices.json").write_text(json.dumps([{"n": 1, "repo": "app", "depends_on_release_of": []},
+                                                   {"n": 2, "repo": "app", "depends_on_release_of": []}]))
+        _, probs = drafts.validate_design(d, {"repo_ids": ["app"], "requirement_ids": ["R1", "R2", "R10"]})
+        self.assertFalse(any("no task covers" in p for p in probs), probs)
+
+
 if __name__ == "__main__":
     unittest.main()

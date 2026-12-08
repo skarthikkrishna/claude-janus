@@ -75,6 +75,10 @@ def check(payload, ctx, lease):
         want = orders.agent_type_for(orders.parse_token(tok)["role"]) if tok else None
         if tok and ti.get("subagent_type") == want and (ti.get("prompt") or "").strip() == tok \
                 and st["orders"][tok]["status"] == "authorised":
+            L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+                              session=payload.get("session_id"), actor="main")
+            if not st["orders"][tok].get("spawned"):
+                L.transact(lambda s: [ledger.event("spawn_seen", {"token": tok})])
             return Decision.allow("janus: authorised spawn of %s" % tok)
         return _deny("agent", "janus: only the authorised janus agent may be spawned, with "
                      "its token as the whole prompt. Next: %s." % nxt)

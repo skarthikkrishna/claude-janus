@@ -36,7 +36,7 @@ class TwelveTasks(TwoSlices):
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
         self.role("cartographer", {"style.md": "- returns strings [src/app.py@%s]\n" % blob[:12]})
         tasks = [{"id": "t%02d" % i, "slice": 1 if i <= 6 else 2, "title": "greeting %d" % i,
-                  "requirement_ids": ["R1"], "owns": [], "new": ["src/g%02d.py" % i], "checks": ["test"]}
+                  "requirement_ids": ["R1" if i <= 6 else "R2"], "owns": [], "new": ["src/g%02d.py" % i], "checks": ["test"]}
                  for i in range(1, 13)]
         self.role("planner", {"design.md": "Twelve files.\n",
                               "slices.json": json.dumps([{"n": 1, "repo": "app", "title": "a"},
