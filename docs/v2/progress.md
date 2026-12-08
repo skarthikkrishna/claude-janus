@@ -103,3 +103,14 @@ Exit holds: builder 10/10 three times on the economy tier with code-carrying ord
 - The evidence rule cannot accept an omission cited at an unchanged line (py-02-paginate-bad).
 - The builder set has no headroom on this tier; a harder set when slice orders are wired (Phase 5). Fences and the stop hook are not in the calibration loop until then.
 - P4-02 (edge expectation) moves to Phase 4 with its own adversarial review.
+
+## Phase 2: closed 2026-12-08 ~09:40Z
+
+Phase-end checks after the calibration thread (head `5c997b7`): the suite passes on Python 3.11 (472 tests), and the live smoke passes. The exit holds:
+- Start-up budgets per role hold by construction (compiler budgets, role files under 1,600 characters).
+- The meter is within 5% on the direct route with the conductor included; it was exact on the recorded runs, and within 0.06% on 110 calibration sessions.
+- The builder completed 10 of 10 on the economy tier, three times.
+- P2-12 passes in replay and once live.
+
+One decision for the operator: the judge's pass mark (16/20 is proposed; it scored 19/20). The Phase 3 thread starts at P3-01.
+

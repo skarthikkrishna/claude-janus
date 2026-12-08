@@ -8,7 +8,7 @@ Status: revision 3, 2026-12-06. The operator's answers are folded in: new tasks 
 
 **Progress, 2026-12-08: Phase 2 code tasks done** (P2-01..P2-09, P2-12, P2-13; commits `1e3c3ff`..`f1c04ba` plus the live-run fix): 466 tests green on 3.14 and 3.11; P2-12 live run PASS (`tests/live/results/p2-12.md`). Calibration (P2-10, P2-11, and the adversarial review of the seeded sets) runs in its own thread.
 
-**Next session starts here:** P2-10 (calibration thread), then Phase 3 once Phase 2's calibration exit holds. See [progress.md](progress.md).
+**Phase 2 CLOSED 2026-12-08** (calibration `f6b3ec5`, `5c997b7`; 472 tests on 3.14 and 3.11; smoke PASS). **Next session starts here:** Phase 3 (P3-01); question the operator before locking the Phase 3 plan. See [progress.md](progress.md).
 Read [spec.md](spec.md) first; section numbers refer to it unless they say "plan".
 
 **Conventions**
