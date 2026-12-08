@@ -161,7 +161,7 @@ Rules as in Phase 3. P4-02 gets one adversarial-agent review against plan and sp
 | P4-08 | 20 min | 5 min | settings name and includes, `group`, string notations, `libs.x`, `project(':x')` skipped; anything else in `dependencies {}` unparsed |
 | P4-09 | 25 min | 8 min | block mappings and sequences, quoted and plain scalars, flat flow sequences, block scalars; refuses anchors, aliases, tags, flow mappings, nested flow, multi-document; only files whose top-level key says OpenAPI or compose are read, so CI YAML never counts as unparsed |
 | P4-10 | 25 min | 7 min | HCL reads only `module` and `terraform` blocks (git and registry sources, required providers; `for_each`, `count`, expressions and heredocs inside them unparsed); proto provides, imports, services, rpcs, messages; declared keys by `git grep` at the commit. **Exit check: the graph on the fixture equals P4-02's expectation** (edges, unparsed, fan-out, provides) in `tests/unit/test_graph.py`. Reader corpora and the insert-outside-the-subset property in `tests/unit/test_readers.py`. Commits P4-05..P4-10 ran their module tests; one full suite gates the batch at P4-12 (the readers are imported by nothing older) |
-| P4-11 | 10 min | | discovery adapters |
+| P4-11 | 10 min | 5 min | `discovery.py`: static JSON-lines file and one command (through `hostos.spawn`, the seam), rows in the store's format; one malformed row voids the batch into an `unparsed` fact per named repo, so fan-out turns unknown instead of missing an edge |
 | P4-12 | 35 min | | `fresh()` full body, time budgets |
 | P4-13 | 30 min | | knowledge cards, cartographer order, staleness |
 | phase end | 15 min | | 3.11 suite, close-out |
