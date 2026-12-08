@@ -210,3 +210,18 @@ Code tasks took about 153 min against 270 budgeted. P5-09 (the live 12-task feat
 | P6-05 | 40 min | 18 min | `depends_on_release_of` sends a shipped provider to `awaiting_external` with the `release` card issued at once; a consumer slice cannot start before; at the operator's next prompt janus (after starting a fetch) confirms the release by ancestry, `git cherry` patch-id or tree, with no click; `Released` / `Released, no pin change needed` answer it by hand; the consumer's work-tree base comes from the forced fetch at its `janus prepare`, which finishes after the answer. One commit with P6-04: they share the machine, stop and card changes |
 | P6-06 | 15 min | 6 min | ship prep follows slice order, one repo at a time (the planner orders providers first and `slices.json` validation requires it); consumers wait for the provider's release, not for each other; the ship card carries the compatibility notes. Proof run at machine level (`ShipOrder`: lib, then app1, then app2), not as a three-repo replay, to save time; the two-repo replays of P6-01 and P6-05 cover the hook path |
 | P6-07 | live, with P5-09 | | shared library with two consumers |
+
+### Phases 5 and 6: code closed 2026-12-08 ~13:40Z; live runs (P5-09, P6-07) wait for the operator's spend cap
+
+577 tests green on 3.14 and 3.11. Code tasks: Phase 5 about 153 min against 270 budgeted, Phase 6 about 95 min against 210 (both without their live runs). Replay covers each exit in part: a 12-task feature end to end through the hooks in 6 touches; grants, restart args and stop conditions; a forced rotation moving the lease with a ledger-only summary; a lib-then-app feature with the other work tree guarded; obligations acknowledged, armed beyond, discharged by consumer search; provider first with merge, squash and rebase seen after a fetch; ship order lib, app1, app2.
+
+Not yet shown: the live exits. Phase 5's is "a 12-task feature runs as two grants with the main session growing by less than 2k tokens per slice, and a forced rotation resumes correctly from the ledger alone"; Phase 6's is the shared library with two consumers live. Both need a driven terminal session with Opus planner/reviewer and Haiku builder/judge; estimate 60-90 min of driving and 5-15 USD together.
+
+Carried forward from Phases 5 and 6:
+- `Where` for several repos on one plan card and parallel `janus prepare` (P5-10's two-repo proof): multi-repo plan cards ask only for the slice's own repo.
+- The byte-counter fallback for the context sensor.
+- The intake card's `Where` default for features is not carried to the plan card.
+- The pin question after an automatic release confirmation (spec 6.2: "the pin question alone stays"): not asked; `Released` vs `Released, no pin change needed` is recorded only when answered by hand.
+- The ship card's compatibility notes are on the card, not in the drafted commit message.
+- `CronDelete`/`CronList` in a bound session; payload fixtures for the peer handback prompt; strong-tier count caps and `economy_only` routing; a harder builder calibration set with fences and the stop hook in the loop (all from Phase 3, still open).
+- Two commits each cover two tasks (P6-02/P6-03, P6-04/P6-05): shared module or shared machine changes.
