@@ -87,8 +87,9 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
                     previous=None, owns=[], new=[])
     elif t["role"] == "reviewer":
         from janus import planning
+        kind = (state["orders"].get(tok) or {}).get("kind") or "challenge"
         spec.update(planning.reviewer_spec(home, state, tok, draft_dir(home, tok),
-                                           home.feature(state["slug"]).dir))
+                                           home.feature(state["slug"]).dir, kind=kind))
     if t["role"] in ("planner", "reviewer") and state.get("stage") in machine.F_STAGES:
         spec["worktree"] = "none yet; read code at the base with janus show / janus grep"
     try:

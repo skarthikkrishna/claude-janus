@@ -220,7 +220,7 @@ def run(environ, home, L, tok, payload):
         return park()
 
     if status != "done":
-        return finish(lambda s: machine.order_done(s, tok, status=status))
+        return finish(lambda s: machine.order_done(s, tok, status=status, note=note or ""))
 
     # 4. checks, on the reconciled tree
     rec = checks.approved(home, ctx["repo"])
@@ -459,7 +459,7 @@ def role_run(environ, home, L, tok, payload, role):
         out = {k: doc[k] for k in ("note", "evidence") if k in doc}
         if kind in ("design", "design_delta"):  # 6.2: the first design sizes the feature
             out.update(design_size(home.feature(st["slug"]).dir))
-        if kind == "challenge":  # 10 steps 3-6: one round, usually one card
+        if kind in ("challenge", "decision"):  # 10 steps 3-6: one round, usually one card
             card, record = challenge_card(home, st)
             out["card"] = card
             if card is None and record and (record["auto"] or record["delegated"]):
@@ -476,19 +476,23 @@ def challenge_card(home, st):
     fdir = home.feature(st["slug"]).dir
     try:
         items = json.loads((fdir / "items.json").read_text(encoding="utf-8"))
-        spec = (fdir / "spec.md").read_text(encoding="utf-8")
     except (OSError, ValueError):
         return None, None
+    try:
+        spec = (fdir / "spec.md").read_text(encoding="utf-8")
+    except OSError:
+        spec = ""  # the small path has no spec
     texts = {}
     for line in spec.splitlines():
         m = drafts.REQ_LINE.match(line)
         if m:
             texts[m.group(1)] = line.strip()
-    scope = "s0" if st["stage"] == "spec" else "s%d" % st.get("slice", 1)
+    scope = "s0" if st["stage"] in ("spec", "build") else "s%d" % st.get("slice", 1)
     rounds = store.read_json(fdir / "rounds.json", "rounds") or {"rounds": {}}
     previous = rounds["rounds"].get(scope)
     card, record = pushback.compose(
-        items, closed={r["topic"] for r in st.get("rulings") or []},
+        items, closed={r["topic"] for r in st.get("rulings") or []
+                       if not r.get("undone") and not r.get("superseded_by")},
         delegation_reversible=(st.get("delegation") or "").startswith("Decide"),
         previous_anchors=previous, anchor_text=lambda a: texts.get(a, object()))
     rounds["rounds"][scope] = {it["anchor"]: texts.get(it["anchor"]) for it in items}

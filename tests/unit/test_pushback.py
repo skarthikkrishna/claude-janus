@@ -150,3 +150,17 @@ class Round(unittest.TestCase):
         self.assertEqual(len(q[0]["detail"]["questions"]), 2)
         r, q = pushback.rulings_from(d, {"Q3": "Cap at 3"}, "Cap at 3")  # Q2 and More unanswered
         self.assertEqual([x["header"] for x in q[0]["detail"]["questions"]], ["Q1", "More"])
+
+
+class Metrics(unittest.TestCase):
+    def test_counts(self):
+        import tempfile, os
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "challenge-s0.json"), "w") as f:
+            json.dump({"asked": ["a", "b"], "demoted": 1, "dropped": [{"topic": "x"}]}, f)
+        st = {"rulings": [{"origin": "operator", "answer": "B", "recommended": "A"},
+                          {"origin": "operator", "answer": "A", "recommended": "A"},
+                          {"origin": "auto"}, {"origin": "delegated", "undone": True}]}
+        m = pushback.metrics(d, st)
+        self.assertEqual(m, {"asked": 2, "demoted": 1, "dropped": 1, "auto-ruled": 1, "delegated": 1,
+                             "accepted": 0, "overridden": 1, "undone": 1})

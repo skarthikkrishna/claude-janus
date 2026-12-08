@@ -126,6 +126,7 @@ TABLE = {
     ("build", "card:Adopt my edit"): {"build"},
     ("build", "card:Exclude it"): {"build"},
     ("build", "change_note"): {"build"},
+    ("build", "card:challenge"): {"build"},  # a needs_decision ruled: builder n+1
     # feature path (6.2) through the plan card
     (None, "intake_feature"): {"spec"},
     # a role's result recorded while parked, or in build (the judge's goes through
@@ -218,15 +219,23 @@ def apply(state, ev):
         if d.get("approved"):  # 9.3: approved artifacts are re-hashed at every release
             state.setdefault("approved", {}).update(d["approved"])
         if d["gate"] == "challenge":
-            state.setdefault("rulings", []).extend(
-                dict(r, scope=d.get("scope")) for r in d.get("rulings") or [])
+            _record_rulings(state, d.get("rulings"), d.get("scope"))
         if d["gate"] == "recover":
             state["recover_choice"] = d.get("option")
         elif d["gate"] == "clean":
             state["clean_choice"] = d.get("option") if d.get("option") == CLEAN_LABELS[0] else None
     elif name == "rulings_recorded":
-        state.setdefault("rulings", []).extend(
-            dict(r, scope=d.get("scope")) for r in d.get("rulings") or [])
+        _record_rulings(state, d.get("rulings"), d.get("scope"))
+    elif name == "decision_undone":
+        for r in state.get("rulings") or []:
+            if r.get("id") == d["id"]:
+                r["undone"] = True
+        state["stale_tasks"] = sorted(set(state.get("stale_tasks") or []) | set(d.get("stale") or []))
+    elif name == "order_authorised" and d.get("kind") == "decision":
+        state["decision_note"] = d.get("note", "")
+        state["orders"][d["token"]] = {"status": "authorised", "agent": None, "kind": "decision",
+                                       "repo": d.get("repo"), "seq": ev.get("seq", state["seq"])}
+        state["authorised"] = d["token"]
     elif name == "order_authorised":
         state["orders"][d["token"]] = {"status": "authorised", "agent": None,
                                        "kind": d.get("kind"), "repo": d.get("repo"),
@@ -361,6 +370,20 @@ def apply(state, ev):
 
 
 RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings")
+
+
+def _record_rulings(state, rulings, scope):
+    """Decision records (4.6): each ruling gets an id; a later ruling on the same
+    topic supersedes the active one."""
+    have = state.setdefault("rulings", [])
+    for r in rulings or []:
+        r = dict(r, scope=scope, id="d%d" % (len(have) + 1))
+        for old in have:
+            if old.get("topic") == r.get("topic") and not old.get("undone") and \
+                    not old.get("superseded_by"):
+                old["superseded_by"] = r["id"]
+                r["supersedes"] = old["id"]
+        have.append(r)
 FOLD = Fold("machine/1", initial, apply)
 
 
@@ -480,13 +503,15 @@ def release_order(state, tok, agent_id):
 
 
 def order_done(state, tok, *, status, checks_green=False, reconciled=False, files=0, lines=0,
-               evidence=None):
+               evidence=None, note=""):
     """The stop pipeline's verdict for the S task (spec 8.4, 6.1). `evidence` (the
     evaluated tree, diff size) rides on task_done for the diff card."""
     _require_stage(state, "build")
     o = state["orders"].get(tok)
     if not o or o["status"] != "released":
         raise Refused("order %s is not live" % tok)
+    if _role_of(tok) != "builder":
+        raise Refused("order %s is not a builder's" % tok)
     done = event("order_completed", {"token": tok, "status": status})
     if status == "done":
         if not (checks_green and reconciled):
@@ -497,6 +522,8 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
         after = apply(_copy(state), done)
         if after["needs"] >= MAX_NEEDS:
             return [done] + park(after, "resize")
+        if status == "needs_decision":  # 10: a small reviewer order makes it one item
+            return [done] + _decision_order(after, note)
         return [done] + park(after, status)
     if status in ("test_defect", "env_blocked", "turn_cap", "wrong_output"):
         return [done] + park(state, status)
@@ -610,6 +637,8 @@ def judge_done(state, tok, *, verdict, note="", evidence=None, demoted=False):
         raise Refused("order %s is not live" % tok)
     if verdict not in ("approve", "reject", "concern"):
         raise Refused("unknown verdict %r" % verdict)
+    if _role_of(tok) != "judge":
+        raise Refused("order %s is not a judge's" % tok)
     vd = {"token": tok, "verdict": verdict, "note": note, "demoted": demoted}
     if verdict in ("approve", "concern"):
         vd["stage"] = "diff_review"
@@ -650,6 +679,19 @@ def role_done(state, tok, *, status, data=None):
     done = event("order_completed", dict(data or {}, token=tok, status=status))
     if status in ("turn_cap", "wrong_output") and state["park"] is None:
         return [done] + park(state, status)
+    if state["stage"] == "build" and state["park"] is None and o.get("kind") == "decision" \
+            and status == "done":
+        after = apply(_copy(state), done)
+        card = (data or {}).get("card") or {}
+        if card.get("labels"):
+            return [done, _issue(after, "challenge", kind="challenge", labels=card["labels"],
+                                 detail=card.get("detail"))]
+        rulings = (data or {}).get("rulings") or []
+        rec = event("rulings_recorded", {"scope": "s0", "rulings": rulings})
+        return [done, rec] + _builder_after_ruling(apply(_copy(after), rec), rulings)
+    if state["stage"] == "build" and state["park"] is None and o.get("kind") == "decision" \
+            and status == "needs_context":
+        return [done] + park(apply(_copy(state), done), "needs_decision")
     if state["stage"] in F_STAGES and state["park"] is None and o.get("kind") in FEATURE_KINDS:
         after = apply(_copy(state), done)
         if status == "needs_context":
@@ -877,6 +919,10 @@ def current_gate(state):
                                                             "voided"):
                 return g
         return None
+    if state["stage"] == "build" and \
+            state["cards"].get("challenge", {}).get("status") in ("issued", "shown", "unanswered",
+                                                                  "voided"):
+        return "challenge"  # a builder's needs_decision, as a question (10)
     if state["stage"] == "build" and \
             state["cards"].get("hand_edit", {}).get("status") in ("issued", "shown", "unanswered"):
         return "hand_edit"
@@ -1273,7 +1319,60 @@ def _on_challenge(state, option):
         detail = dict(nxt["detail"], next_cards=queue[1:])
         return [passed, _issue(after, "challenge", kind="challenge", labels=nxt["labels"],
                                detail=detail)]
+    if state["stage"] == "build":
+        return [passed] + _builder_after_ruling(after, rulings)
     return [passed] + _role_order(after, _redraft_kind(state))
+
+
+def _decision_order(state, note):
+    """10: the builder's needs_decision note becomes one reviewer item."""
+    prefix = "%s.s0.t01.r" % state["feature"]
+    n = 1 + sum(1 for t in state["orders"] if t.startswith(prefix))
+    return [event("order_authorised", {"token": prefix + str(n), "kind": "decision",
+                                       "repo": state.get("repo"), "note": (note or "")[:1200]})]
+
+
+def _builder_after_ruling(state, rulings):
+    """The ruling goes to builder attempt n+1 as its note."""
+    text = "; ".join("%s: %s" % (r.get("topic"), r.get("answer")) for r in rulings) or \
+        "no ruling was needed"
+    n = state["attempt"] + 1
+    ev = event("changes_requested", {"attempt": n, "stage": "build", "by": "janus",
+                                     "note": ("the operator decided: %s" % text)[:1000]})
+    return [ev] + _enter(apply(_copy(state), ev), "build", n)
+
+
+def undo_decision(state, did, consumers=()):
+    """`undo <id>` after its confirm card (7.5): the decision is withdrawn, its topic
+    reopens, and exactly the tasks that consume the topic are marked stale (4.6)."""
+    _require_live(state)
+    r = next((r for r in state.get("rulings") or [] if r.get("id") == did), None)
+    if r is None:
+        raise Refused("no decision %s" % did)
+    if r.get("undone"):
+        raise Refused("decision %s is already undone" % did)
+    if r.get("superseded_by"):
+        raise Refused("decision %s was superseded by %s; undo that one" % (did, r["superseded_by"]))
+    return [event("decision_undone", {"id": did, "topic": r.get("topic"),
+                                      "stale": sorted(set(consumers))})]
+
+
+def open_topics(state):
+    """Topics with no active ruling that the feature still needs decided: undone
+    decisions, and a builder's needs_decision question while its card is pending."""
+    active = {r.get("topic") for r in state.get("rulings") or []
+              if not r.get("undone") and not r.get("superseded_by")}
+    out = {r.get("topic") for r in state.get("rulings") or [] if r.get("undone")} - active
+    c = state["cards"].get("challenge") or {}
+    if c.get("status") in ("issued", "shown", "unanswered", "voided"):
+        out |= {q.get("topic") for q in (c.get("detail") or {}).get("questions") or []
+                if q.get("topic")}
+    return out
+
+
+def blocked_by(state, task):
+    """4.6: an open question blocks only the tasks that consume its topic."""
+    return sorted(set(task.get("consumes_topics") or ()) & open_topics(state))
 
 
 def _on_spec(state, option):

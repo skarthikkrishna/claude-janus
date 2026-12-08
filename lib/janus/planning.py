@@ -176,10 +176,23 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
                       "(or \"needs_context\" with what is missing), then stop." % draft}
 
 
-def reviewer_spec(home, state, tok, draft, feature_dir):
-    """DO and FINISH for a reviewer's challenge order (spec 10)."""
+def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
+    """DO and FINISH for a reviewer's challenge order (spec 10), or for turning a
+    builder's needs_decision note into one item."""
     from janus import pushback
     repo = state.get("repo") or "?"
+    if kind == "decision":
+        do = ("A builder working on this change stopped because it needs a decision. The change: "
+              "%s. The builder's note: %s. Turn it into exactly one item the operator can rule on: "
+              "%s. Anchor it to a path:line in the work tree's base. Read code at the base with "
+              "`janus show %s <path>:<from>-<to>`." % ((state.get("text") or "")[:600],
+                                                      (state.get("decision_note") or "(none)")[:1200],
+                                                      pushback.ITEM_SHAPE, repo))
+        return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
+                "done_when": "items.json with one item in your draft directory passes janus's "
+                             "validation when you stop",
+                "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": "
+                          "\"...\"}, then stop." % draft}
     if state["stage"] == "spec":
         what = "the spec at %s/spec.md" % feature_dir
     else:

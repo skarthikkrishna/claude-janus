@@ -233,7 +233,8 @@ def compose(items, *, closed=(), delegation_reversible=False, previous_anchors=N
     (closed topic, unchanged anchor in a later round), ruled automatically (P2, by
     recommendation), delegated (standing delegation over reversible items), and the
     cards to show, the first being the one issued now; the rest ride in its detail."""
-    record = {"dropped": [], "auto": [], "delegated": [], "asked": [], "behind": []}
+    record = {"dropped": [], "auto": [], "delegated": [], "asked": [], "behind": [],
+              "demoted": sum(1 for it in items if it.get("demoted_from"))}
     live = []
     for it in items:
         if it["topic"] in closed:
@@ -284,7 +285,7 @@ def rulings_from(detail, answers, option):
         elif ans in q["options"]:
             rulings.append({"topic": q["topic"], "anchor": q["anchor"], "answer": ans,
                             "origin": "operator", "reversible": q.get("reversible", True),
-                            "question": q["question"][:300]})
+                            "question": q["question"][:300], "recommended": q.get("recommended")})
         else:
             unanswered.append(q)
     rulings += list(detail.get("auto") or []) + list(detail.get("delegated") or [])
@@ -306,3 +307,27 @@ def rulings_from(detail, answers, option):
                                     "behind": detail.get("behind") if more is None else [],
                                     "go_through": detail.get("go_through") if more is None else []}})
     return rulings, queue
+
+
+def metrics(feature_dir, state):
+    """4.6 per feature: asked, demoted, dropped, auto-ruled, delegated, accepted,
+    overridden (the operator chose other than the recommendation), undone."""
+    import glob
+    import os
+    asked = demoted = dropped = 0
+    for p in sorted(glob.glob(os.path.join(os.fspath(feature_dir), "challenge-*.json"))):
+        try:
+            with open(p, encoding="utf-8") as f:
+                rec = json.load(f)
+        except (OSError, ValueError):
+            continue
+        asked += len(rec.get("asked") or [])
+        demoted += int(rec.get("demoted") or 0)
+        dropped += len(rec.get("dropped") or [])
+    rs = state.get("rulings") or []
+    count = lambda origin: sum(1 for r in rs if r.get("origin") == origin)  # noqa: E731
+    return {"asked": asked, "demoted": demoted, "dropped": dropped, "auto-ruled": count("auto"),
+            "delegated": count("delegated"), "accepted": count("accepted"),
+            "overridden": sum(1 for r in rs if r.get("origin") == "operator" and r.get("recommended")
+                              and r.get("answer") != r.get("recommended")),
+            "undone": sum(1 for r in rs if r.get("undone"))}

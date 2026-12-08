@@ -92,7 +92,6 @@ class Base(unittest.TestCase):
 class Statuses(Base):
     def test_each_builder_status_parks_with_its_card(self):
         want = {"needs_context": ["Retry with a note", "Abandon"],
-                "needs_decision": ["Retry with a note", "Abandon"],
                 "test_defect": ["Unlock the named tests for this task", "Retry with a note", "Abandon"],
                 "env_blocked": ["Re-run setup", "Edit the recipe", "Abandon"]}
         for status, labels in want.items():
@@ -102,6 +101,15 @@ class Statuses(Base):
                 st = self.st()
                 self.assertEqual(st["park"]["reason"], status)
                 self.assertEqual(self.labels(), labels)
+
+
+    def test_needs_decision_goes_to_a_reviewer_item(self):
+        """P3-05 (spec 6.3, 10): no park; a reviewer order turns the note into one item."""
+        self.builder(status="needs_decision")
+        st = self.st()
+        self.assertIsNone(st["park"])
+        tok = st["authorised"]
+        self.assertEqual((tok.rsplit(".", 1)[1][:1], st["orders"][tok]["kind"]), ("r", "decision"))
 
 
 class CheckFailed(Base):

@@ -482,6 +482,57 @@ class FeaturePath(unittest.TestCase):
             s.do(machine.role_done, tok, status="done", data={})
 
 
+class Decisions(unittest.TestCase):
+    """P3-05: needs_decision through a reviewer item; decision records; undo; blocking."""
+
+    def to_build(self):
+        s = start()
+        s.do(machine.prepared, repo="app", ok=True)
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag1")
+        return s, tok
+
+    def test_needs_decision_becomes_a_question_then_builder_two(self):
+        s, tok = self.to_build()
+        s.do(machine.order_done, tok, status="needs_decision", note="which date format?")
+        r = s.state["authorised"]
+        self.assertEqual((r, s.state["orders"][r]["kind"]), ("f1.s0.t01.r1", "decision"))
+        self.assertEqual(s.state["decision_note"], "which date format?")
+        s.do(machine.release_order, r, "ag2")
+        q = {"header": "Q1", "question": "Date format?", "options": ["ISO", "US", "You decide"],
+             "topic": "date-format", "anchor": "src/a.py:3", "recommended": "ISO", "reversible": True}
+        s.do(machine.role_done, r, status="done",
+             data={"card": {"labels": q["options"], "detail": {"questions": [q]}}})
+        self.assertEqual(machine.current_gate(s.state), "challenge")
+        self.assertEqual(machine.open_topics(s.state), {"date-format"})
+        s.answer("You decide")
+        self.assertEqual(s.state["authorised"], "f1.s0.t01.b2")
+        self.assertIn("date-format: ISO", s.state["change_note"])
+        self.assertEqual(s.state["rulings"][0]["origin"], "delegated")
+        self.assertEqual(machine.open_topics(s.state), set())
+
+    def test_supersession_undo_and_blocking(self):
+        s = Sim()
+        s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app")
+        s.do(lambda st: [ledger.event("rulings_recorded", {"scope": "s0", "rulings": [
+            {"topic": "retry", "answer": "3"}, {"topic": "auth", "answer": "jwt"}]})])
+        s.do(lambda st: [ledger.event("rulings_recorded", {"scope": "s1", "rulings": [
+            {"topic": "retry", "answer": "5"}]})])
+        rs = s.state["rulings"]
+        self.assertEqual([r["id"] for r in rs], ["d1", "d2", "d3"])
+        self.assertEqual((rs[0]["superseded_by"], rs[2]["supersedes"]), ("d3", "d1"))
+        with self.assertRaises(Refused):
+            s.do(machine.undo_decision, "d1")  # superseded: undo the newer one
+        tasks = [{"id": "t01", "consumes_topics": ["retry"]}, {"id": "t02", "consumes_topics": ["auth"]},
+                 {"id": "t03"}]
+        consumers = [t["id"] for t in tasks if "retry" in t.get("consumes_topics", [])]
+        s.do(machine.undo_decision, "d3", consumers)
+        self.assertEqual(s.state["stale_tasks"], ["t01"])  # exactly the consumers
+        self.assertEqual([machine.blocked_by(s.state, t) for t in tasks], [["retry"], [], []])
+        with self.assertRaises(Refused):
+            s.do(machine.undo_decision, "d3")
+
+
 class PropertyTest(unittest.TestCase):
     OPTIONS = ["Approve", "Approve and commit", "Request changes", "Park", "Not now",
                "Resume", "Abandon", None, "[No preference]", "free text", "Try again",
@@ -490,8 +541,8 @@ class PropertyTest(unittest.TestCase):
                "Re-run", "Roll back the task", "Acknowledge", "Approve and run to ship prep",
                "Approve and run this slice", "Approve, stepwise", "Use the cache", "You decide"]
     CHALLENGE = ["Use the cache", "Fail closed", "You decide", "Accept all recommendations"]
-    STATUSES = ["done", "done", "done", "needs_context", "needs_decision", "test_defect",
-                "turn_cap", "bogus"]
+    STATUSES = ["done", "done", "done", "needs_context", "needs_decision", "needs_decision",
+                "test_defect", "turn_cap", "bogus"]
 
     def random_cause(self, rng, st):
         """Mostly plausible causes (the current card's labels, the live token),
@@ -513,7 +564,8 @@ class PropertyTest(unittest.TestCase):
                   "reconciled": rng.random() < .9, "files": rng.randrange(8),
                   "lines": rng.randrange(200)})),
             (4, ("judge_done", machine.judge_done, ((live or [tok])[0],),
-                 {"verdict": rng.choice(["approve", "concern", "reject", "reject", "bogus"]),
+                 {"verdict": rng.choice(["approve", "concern", "reject", "reject", "reject", "bogus"]
+                                        + ["reject"] * 4 * st.get("judge_rejects", 0)),
                   "note": "n", "evidence": [{"command": "x"}]})),
             (2, ("commit_seen", machine.commit_seen, (), {"repo": "app", "commit": "c%d" % rng.randrange(3),
                  "tree_matches": rng.random() < .6,
@@ -545,6 +597,15 @@ class PropertyTest(unittest.TestCase):
                                   if rng.random() < .8 else {}))})),
             (.3, ("park", machine.park, (rng.choice(["operator_stop", "denials", "nope"]),), {})),
         ]
+        if live:  # the live order's own stop is the likely next cause
+            role = machine._role_of(live[0])
+            boost = {"builder": ("order_done",), "judge": ("judge_done",)}.get(role, ("role_done",))
+            causes = [(w * (4 if c[0] in boost else 1), c) for w, c in causes]
+        elif st["authorised"] and not st["park"]:
+            causes = [(w * (3 if c[0] == "release" else 1), c) for w, c in causes]
+        if st["park"] and st["park"]["reason"] in machine.SHIP_PARKS:
+            causes = [(w * (4 if c[0] in ("commit_seen", "commit_detected") else 1), c)
+                      for w, c in causes]
         if st.get("size") in ("feature", "M", "L"):  # the feature path's own causes
             mine = ("show", "answer", "reissue", "release", "role_done", "change_note", "park")
             causes = [(w * (3 if c[0] in ("release", "role_done") else 1), c)
@@ -556,9 +617,11 @@ class PropertyTest(unittest.TestCase):
 
     def test_random_sequences_keep_the_invariants(self):
         seen_rows = set()
-        for seed in range(1500):
+        # 1,000 small-path runs, then 700 feature-path runs (seeds kept apart so
+        # adding causes to one path does not starve the other's rows)
+        for seed in range(1700):
             rng = random.Random(seed)
-            if rng.random() < .45:  # the feature path (6.2)
+            if seed >= 1000:  # the feature path (6.2)
                 s = Sim()
                 s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app",
                      preset=rng.choice(["standard", "strict", "prototype"]))
@@ -577,8 +640,31 @@ class PropertyTest(unittest.TestCase):
                 self.check(seed, name, before, s, evs, seen_rows)
                 if s.state["stage"] in machine.TERMINAL:
                     break
+        self.directed(seen_rows)
         missing = set(machine.TABLE) - seen_rows
         self.assertEqual(missing, set(), "rows never exercised")
+
+    def directed(self, seen_rows):
+        """Rows the random walk reaches too rarely to rely on, walked on purpose and
+        checked the same way: two judge rejects under strict, then Accept as is."""
+        s = start(preset="strict")
+
+        def step(name, guard, *a, **kw):
+            before = copy.deepcopy(s.state)
+            self.check("directed", name, before, s, s.do(guard, *a, **kw), seen_rows)
+        step("prepared", machine.prepared, repo="app", ok=True)
+        for n in (1, 2):
+            tok = s.state["authorised"]
+            step("release", machine.release_order, tok, "ag")
+            step("order_done", machine.order_done, tok, status="done", checks_green=True,
+                 reconciled=True, files=1, lines=2)
+            j = s.state["authorised"]
+            step("release", machine.release_order, j, "ag")
+            step("judge_done", machine.judge_done, j, verdict="reject", note="n",
+                 evidence=[{"command": "x"}])
+        self.assertEqual(s.state["park"]["reason"], "judge_reject")
+        s.do(machine.show_card, "tuD")
+        step("answer", machine.answer_card, "tuD", "Accept as is")
 
     def check(self, seed, name, before, s, evs, seen_rows):
         st, ctx = s.state, (seed, name, [e["ev"] for e in evs])

@@ -25,7 +25,9 @@ def build_parser():
     d = sub.add_parser("doctor", help="check the installation and the state home")
     d.add_argument("--rebaseline", action="store_true",
                    help="record each registered main checkout as the footprint baseline")
-    sub.add_parser("status", help="open features, their stage and next action")
+    st = sub.add_parser("status", help="open features, their stage and next action")
+    st.add_argument("--pushback", metavar="FEATURE",
+                    help="the feature's pushback numbers (asked, demoted, dropped, ...)")
     for name, text in (("next", "the single legal next action"), ("card", "the pending card")):
         p = sub.add_parser(name, help=text)
         p.add_argument("feature")
@@ -78,6 +80,20 @@ def cmd_status(environ, out):
             pending = act.text if act.who == "main" or "card" in act.text else None
     out.write(render.status_text(features, home.path.name,
                                  lambda st: machine.next_action(st).text, pending=pending))
+    return 0
+
+
+def cmd_pushback(environ, out, slug):
+    """4.6: without these numbers nobody can tell a strict reviewer from a noisy one."""
+    from janus import pushback
+    home = _home(environ)
+    try:
+        st = _state(home, slug)
+    except LookupError:
+        out.write("janus: no feature %s\n" % slug)
+        return 1
+    m = pushback.metrics(home.feature(slug).dir, st)
+    out.write("pushback for %s: %s\n" % (slug, ", ".join("%s %d" % kv for kv in m.items())))
     return 0
 
 
@@ -146,6 +162,8 @@ def main(argv=None, environ=None, out=None, err=None):
     if not ok:
         err.write("janus: %s\n" % why)
         return EXIT_HOOKS
+    if args.verb == "status" and args.pushback:
+        return cmd_pushback(environ, out, args.pushback)
     if args.verb == "status":
         return cmd_status(environ, out)
     if args.verb == "next":

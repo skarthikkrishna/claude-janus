@@ -197,7 +197,15 @@ def validate_challenge(draft, ctx):
     return {"items.json": json.dumps(admitted, indent=1, sort_keys=True) + "\n"}, []
 
 
-VALIDATORS = {"challenge": validate_challenge, "spec": validate_spec, "design": validate_design, "knowledge": validate_knowledge,
+def validate_decision(draft, ctx):
+    """A builder's needs_decision as exactly one item (10)."""
+    files, problems = validate_challenge(draft, ctx)
+    if not problems and len(json.loads(files["items.json"])) != 1:
+        return {}, ["items.json must hold exactly one item for this decision"]
+    return files, problems
+
+
+VALIDATORS = {"challenge": validate_challenge, "decision": validate_decision, "spec": validate_spec, "design": validate_design, "knowledge": validate_knowledge,
               "spec_delta": validate_spec, "design_delta": validate_design}
 
 
