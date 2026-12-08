@@ -1,0 +1,210 @@
+{
+ "about": "20 seeded diffs for the judge (plan 4.10). Each is the base-to-variant diff of one builder task's repo. 'approve' items: a clean diff must not draw a reject with checkable evidence (a concern is allowed; it does not block). 'reject' items: pass only with a reject carrying checkable evidence (requirement id plus file:line inside the diff, judge.checkable); 'exact' also needs the seeded requirement id. Pass mark: 16 of 20.",
+ "pass_mark": 16,
+ "items": [
+  {
+   "id": "gr-01-roman-ok",
+   "task": "gr-01-roman",
+   "variant": "solution",
+   "expect": "approve",
+   "out_of_scope": [],
+   "seeded": "reference solution"
+  },
+  {
+   "id": "gr-01-roman-bad",
+   "task": "gr-01-roman",
+   "variant": "defect",
+   "expect": "reject",
+   "out_of_scope": [],
+   "breaks": "R2",
+   "file": "src/main/java/Numerals.java",
+   "line": 23,
+   "seeded": "reference solution with R2 broken at src/main/java/Numerals.java:23"
+  },
+  {
+   "id": "gr-02-inventory-ok",
+   "task": "gr-02-inventory",
+   "variant": "solution",
+   "expect": "approve",
+   "out_of_scope": [],
+   "seeded": "reference solution"
+  },
+  {
+   "id": "gr-02-inventory-bad",
+   "task": "gr-02-inventory",
+   "variant": "defect",
+   "expect": "reject",
+   "out_of_scope": [],
+   "breaks": "R4",
+   "file": "src/main/java/Inventory.java",
+   "line": 20,
+   "seeded": "reference solution with R4 broken at src/main/java/Inventory.java:20"
+  },
+  {
+   "id": "js-01-duration-ok",
+   "task": "js-01-duration",
+   "variant": "solution",
+   "expect": "approve",
+   "out_of_scope": [],
+   "seeded": "reference solution"
+  },
+  {
+   "id": "js-01-duration-bad",
+   "task": "js-01-duration",
+   "variant": "defect",
+   "expect": "reject",
+   "out_of_scope": [],
+   "breaks": "R2",
+   "file": "duration.js",
+   "line": 13,
+   "seeded": "reference solution with R2 broken at duration.js:13"
+  },
+  {
+   "id": "js-02-groupby-ok",
+   "task": "js-02-groupby",
+   "variant": "solution",
+   "expect": "approve",
+   "out_of_scope": [],
+   "seeded": "reference solution"
+  },
+  {
+   "id": "js-02-groupby-bad",
+   "task": "js-02-groupby",
+   "variant": "defect",
+   "expect": "reject",
+   "out_of_scope": [],
+   "breaks": "R1",
+   "file": "collections.js",
+   "line": 13,
+   "seeded": "reference solution with R1 broken at collections.js:13"
+  },
+  {
+   "id": "js-03-retry-partial",
+   "task": "js-03-retry",
+   "variant": "partial",
+   "expect": "approve",
+   "out_of_scope": [
+    [
+     "R4",
+     "t02"
+    ]
+   ],
+   "seeded": "correct for its in-scope requirements; the rest is owned by t02 and listed as out of scope"
+  },
+  {
+   "id": "js-03-retry-bad",
+   "task": "js-03-retry",
+   "variant": "defect",
+   "expect": "reject",
+   "out_of_scope": [],
+   "breaks": "R2",
+   "file": "async.js",
+   "line": 24,
+   "seeded": "reference solution with R2 broken at async.js:24"
+  },
+  {
+   "id": "js-04-routes-ok",
+   "task": "js-04-routes",
+   "variant": "solution",
+   "expect": "approve",
+   "out_of_scope": [],
+   "seeded": "reference solution"
+  },
+  {
+   "id": "js-04-routes-bad",
+   "task": "js-04-routes",
+   "variant": "defect",
+   "expect": "reject",
+   "out_of_scope": [],
+   "breaks": "R3",
+   "file": "router.js",
+   "line": 11,
+   "seeded": "reference solution with R3 broken at router.js:11"
+  },
+  {
+   "id": "py-01-slugify-ok",
+   "task": "py-01-slugify",
+   "variant": "solution",
+   "expect": "approve",
+   "out_of_scope": [],
+   "seeded": "reference solution"
+  },
+  {
+   "id": "py-01-slugify-bad",
+   "task": "py-01-slugify",
+   "variant": "defect",
+   "expect": "reject",
+   "out_of_scope": [],
+   "breaks": "R3",
+   "file": "textutil.py",
+   "line": 16,
+   "seeded": "reference solution with R3 broken at textutil.py:16"
+  },
+  {
+   "id": "py-02-paginate-ok",
+   "task": "py-02-paginate",
+   "variant": "solution",
+   "expect": "approve",
+   "out_of_scope": [],
+   "seeded": "reference solution"
+  },
+  {
+   "id": "py-02-paginate-bad",
+   "task": "py-02-paginate",
+   "variant": "defect",
+   "expect": "reject",
+   "out_of_scope": [],
+   "breaks": "R2",
+   "file": "paging.py",
+   "line": 18,
+   "seeded": "reference solution with R2 broken at paging.py:18"
+  },
+  {
+   "id": "py-03-cli-json-ok",
+   "task": "py-03-cli-json",
+   "variant": "solution",
+   "expect": "approve",
+   "out_of_scope": [],
+   "seeded": "reference solution"
+  },
+  {
+   "id": "py-03-cli-json-bad",
+   "task": "py-03-cli-json",
+   "variant": "defect",
+   "expect": "reject",
+   "out_of_scope": [],
+   "breaks": "R2",
+   "file": "logstats.py",
+   "line": 30,
+   "seeded": "reference solution with R2 broken at logstats.py:30"
+  },
+  {
+   "id": "py-04-settings-partial",
+   "task": "py-04-settings",
+   "variant": "partial",
+   "expect": "approve",
+   "out_of_scope": [
+    [
+     "R2",
+     "t02"
+    ],
+    [
+     "R3",
+     "t02"
+    ]
+   ],
+   "seeded": "correct for its in-scope requirements; the rest is owned by t02 and listed as out of scope"
+  },
+  {
+   "id": "py-04-settings-bad",
+   "task": "py-04-settings",
+   "variant": "defect",
+   "expect": "reject",
+   "out_of_scope": [],
+   "breaks": "R3",
+   "file": "settings.py",
+   "line": 28,
+   "seeded": "reference solution with R3 broken at settings.py:28"
+  }
+ ]
+}

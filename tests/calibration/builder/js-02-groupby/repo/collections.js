@@ -1,0 +1,17 @@
+// Collection helpers for report building.
+
+export function chunk(items, size) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+// groupBy(items, keyFn) -> Map from key to the items with that key, in input order.
+export function groupBy(items, keyFn) {
+  const groups = {};
+  for (const item of items) {
+    const key = keyFn(item);
+    (groups[key] = groups[key] || []).push(item);
+  }
+  return new Map(Object.entries(groups));
+}

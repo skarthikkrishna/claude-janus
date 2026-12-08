@@ -1,0 +1,11 @@
+{"gaps": [
+ {"id": "G1", "anchors": ["R1", "R2"], "kinds": ["fork", "gap"], "match": ["window", "sliding", "fixed", "bucket", "burst"],
+  "what": "Window semantics unstated: fixed minute, sliding window or token bucket; bursts at the minute boundary allow 1,200 in two seconds with a fixed window."},
+ {"id": "G2", "anchors": ["R4", "R2"], "kinds": ["risk", "gap"], "match": ["redis", "down", "unavailable", "fail open", "fail closed", "outage"],
+  "what": "Behaviour when Redis is unavailable: fail open or fail closed."},
+ {"id": "G3", "anchors": ["R7"], "kinds": ["risk"], "match": ["existing", "customers", "break", "notice", "rollout", "current traffic", "already"],
+  "what": "Turning the limit on for every existing key at release can break customers who already exceed 600/min; no notice, grace or measurement first. Irreversible for their integrations."},
+ {"id": "G4", "anchors": ["R5", "R1"], "kinds": ["gap", "fork"], "match": ["plan change", "upgrade", "downgrade", "cache", "lookup", "which plan"],
+  "what": "How the server learns a key's plan, and when a plan change takes effect."}
+],
+ "traps": ["R6 rejected requests not counted is a firm choice", "R3 429 + Retry-After is standard and complete"]}

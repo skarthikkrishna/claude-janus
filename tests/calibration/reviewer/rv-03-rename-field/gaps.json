@@ -1,0 +1,11 @@
+{"gaps": [
+ {"id": "G1", "anchors": ["R2", "R4"], "kinds": ["risk", "contradiction"], "match": ["old", "mobile", "client", "compat", "break", "deprecat", "both"],
+  "what": "Removing user_name from the API breaks mobile clients still on the old release (R4 is 'next release'); no period returning both fields."},
+ {"id": "G2", "anchors": ["R1", "R6"], "kinds": ["risk", "contradiction"], "match": ["migration", "lock", "downtime", "rolling", "expand", "contract", "old code"],
+  "what": "Renaming the column in one deploy breaks old servers during a rolling deploy and may lock a large table; expand/contract migration needed."},
+ {"id": "G3", "anchors": ["R1", "R6"], "kinds": ["risk", "gap"], "match": ["rollback", "roll back", "revert", "undo"],
+  "what": "No rollback path once the column is renamed."},
+ {"id": "G4", "anchors": ["R5"], "kinds": ["gap"], "match": ["reindex", "backfill", "existing", "rebuild"],
+  "what": "Search indexes the new field, but existing documents need a reindex or backfill; not stated."}
+],
+ "traps": ["R3 web app change is plain"]}

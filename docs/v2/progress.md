@@ -82,3 +82,15 @@ Paused about 04:15 UTC at the operator's request over token use. This session ha
 **Operator decision: continue inline.** No implementer sub-agents. At most a small reviewer per task, given only the diff and its spec section. Drive live runs directly (tmux capture of the last lines only).
 
 The first P1-24 run's two fixes were reviewed and committed (`ab2024e`). Run 2 was driven inline and PASSED.
+
+## Phase 2 calibration thread (started 2026-12-08 09:00Z, inline)
+
+Scope: P2-10, P2-11, adversarial review of the sets. P4-02 (edge expectation) needs P4-01's fixture generator, which does not exist yet, so it moves to Phase 4 with its own adversarial review there.
+
+Design choice: slice orders with pointers are not wired end to end until Phase 5 (the small path's order carries no code), so the harness compiles each builder order with the real `compiler.compile_order` and `compiler.inline` over blob-stamped pointers, and runs the builder role file's own body, tools, model and effort as a headless session with the order as its prompt. Fences are not in the loop; the harness counts commands that would have been denied (no `cd` prefix, git writes) so their turn cost is still measured.
+
+| Task | Budget | Actual | Notes |
+|---|---|---|---|
+| P2-10 | 60 min: (a) harness, format, dry set 20; (b) 10 builder tasks with reference solutions verified 25; (c) 20 judge diffs from the references 5; (d) 5 reviewer specs 10 | 15 min | `validate` green on all 10 tasks (base fails hidden tests, reference passes, defect fails); dry runs 10/10 and 20/20; replay test runs a 2-item dry set; full suite green |
+| P2-11 | 25 min wall; live spend cap 3 USD | | |
+| review | 15 min, one agent | | |

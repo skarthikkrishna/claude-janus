@@ -1,0 +1,17 @@
+{
+  "id": "js-02-groupby",
+  "lang": "js",
+  "summary": "Fix groupBy in collections.js: it turns every key into a string and reorders numeric keys.",
+  "requirements": {
+    "R1": "groupBy keeps each key exactly as keyFn returned it (1 and '1' are different keys; an object can be a key).",
+    "R2": "The Map's keys are in the order each key was first seen, and each group's items are in input order.",
+    "R3": "The input array is not modified; an empty input gives an empty Map."
+  },
+  "owns": ["collections.js"],
+  "new": ["test/groupby.test.js"],
+  "pointers": [{"path": "collections.js", "lines": [9, 17], "why": "the faulty function"}],
+  "checks": [{"id": "tests", "argv": ["node", "--test"]}],
+  "hidden": {"copy": {"hidden/zz_hidden.test.js": "test/zz_hidden.test.js"},
+             "argv": ["node", "--test", "test/zz_hidden.test.js"]},
+  "defect": {"breaks": "R1", "file": "collections.js", "line": 13}
+}

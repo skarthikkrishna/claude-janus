@@ -1,0 +1,10 @@
+plugins { id 'java' }
+
+// No test framework (the build runs offline): SelfTest is a plain main class
+// that throws on the first failed expectation.
+tasks.register('selfTest', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'SelfTest'
+}
+test.enabled = false
+check.dependsOn selfTest

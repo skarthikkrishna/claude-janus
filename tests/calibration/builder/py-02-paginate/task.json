@@ -1,0 +1,16 @@
+{
+  "id": "py-02-paginate",
+  "lang": "python",
+  "summary": "Fix page_slice in paging.py: pages are 1-based but it skips the first page.",
+  "requirements": {
+    "R1": "page_slice(items, page, size) returns the items of the 1-based page and whether a later page exists; page 1 starts at index 0; a page past the end returns ([], False).",
+    "R2": "A page below 1 raises PageError."
+  },
+  "owns": ["paging.py"],
+  "new": ["tests/test_page_slice.py"],
+  "pointers": [{"path": "paging.py", "lines": [14, 20], "why": "the faulty function"}],
+  "checks": [{"id": "tests", "argv": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]}],
+  "hidden": {"copy": {"hidden/test_zz_hidden.py": "tests/test_zz_hidden.py"},
+             "argv": ["python3", "-m", "unittest", "tests.test_zz_hidden"]},
+  "defect": {"breaks": "R2", "file": "paging.py", "line": 18}
+}

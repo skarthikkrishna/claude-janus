@@ -1,0 +1,17 @@
+{
+  "id": "js-01-duration",
+  "lang": "js",
+  "summary": "Add parseDuration to duration.js.",
+  "requirements": {
+    "R1": "Export parseDuration(text): text is one or more <integer><unit> parts with unit d, h, m or s (for example '1d2h', '90m'); it returns the total in seconds.",
+    "R2": "Anything else throws an Error: an empty string, a bare number, spaces anywhere, decimals, an unknown unit, trailing or leading junk, or a value that is not a string.",
+    "R3": "parseDuration(formatDuration(n)) === n for whole seconds n >= 0."
+  },
+  "owns": ["duration.js"],
+  "new": ["test/parse.test.js"],
+  "pointers": [{"path": "duration.js", "lines": [1, 10], "why": "the module to extend"}],
+  "checks": [{"id": "tests", "argv": ["node", "--test"]}],
+  "hidden": {"copy": {"hidden/zz_hidden.test.js": "test/zz_hidden.test.js"},
+             "argv": ["node", "--test", "test/zz_hidden.test.js"]},
+  "defect": {"breaks": "R2", "file": "duration.js", "line": 13}
+}
