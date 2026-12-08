@@ -148,6 +148,11 @@ TABLE = {
     ("design", "card:Approve, stepwise"): {"build"},
     ("design", "card:Request changes"): {"design"},
     ("design", "change_note"): {"design"},
+    # `scope: <text>` confirmed (7.5): back to the spec with a planner delta
+    ("spec", "scope"): {"spec"},
+    ("design", "scope"): {"spec"},
+    ("build", "scope"): {"spec"},
+    ("parked", "scope"): {"spec"},
 }
 
 PARK_REASONS = frozenset((
@@ -230,6 +235,8 @@ def apply(state, ev):
         for r in state.get("rulings") or []:
             if r.get("id") == d["id"]:
                 r["undone"] = True
+                if d.get("deferred"):
+                    r["deferred"] = True
         state["stale_tasks"] = sorted(set(state.get("stale_tasks") or []) | set(d.get("stale") or []))
     elif name == "order_authorised" and d.get("kind") == "decision":
         state["decision_note"] = d.get("note", "")
@@ -251,7 +258,7 @@ def apply(state, ev):
         if state["authorised"] == d["token"]:
             state["authorised"] = None
         state["recover_choice"] = None
-        if d["status"] in ("needs_decision", "needs_context"):
+        if d["status"] in ("needs_decision", "needs_context") and _role_of(d["token"]) == "builder":
             state["needs"] += 1
     elif name == "order_orphaned":
         state["orders"][d["token"]]["status"] = "orphaned"
@@ -313,6 +320,10 @@ def apply(state, ev):
         state["size"] = d["size"]
     elif name == "grant_given":
         state["grant"] = {k: d.get(k) for k in ("kind", "slice")}
+    elif name in ("grant_ended", "scope_changed"):
+        state["grant"] = None
+        if name == "scope_changed":
+            state["authorised"] = None  # an authorised order of the old scope is dropped
     elif name == "checkout_acknowledged":
         state["checkout_changed"] = []
     elif name == "artifact_changed" and d.get("reopened"):
@@ -369,7 +380,7 @@ def apply(state, ev):
     return state
 
 
-RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings")
+RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings", "existing")
 
 
 def _record_rulings(state, rulings, scope):
@@ -687,6 +698,11 @@ def role_done(state, tok, *, status, data=None):
             return [done, _issue(after, "challenge", kind="challenge", labels=card["labels"],
                                  detail=card.get("detail"))]
         rulings = (data or {}).get("rulings") or []
+        if not rulings:  # the item's topic was ruled before: tell the builder that ruling
+            had = [r for r in state.get("rulings") or [] if r.get("topic") in
+                   ((data or {}).get("existing") or ()) and not r.get("undone")
+                   and not r.get("superseded_by")]
+            return [done] + _builder_after_ruling(after, had)
         rec = event("rulings_recorded", {"scope": "s0", "rulings": rulings})
         return [done, rec] + _builder_after_ruling(apply(_copy(after), rec), rulings)
     if state["stage"] == "build" and state["park"] is None and o.get("kind") == "decision" \
@@ -725,8 +741,11 @@ def orphan_retry(state, tok):
     o = state["orders"].get(tok)
     if not o or o["status"] != "released":
         raise Refused("order %s is not live" % tok)
-    n = state["attempt"] + 1
     orphaned = event("order_orphaned", {"token": tok})
+    if o.get("kind") == "decision":  # the question is still open: ask the reviewer again
+        return [orphaned] + _decision_order(apply(_copy(state), orphaned),
+                                            state.get("decision_note", ""))
+    n = state["attempt"] + 1
     retry = event("changes_requested", {"attempt": n, "stage": "build", "by": "janus",
                                         "note": "the previous attempt was lost; start again"})
     after = apply(apply(_copy(state), orphaned), retry)
@@ -1310,7 +1329,7 @@ def _on_challenge(state, option):
     P3-04's follow-up cards; the spec card is issued only after them."""
     c = state["cards"]["challenge"]
     rulings, queue = pushback.rulings_from(c.get("detail") or {}, c.get("answers") or {}, option)
-    scope = "s0" if state["stage"] == "spec" else "s%d" % state["slice"]
+    scope = "s0" if state["stage"] in ("spec", "build") else "s%d" % state["slice"]
     passed = event("gate_passed", {"gate": "challenge", "option": option, "scope": scope,
                                    "rulings": rulings})
     after = apply(_copy(state), passed)
@@ -1357,6 +1376,58 @@ def undo_decision(state, did, consumers=()):
                                       "stale": sorted(set(consumers))})]
 
 
+def defer_decision(state, did):
+    """`defer <id>` after its confirm card: the topic stays open and blocks its
+    consumers until it is ruled again; nothing goes stale."""
+    _require_live(state)
+    r = next((r for r in state.get("rulings") or [] if r.get("id") == did), None)
+    if r is None or r.get("undone") or r.get("superseded_by"):
+        raise Refused("no active decision %s" % did)
+    return [event("decision_undone", {"id": did, "topic": r.get("topic"), "stale": [],
+                                      "deferred": True})]
+
+
+def stop_grant(state):
+    """`stop` (7.5): end the grant and park operator_stop. Always acts; fails safe."""
+    _require_live(state)
+    if state["park"] is not None:
+        raise Refused("already parked (%s)" % state["park"]["reason"])
+    out = [event("grant_ended", {"why": "stop"})] if state.get("grant") else []
+    return out + park(state, "operator_stop")
+
+
+def go(state):
+    """`go` (7.5): stepwise, authorise the next task; never crosses a gate."""
+    _require_live(state)
+    if (state.get("grant") or {}).get("kind") != "stepwise":
+        raise Refused("no stepwise grant is running")
+    raise Refused("the slice driver that authorises tasks arrives in Phase 5")
+
+
+def scope_change(state, text):
+    """`scope: <text>` after its confirm card (7.5): the grant ends, the approved spec
+    is re-opened, the stage goes back to spec and the planner gets a delta order."""
+    _require_live(state)
+    if state.get("size") == "S":
+        raise Refused("a small fix has no spec; abandon it and start a feature")
+    if live_orders(state):
+        raise Refused("an order is running; wait for it or type stop first")
+    text = (text or "").strip()
+    if not text:
+        raise Refused("the scope text is empty")
+    out = []
+    if state["park"] is not None:
+        out.append(event("resumed", {"reason": state["park"]["reason"], "stage": state["stage"],
+                                     "option": "scope"}))
+    out.append(event("scope_changed", {"text": text[:2000], "stage": "spec"}))
+    out.append(event("artifact_changed", {"name": "spec.md", "reopened": True}))
+    out.append(event("value_set", {"field": "change_note", "value": text[:2000]}))
+    after = state
+    for e in out:
+        after = apply(_copy(after), e)
+    return out + _role_order(after, "spec_delta", note=text[:2000])
+
+
 def open_topics(state):
     """Topics with no active ruling that the feature still needs decided: undone
     decisions, and a builder's needs_decision question while its card is pending."""
@@ -1365,8 +1436,11 @@ def open_topics(state):
     out = {r.get("topic") for r in state.get("rulings") or [] if r.get("undone")} - active
     c = state["cards"].get("challenge") or {}
     if c.get("status") in ("issued", "shown", "unanswered", "voided"):
-        out |= {q.get("topic") for q in (c.get("detail") or {}).get("questions") or []
-                if q.get("topic")}
+        d = c.get("detail") or {}
+        qs = list(d.get("questions") or [])
+        for card in list(d.get("next_cards") or []) + list(d.get("go_through") or []):
+            qs += (card.get("detail") or {}).get("questions") or []
+        out |= {q.get("topic") for q in qs + list(d.get("behind") or []) if q.get("topic")}
     return out
 
 

@@ -17,6 +17,16 @@ def user_prompt_submit(payload, ctx):
     text = session.parse_janus(payload.get("prompt"))
     if text is None:
         return _bound_prompt(payload, ctx)
+    if text.strip() == "leave":  # 7.6: a confirm card, refused while an order is live
+        lease = _lease(payload, ctx)
+        if lease and lease.get("state") == "active":
+            from janus import verbs
+            msg = verbs.leave_request(ctx.environ, lease, payload.get("session_id"))
+        else:
+            msg = "this session holds no active janus lease; nothing to leave"
+        d = Decision.block("janus: " + msg)
+        d.suppress = True
+        return d
     sid = paths.check_session(payload.get("session_id"))
     b = session.bind(ctx.environ, sid, text, cwd=payload.get("cwd"))
     from janus import intake, render
@@ -56,6 +66,14 @@ def _bound_prompt(payload, ctx):
     sid = payload.get("session_id")
     prompt = (payload.get("prompt") or "").strip()
     said = None
+    from janus import verbs  # 7.5: whole-message verbs, gated by provenance (7.4); a verb
+    # takes precedence over staging a note (type a longer sentence to say "stop" as a note)
+    if verbs.parse(prompt) is not None:
+        if verbs.parse(prompt)[0] != "stop":
+            cards.reissue_on_prompt(ctx.environ, lease, sid)  # 6.3: a prompt re-asks
+        routed = verbs.handle(ctx.environ, lease, payload)
+        if routed is not None:
+            return routed
     if not prompt.startswith("<"):  # platform-wrapped prompts stage and re-ask nothing
         from janus import ship
         seen = ship.detect(ctx.environ, lease, sid)  # 17.4: a commit on the feature branch

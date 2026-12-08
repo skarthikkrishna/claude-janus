@@ -587,6 +587,7 @@ class PropertyTest(unittest.TestCase):
             (2, ("commit_detected", machine.commit_detected, (), {"repo": "app",
                  "commit": "c%d" % rng.randrange(3), "tree": "t"})),
             (1, ("change_note", machine.stage_note, (rng.choice(["fix it", ""]),), {})),
+            (.5, ("scope", machine.scope_change, (rng.choice(["add retries", ""]),), {})),
             (4, ("role_done", machine.role_done, ((live or [tok])[0],),
                  {"status": rng.choice(["done", "done", "done", "needs_context", "turn_cap",
                                         "wrong_output", "bogus"]),
@@ -607,7 +608,8 @@ class PropertyTest(unittest.TestCase):
             causes = [(w * (4 if c[0] in ("commit_seen", "commit_detected") else 1), c)
                       for w, c in causes]
         if st.get("size") in ("feature", "M", "L"):  # the feature path's own causes
-            mine = ("show", "answer", "reissue", "release", "role_done", "change_note", "park")
+            mine = ("show", "answer", "reissue", "release", "role_done", "change_note", "park",
+                    "scope")
             causes = [(w * (3 if c[0] in ("release", "role_done") else 1), c)
                       for w, c in causes if c[0] in mine]
         return rng.choices([c for _, c in causes], weights=[w for w, _ in causes])[0]
@@ -665,6 +667,23 @@ class PropertyTest(unittest.TestCase):
         self.assertEqual(s.state["park"]["reason"], "judge_reject")
         s.do(machine.show_card, "tuD")
         step("answer", machine.answer_card, "tuD", "Accept as is")
+        # the feature path to a one-shot grant, then a scope change from build
+        f = Sim()
+        f.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app", preset="prototype")
+        s = f
+
+        def role(data=None):
+            tok = s.state["authorised"]
+            step("release", machine.release_order, tok, "ag")
+            step("role_done", machine.role_done, tok, status="done", data=data or {})
+        role()
+        s.do(machine.show_card, "tuE")
+        step("answer", machine.answer_card, "tuE", "Approve")
+        role({"tasks": 4, "repos": 1})
+        s.do(machine.show_card, "tuF")
+        step("answer", machine.answer_card, "tuF", "Approve and run to ship prep")
+        step("scope", machine.scope_change, "add a retry budget")
+        self.assertEqual((s.state["stage"], s.state["grant"]), ("spec", None))
 
     def check(self, seed, name, before, s, evs, seen_rows):
         st, ctx = s.state, (seed, name, [e["ev"] for e in evs])

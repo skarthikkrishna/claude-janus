@@ -239,6 +239,13 @@ ARTIFACTS["spec"] = _gate_artifacts("spec")
 ARTIFACTS["plan"] = _gate_artifacts("plan")
 DETAIL.update(spec=_spec_detail, plan=_plan_detail)
 
+def _on_verb(*a):
+    from janus import verbs
+    return verbs.on_confirm(*a)
+
+
+ON_ANSWER["verb"] = _on_verb
+
 AFTER_ANSWER = {"setup": _setup_answered, "hand_edit": _hand_edit_answered,
                 "spec": _keep_approved, "plan": _keep_approved}
 

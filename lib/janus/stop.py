@@ -460,15 +460,17 @@ def role_run(environ, home, L, tok, payload, role):
         if kind in ("design", "design_delta"):  # 6.2: the first design sizes the feature
             out.update(design_size(home.feature(st["slug"]).dir))
         if kind in ("challenge", "decision"):  # 10 steps 3-6: one round, usually one card
-            card, record = challenge_card(home, st)
+            card, record = challenge_card(home, st, tok if kind == "decision" else None)
             out["card"] = card
             if card is None and record and (record["auto"] or record["delegated"]):
                 out["rulings"] = record["auto"] + record["delegated"]
+            if card is None and record and record["dropped"]:
+                out["existing"] = [d["topic"] for d in record["dropped"]]
         return finish(doc["status"], out)
     return finish(doc["status"], {k: doc[k] for k in ("note", "evidence") if k in doc})
 
 
-def challenge_card(home, st):
+def challenge_card(home, st, decision=None):
     """Compose this round's card from the ingested items (pushback.compose). Topics
     already ruled are closed; a second round in the same scope keeps only items
     whose requirement text changed; standing delegation rules reversible items."""
@@ -489,15 +491,16 @@ def challenge_card(home, st):
             texts[m.group(1)] = line.strip()
     scope = "s0" if st["stage"] in ("spec", "build") else "s%d" % st.get("slice", 1)
     rounds = store.read_json(fdir / "rounds.json", "rounds") or {"rounds": {}}
-    previous = rounds["rounds"].get(scope)
+    previous = None if decision else rounds["rounds"].get(scope)
     card, record = pushback.compose(
         items, closed={r["topic"] for r in st.get("rulings") or []
                        if not r.get("undone") and not r.get("superseded_by")},
         delegation_reversible=(st.get("delegation") or "").startswith("Decide"),
         previous_anchors=previous, anchor_text=lambda a: texts.get(a, object()))
-    rounds["rounds"][scope] = {it["anchor"]: texts.get(it["anchor"]) for it in items}
-    store.write_json(fdir / "rounds.json", "rounds", rounds)
-    store.write_json(fdir / ("challenge-%s.json" % scope), "challenge", record)
+    if not decision:  # a builder's question is not a round of the spec's challenge
+        rounds["rounds"][scope] = {it["anchor"]: texts.get(it["anchor"]) for it in items}
+        store.write_json(fdir / "rounds.json", "rounds", rounds)
+    store.write_json(fdir / ("challenge-%s.json" % (decision or scope)), "challenge", record)
     return card, record
 
 
