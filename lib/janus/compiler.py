@@ -74,6 +74,9 @@ def _code(blocks):
         if b.get("why"):
             head += " (%s)" % b["why"]
         out.append(head)
+        if b.get("raw"):  # the block numbers its own lines (judge.number_diff)
+            out += b["text"].splitlines()
+            continue
         for i, text in enumerate(b["text"].splitlines(), b["lines"][0]):
             out.append("%5d  %s" % (i, text))
     return out

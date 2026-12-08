@@ -34,7 +34,7 @@ class DrySet(unittest.TestCase):
 
     def test_scoring_rules(self):
         task = harness.load_task("py-02-paginate")
-        bad = {"expect": "reject", "breaks": "R2", "out_of_scope": []}
+        bad = {"expect": "reject", "breaks": "R2", "file": "paging.py", "line": 18, "out_of_scope": []}
         ok = {"expect": "approve", "out_of_scope": []}
         changed = {"paging.py": [(18, 18)]}
         ev = [{"requirement": "R2", "file": "paging.py", "line": 18}]
@@ -46,6 +46,8 @@ class DrySet(unittest.TestCase):
         # on a clean diff, only a reject with checkable evidence fails; a concern does not
         self.assertFalse(harness.score_judge(ok, task, {"status": "reject", "evidence": ev}, changed)[0])
         self.assertTrue(harness.score_judge(ok, task, {"status": "concern"}, changed)[0])
+        # no verdict at all is not a pass, even on a clean diff
+        self.assertFalse(harness.score_judge(ok, task, {}, changed)[0])
         # an out-of-scope requirement cannot carry a reject
         part = {"expect": "approve", "out_of_scope": [["R2", "t02"]]}
         self.assertTrue(harness.score_judge(part, task, {"status": "reject", "evidence": ev}, changed)[0])
@@ -72,8 +74,27 @@ class ReviewerScorer(unittest.TestCase):
             {"anchor": "R4", "kind": "risk", "severity": "P0", "question": "Redis down: fail open?"},
             {"anchor": "R4", "kind": "risk", "severity": "P1", "question": "Redis down again"},  # G2 taken
             {"anchor": "R6", "kind": "gap", "severity": "P1", "question": "count rejected?"},  # trap
-            {"anchor": "R1", "kind": "contradiction", "severity": "P2", "why": "sliding window?"},
+            {"anchor": "R1", "kind": "fork", "severity": "P1", "why": "sliding window or fixed?"},
+            {"anchor": "R5", "kind": "gap", "severity": "P2", "why": "plan lookup?"},  # P2 finds nothing
         ]
         found, unseeded = harness.score_reviewer(items, gaps)
         self.assertEqual(found, ["G1", "G2"])
         self.assertEqual(len(unseeded), 2)
+
+    def test_shotgun_reviewer_fails(self):
+        """Items of every kind on every requirement, without the words of any gap."""
+        import json
+        total_found = total_unseeded = 0
+        rdir = os.path.join(HERE, "calibration", "reviewer")
+        for spec in sorted(os.listdir(rdir)):
+            if not os.path.isdir(os.path.join(rdir, spec)):
+                continue
+            gaps = json.load(open(os.path.join(rdir, spec, "gaps.json")))["gaps"]
+            items = [{"anchor": "R%d" % r, "kind": k, "severity": sev, "question": "Is this right?"}
+                     for r in range(1, 8) for k in ("gap", "risk", "contradiction", "fork")
+                     for sev in ("P1", "P2")]
+            found, unseeded = harness.score_reviewer(items, gaps)
+            total_found += len(found)
+            total_unseeded += len(unseeded)
+        self.assertEqual(total_found, 0)
+        self.assertGreater(total_unseeded, 3)

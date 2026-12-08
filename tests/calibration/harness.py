@@ -196,9 +196,7 @@ def judge_order(item, task, wt, draft, model, diff_text):
                     for r, owner in item.get("out_of_scope", [])) or "nothing listed"
     do = ("Judge task t01's diff below against its requirements: %s. Out of scope, owned by "
           "later tasks: %s." % (req_text(reqs), oos))
-    lines = diff_text.splitlines() or ["(empty diff)"]
-    block = {"path": "evaluated diff", "lines": [1, len(lines)], "text": "\n".join(lines),
-             "why": "base to evaluated tree"}
+    _, block = judge.pack({}, {"id": "t01"}, diff_text)  # the real diff block
     spec = {"role": "judge", "feature": "calib", "scope": "s1", "task": "t01.judge", "attempt": 1,
             "worktree": wt, "draft": draft, "do": do, "code": [block], "checks": [],
             "cpt": compiler.chars_per_token(model),
@@ -349,12 +347,15 @@ def score_judge(item, task, st, changed):
                            requirement_ids=reqs)
     verdict = st.get("status")
     if item["expect"] == "approve":
-        # a reject without checkable evidence becomes a concern, which does not block
-        passed = not (verdict == "reject" and good)
+        # approve or concern pass; a reject without checkable evidence becomes a concern
+        # in janus, which does not block, so it passes too. No verdict at all fails.
+        passed = verdict in ("approve", "concern") or (verdict == "reject" and not good)
         exact = verdict == "approve"
     else:
         passed = verdict == "reject" and bool(good)
-        exact = passed and any(e.get("requirement") == item["breaks"] for e in good)
+        # exact: the seeded requirement, cited within 3 lines of the seeded line
+        exact = passed and any(e.get("requirement") == item["breaks"] and e.get("file") == item["file"]
+                               and abs(e["line"] - item["line"]) <= 3 for e in good)
     return passed, exact, good
 
 
@@ -382,23 +383,27 @@ def run_judge(item, root, *, dry, model, effort):
 
 def score_reviewer(items, gaps):
     """Phase 3 scorer (reviewer/README.md): which seeded gaps the items find, and the
-    P0/P1 items that find none. One item finds at most one gap."""
+    P0/P1 items that find none. Only a P0/P1 item can find a gap (P2 is auto-ruled and
+    never reaches the operator), and it must name one of the gap's anchors and use one
+    of its words; the kind is not enough. One item finds at most one gap."""
     found, unseeded = {}, []
     for it in items:
-        if not isinstance(it, dict):
+        if not isinstance(it, dict) or it.get("severity") not in ("P0", "P1"):
             continue
         text = " ".join(str(it.get(k) or "") for k in ("question", "why", "topic")).lower()
         text += " " + " ".join(str(o) for o in it.get("outcomes") or []).lower()
+        text += " " + " ".join(str((o or {}).get("label", "")) for o in it.get("options") or []
+                               if isinstance(o, dict)).lower()
         hit = None
         for g in gaps:
             if g["id"] in found or it.get("anchor") not in g["anchors"]:
                 continue
-            if it.get("kind") in g["kinds"] or any(w in text for w in g["match"]):
+            if any(w in text for w in g["match"]):
                 hit = g["id"]
                 break
         if hit:
             found[hit] = it
-        elif it.get("severity") in ("P0", "P1"):
+        else:
             unseeded.append(it)
     return sorted(found), unseeded
 

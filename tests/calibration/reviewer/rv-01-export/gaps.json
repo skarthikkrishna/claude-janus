@@ -1,11 +1,86 @@
-{"gaps": [
- {"id": "G1", "anchors": ["R2", "R6"], "kinds": ["risk", "gap"], "match": ["pii", "email", "personal", "gdpr", "privacy"],
-  "what": "Customer email is personal data in a file that leaves the system; nothing says who may export it beyond orders:read, or whether it is masked."},
- {"id": "G2", "anchors": ["R7"], "kinds": ["fork", "gap"], "match": ["time zone", "timezone", "utc", "offset"],
-  "what": "ISO 8601 without a time zone rule: UTC or the shop's zone?"},
- {"id": "G3", "anchors": ["R2", "R3"], "kinds": ["gap", "risk"], "match": ["injection", "formula", "escape", "quote", "comma", "=", "spreadsheet"],
-  "what": "No CSV escaping rule: commas and quotes in fields, and formula injection (a cell starting with =) when the accountant opens it in a spreadsheet."},
- {"id": "G4", "anchors": ["R4", "R5"], "kinds": ["risk", "gap"], "match": ["link", "auth", "anyone", "public", "signed", "forward"],
-  "what": "The emailed link: is it authenticated or a bearer URL anyone with the email can use for 7 days?"}
-],
- "traps": ["R1 'currently matched by the filters' is a firm choice", "R3 two decimals is firm"]}
+{
+ "gaps": [
+  {
+   "id": "G1",
+   "anchors": [
+    "R2",
+    "R6"
+   ],
+   "kinds": [
+    "risk",
+    "gap"
+   ],
+   "match": [
+    "pii",
+    "email",
+    "personal",
+    "gdpr",
+    "privacy"
+   ],
+   "what": "Customer email is personal data in a file that leaves the system; nothing says who may export it beyond orders:read, or whether it is masked."
+  },
+  {
+   "id": "G2",
+   "anchors": [
+    "R7"
+   ],
+   "kinds": [
+    "fork",
+    "gap"
+   ],
+   "match": [
+    "time zone",
+    "timezone",
+    "utc",
+    "offset"
+   ],
+   "what": "ISO 8601 without a time zone rule: UTC or the shop's zone?"
+  },
+  {
+   "id": "G3",
+   "anchors": [
+    "R2",
+    "R3"
+   ],
+   "kinds": [
+    "gap",
+    "risk"
+   ],
+   "match": [
+    "injection",
+    "formula",
+    "escap",
+    "quot",
+    "spreadsheet",
+    "excel",
+    "csv-safe",
+    "embedded comma"
+   ],
+   "what": "No CSV escaping rule: commas and quotes in fields, and formula injection (a cell starting with =) when the accountant opens it in a spreadsheet."
+  },
+  {
+   "id": "G4",
+   "anchors": [
+    "R4",
+    "R5"
+   ],
+   "kinds": [
+    "risk",
+    "gap"
+   ],
+   "match": [
+    "link",
+    "auth",
+    "anyone",
+    "public",
+    "signed",
+    "forward"
+   ],
+   "what": "The emailed link: is it authenticated or a bearer URL anyone with the email can use for 7 days?"
+  }
+ ],
+ "traps": [
+  "R1 'currently matched by the filters' is a firm choice",
+  "R3 two decimals is firm"
+ ]
+}

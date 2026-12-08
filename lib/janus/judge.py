@@ -50,10 +50,42 @@ def pack(state, task, diff_text, out_of_scope=()):
     scope = ", ".join("%s (%s)" % (p, owner) for p, owner in out_of_scope) or "nothing listed"
     do = ("Judge task %s's diff below against its requirements: %s. Out of scope, owned by "
           "later tasks: %s." % (task.get("id", "t01"), reqs, scope))
-    lines = diff_text.splitlines() or ["(empty diff)"]
+    lines = number_diff(diff_text)
     block = {"path": "evaluated diff", "lines": [1, len(lines)], "text": "\n".join(lines),
-             "why": "base to evaluated tree"}
+             "why": "base to evaluated tree; the numbers are each file's own line numbers",
+             "raw": True}
     return do, block
+
+
+HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def number_diff(diff_text):
+    """The diff with the new file's line number in front of every context and added
+    line, so that the `file:line` a judge cites is the one `checkable` tests. Numbering
+    the diff's own lines (as other context blocks are numbered) made the judge cite
+    diff positions: found by calibration (P2-11)."""
+    out, n, old_left, new_left = [], 0, 0, 0
+    for line in diff_text.splitlines():
+        if old_left <= 0 and new_left <= 0:
+            m = HUNK.match(line)
+            if m:
+                old_left = int(m.group(1) if m.group(1) is not None else 1)
+                n = int(m.group(2))
+                new_left = int(m.group(3) if m.group(3) is not None else 1)
+            out.append("       " + line)
+        elif line.startswith("-"):
+            old_left -= 1
+            out.append("       " + line)
+        elif line.startswith("\\"):
+            out.append("       " + line)
+        else:  # context (" ") or added ("+")
+            if not line.startswith("+"):
+                old_left -= 1
+            new_left -= 1
+            out.append("%5d  %s" % (n, line))
+            n += 1
+    return out or ["(empty diff)"]
 
 
 def _match_check(command, approved):

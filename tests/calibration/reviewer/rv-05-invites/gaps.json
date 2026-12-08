@@ -1,11 +1,86 @@
-{"gaps": [
- {"id": "G1", "anchors": ["R2"], "kinds": ["risk", "gap"], "match": ["leak", "forward", "anyone", "domain", "uses", "limit", "share", "single"],
-  "what": "A leaked or forwarded link lets anyone join; no use limit or domain restriction."},
- {"id": "G2", "anchors": ["R6", "R2"], "kinds": ["gap", "risk"], "match": ["race", "concurrent", "simultaneous", "at once", "same time"],
-  "what": "Concurrent joins at 49 members can exceed 50 without an atomic check."},
- {"id": "G3", "anchors": ["R4"], "kinds": ["gap", "fork"], "match": ["already joined", "members who", "remove", "revoke", "joined via"],
-  "what": "Revoking a link: what happens to people who already joined through it?"},
- {"id": "G4", "anchors": ["R2", "R1"], "kinds": ["gap", "fork"], "match": ["already a member", "existing member", "other team", "role", "admin", "downgrade"],
-  "what": "Someone already in the team (perhaps as admin) opens the link: does R2 make them a member, downgrading the admin?"}
-],
- "traps": ["R3 14-day expiry is firm", "R7 email to admins is firm"]}
+{
+ "gaps": [
+  {
+   "id": "G1",
+   "anchors": [
+    "R2"
+   ],
+   "kinds": [
+    "risk",
+    "gap"
+   ],
+   "match": [
+    "leak",
+    "forward",
+    "anyone with",
+    "domain",
+    "single-use",
+    "single use",
+    "max uses",
+    "use limit"
+   ],
+   "what": "A leaked or forwarded link lets anyone join; no use limit or domain restriction."
+  },
+  {
+   "id": "G2",
+   "anchors": [
+    "R6",
+    "R2"
+   ],
+   "kinds": [
+    "gap",
+    "risk"
+   ],
+   "match": [
+    "race",
+    "concurrent",
+    "simultaneous",
+    "at once",
+    "same time"
+   ],
+   "what": "Concurrent joins at 49 members can exceed 50 without an atomic check."
+  },
+  {
+   "id": "G3",
+   "anchors": [
+    "R4"
+   ],
+   "kinds": [
+    "gap",
+    "fork"
+   ],
+   "match": [
+    "already joined",
+    "members who",
+    "remove",
+    "revoke",
+    "joined via"
+   ],
+   "what": "Revoking a link: what happens to people who already joined through it?"
+  },
+  {
+   "id": "G4",
+   "anchors": [
+    "R2",
+    "R1"
+   ],
+   "kinds": [
+    "gap",
+    "fork"
+   ],
+   "match": [
+    "already a member",
+    "existing member",
+    "other team",
+    "role",
+    "admin",
+    "downgrade"
+   ],
+   "what": "Someone already in the team (perhaps as admin) opens the link: does R2 make them a member, downgrading the admin?"
+  }
+ ],
+ "traps": [
+  "R3 14-day expiry is firm",
+  "R7 email to admins is firm"
+ ]
+}

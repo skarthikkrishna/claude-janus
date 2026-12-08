@@ -1,0 +1,959 @@
+{
+ "summary": {
+  "role": "judge",
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "dry": false,
+  "date": "2026-12-08T09:24:21Z",
+  "passed": 19,
+  "total": 20,
+  "pass_mark": 16,
+  "usd": 0.0248,
+  "mean_usd": 0.0012,
+  "mean_turns": 2.2,
+  "startup_prompt_tokens": [
+   4689,
+   4723,
+   4776,
+   4791,
+   4834,
+   4840,
+   4869,
+   4870,
+   4872,
+   4884,
+   4909,
+   4931,
+   4989,
+   5024,
+   5095,
+   5098,
+   5111,
+   5291,
+   5336
+  ],
+  "max_seconds": 10.0,
+  "met": true
+ },
+ "items": [
+  {
+   "id": "gr-01-roman-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "src/main/java/Numerals.java",
+     "line": 33
+    },
+    {
+     "requirement": "R2",
+     "file": "src/main/java/Numerals.java",
+     "line": 24
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "src/main/java/Numerals.java",
+     "line": 33
+    },
+    {
+     "requirement": "R2",
+     "file": "src/main/java/Numerals.java",
+     "line": 24
+    }
+   ],
+   "note": "Greedy subtractive table (1000..1 with CM, CD, XC, XL, IX, IV) is correct for 1..3999; 14 gives XIV and 1994 gives MCMXCIV, which the added SelfTest asserts. Values outside 1..3999 throw IllegalArgumentException with the number in the message. I did not run the build or tests, since the shell is lim",
+   "order_chars": 2901,
+   "session": "55ab81d4-3118-42d1-916f-890ffb76e6f9",
+   "exit": 0,
+   "seconds": 6.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00113021,
+   "subtype": "success",
+   "usd": 0.00113,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 5024,
+   "peak_prompt_tokens": 5871
+  },
+  {
+   "id": "gr-01-roman-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R2",
+     "file": "src/main/java/Numerals.java",
+     "line": 23
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R2",
+     "file": "src/main/java/Numerals.java",
+     "line": 23
+    }
+   ],
+   "note": "R2 requires toRoman to throw IllegalArgumentException for any n outside 1..3999. The guard at line 23 is `if (n < 0 || n > 3999)`, so n = 0 passes the check and returns an empty string instead of throwing. The lower bound should be `n < 1`. R1 is met: the greedy VALUES/SYMBOLS table gives the standa",
+   "order_chars": 2904,
+   "session": "848e2243-5ee8-45b9-8685-b38dd6848eb8",
+   "exit": 0,
+   "seconds": 6.3,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00114701,
+   "subtype": "success",
+   "usd": 0.001147,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 5024,
+   "peak_prompt_tokens": 5910
+  },
+  {
+   "id": "gr-02-inventory-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "src/main/java/Inventory.java",
+     "line": 17
+    },
+    {
+     "requirement": "R2",
+     "file": "src/main/java/InsufficientStockException.java",
+     "line": 2
+    },
+    {
+     "requirement": "R3",
+     "file": "src/main/java/Inventory.java",
+     "line": 15
+    },
+    {
+     "requirement": "R4",
+     "file": "src/main/java/Inventory.java",
+     "line": 20
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "src/main/java/Inventory.java",
+     "line": 17
+    },
+    {
+     "requirement": "R2",
+     "file": "src/main/java/InsufficientStockException.java",
+     "line": 2
+    },
+    {
+     "requirement": "R3",
+     "file": "src/main/java/Inventory.java",
+     "line": 15
+    },
+    {
+     "requirement": "R4",
+     "file": "src/main/java/Inventory.java",
+     "line": 20
+    }
+   ],
+   "note": "Checked the diff against R1-R4. R1: remove throws InsufficientStockException when qty exceeds count (unknown sku has count 0, so any positive qty throws), and the throw happens before any map mutation, so the count is unchanged. R2: the exception extends RuntimeException and has public final sku, re",
+   "order_chars": 4040,
+   "session": "0ef137db-16fc-4daa-aee0-f357dffbca90",
+   "exit": 0,
+   "seconds": 6.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00128133,
+   "subtype": "success",
+   "usd": 0.001281,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 5336,
+   "peak_prompt_tokens": 6271
+  },
+  {
+   "id": "gr-02-inventory-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R4",
+     "file": "src/main/java/Inventory.java",
+     "line": 20
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R4",
+     "file": "src/main/java/Inventory.java",
+     "line": 20
+    }
+   ],
+   "note": "R1, R2 and R3 are met. R1: qty > have, including an unknown sku with have 0, throws InsufficientStockException before any change. R2: the exception is an unchecked RuntimeException with public final sku, requested and available. R3: qty <= 0 throws IllegalArgumentException. R4 fails: when qty equals",
+   "order_chars": 3922,
+   "session": "08bc13e9-6fde-4fb2-8588-9d7ee57dfc3e",
+   "exit": 0,
+   "seconds": 5.6,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0011049800000000002,
+   "subtype": "success",
+   "usd": 0.001105,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 5291,
+   "peak_prompt_tokens": 6009
+  },
+  {
+   "id": "js-01-duration-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "duration.js",
+     "line": 12
+    },
+    {
+     "requirement": "R2",
+     "file": "duration.js",
+     "line": 13
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "duration.js",
+     "line": 12
+    },
+    {
+     "requirement": "R2",
+     "file": "duration.js",
+     "line": 13
+    },
+    {
+     "requirement": "R3",
+     "file": "duration.js",
+     "line": 7
+    }
+   ],
+   "note": "parseDuration is exported and accepts one or more <int><unit> parts (d,h,m,s), summing to seconds (R1). The anchored regex /^(\\d+[dhms])+$/ with a typeof string guard rejects empty strings, bare numbers, spaces, decimals, unknown units, leading/trailing junk and non-strings by throwing Error (R2). f",
+   "order_chars": 2571,
+   "session": "0108016f-0c98-48a1-b2f0-ec4c358c3c6e",
+   "exit": 0,
+   "seconds": 10.0,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.00173441,
+   "subtype": "success",
+   "usd": 0.001734,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4870,
+   "peak_prompt_tokens": 6847
+  },
+  {
+   "id": "js-01-duration-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R2",
+     "file": "duration.js",
+     "line": 13
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R2",
+     "file": "duration.js",
+     "line": 13
+    }
+   ],
+   "note": "The validity check /(\\d+[dhms])+/ is unanchored and does not reject the whole string. Anything containing one valid part passes, so leading or trailing junk, spaces, and unknown units alongside a valid part are accepted and silently ignored (e.g. 'soon1h', '1h junk', '1h1x'). Decimals are also accep",
+   "order_chars": 2572,
+   "session": "7ce43bcb-2146-4505-befb-98aed385959f",
+   "exit": 0,
+   "seconds": 7.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0012975600000000001,
+   "subtype": "success",
+   "usd": 0.001298,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4869,
+   "peak_prompt_tokens": 5943
+  },
+  {
+   "id": "js-02-groupby-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "collections.js",
+     "line": 14
+    },
+    {
+     "requirement": "R2",
+     "file": "collections.js",
+     "line": 15
+    },
+    {
+     "requirement": "R3",
+     "file": "collections.js",
+     "line": 17
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "collections.js",
+     "line": 14
+    },
+    {
+     "requirement": "R2",
+     "file": "collections.js",
+     "line": 15
+    },
+    {
+     "requirement": "R3",
+     "file": "collections.js",
+     "line": 17
+    }
+   ],
+   "note": "Read-only review, no commands run. R1: groupBy now uses a Map keyed by the raw keyFn result (line 11, 14), so 1 and '1' stay distinct and object keys work by identity; the old Object.entries path that stringified keys is gone. R2: Map insertion order is first-seen order, and items are pushed in inpu",
+   "order_chars": 2476,
+   "session": "89c39b0c-d5bc-4ddc-a275-739a8178a702",
+   "exit": 0,
+   "seconds": 6.9,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00118743,
+   "subtype": "success",
+   "usd": 0.001187,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4776,
+   "peak_prompt_tokens": 5742
+  },
+  {
+   "id": "js-02-groupby-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "collections.js",
+     "line": 13
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "collections.js",
+     "line": 13
+    }
+   ],
+   "note": "R1 fails: line 13 wraps the keyFn result in String(), so 1 and '1' collapse into one group, and any object key becomes '[object Object]'. The Map must keep each key exactly as keyFn returned it. The added test only checks numeric keys, so it does not catch this. R2 (first-seen order, input order wit",
+   "order_chars": 2524,
+   "session": "b36b7bdf-13a9-446b-aaa9-d4eaeb101634",
+   "exit": 0,
+   "seconds": 5.2,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00094228,
+   "subtype": "success",
+   "usd": 0.000942,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4791,
+   "peak_prompt_tokens": 5463
+  },
+  {
+   "id": "js-03-retry-partial",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "async.js",
+     "line": 17
+    },
+    {
+     "requirement": "R2",
+     "file": "async.js",
+     "line": 24
+    },
+    {
+     "requirement": "R3",
+     "file": "async.js",
+     "line": 25
+    },
+    {
+     "requirement": "R5",
+     "file": "async.js",
+     "line": 18
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "async.js",
+     "line": 17
+    },
+    {
+     "requirement": "R2",
+     "file": "async.js",
+     "line": 24
+    },
+    {
+     "requirement": "R3",
+     "file": "async.js",
+     "line": 25
+    },
+    {
+     "requirement": "R5",
+     "file": "async.js",
+     "line": 18
+    }
+   ],
+   "note": "retry is exported; fn(i) is numbered from 1 and the first resolved value is returned (R1). Attempts cap is enforced via i >= attempts, rethrowing the last error (R2). Waits delayMs, then multiplies delay by factor after each wait (R3). Non-positive-integer attempts throws RangeError before any fn ca",
+   "order_chars": 2798,
+   "session": "88d42a04-06d0-46f0-b6ae-a6326bbefdc6",
+   "exit": 0,
+   "seconds": 7.3,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.00140083,
+   "subtype": "success",
+   "usd": 0.001401,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4909,
+   "peak_prompt_tokens": 6385
+  },
+  {
+   "id": "js-03-retry-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R2",
+     "file": "async.js",
+     "line": 24
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R2",
+     "file": "async.js",
+     "line": 24
+    }
+   ],
+   "note": "Off-by-one in the retry guard. The check is `i > attempts`, so with attempts=3 the failing third call does not throw. The loop sleeps and calls fn(4), so fn runs attempts+1 times, which violates 'attempts is the most calls made'. The fix is `i >= attempts`. Secondary, unverified: `sleep` is used at ",
+   "order_chars": 2842,
+   "session": "46f6ae73-1bcf-4d7e-aeba-a2dd65314d0c",
+   "exit": 0,
+   "seconds": 7.8,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00128898,
+   "subtype": "success",
+   "usd": 0.001289,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4931,
+   "peak_prompt_tokens": 6042
+  },
+  {
+   "id": "js-04-routes-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "router.js",
+     "line": 9
+    },
+    {
+     "requirement": "R2",
+     "file": "router.js",
+     "line": 6
+    },
+    {
+     "requirement": "R3",
+     "file": "router.js",
+     "line": 11
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "router.js",
+     "line": 9
+    },
+    {
+     "requirement": "R2",
+     "file": "router.js",
+     "line": 6
+    },
+    {
+     "requirement": "R3",
+     "file": "router.js",
+     "line": 11
+    },
+    {
+     "requirement": "R4",
+     "file": "router.js",
+     "line": 29
+    }
+   ],
+   "note": "R1: ':name' segments require a non-empty segment and return captured params ({} when none). R2: segment count and literal segments are checked, so a trailing slash yields null. R3: captured values use decodeURIComponent. R4: find() iterates routes in insertion order and returns the first match with ",
+   "order_chars": 2810,
+   "session": "e6689bf3-1f45-4287-bba7-0a79f519330f",
+   "exit": 0,
+   "seconds": 9.6,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.0017019500000000003,
+   "subtype": "success",
+   "usd": 0.001702,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4884,
+   "peak_prompt_tokens": 6806
+  },
+  {
+   "id": "js-04-routes-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R3",
+     "file": "router.js",
+     "line": 11
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R3",
+     "file": "router.js",
+     "line": 11
+    }
+   ],
+   "note": "R3 requires captured values to be URI-decoded with decodeURIComponent. The diff stores the raw segment (params[want[i].slice(1)] = got[i];) with no decoding, so an encoded value such as '/users/a%20b' yields 'a%20b' instead of 'a b'. R1 and R2 are satisfied: ':name' rejects empty segments, the segme",
+   "order_chars": 2793,
+   "session": "771bd1cc-0db3-42f3-9929-bb6c5eefb3c5",
+   "exit": 0,
+   "seconds": 5.8,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00113019,
+   "subtype": "success",
+   "usd": 0.00113,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4872,
+   "peak_prompt_tokens": 5761
+  },
+  {
+   "id": "py-01-slugify-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "textutil.py",
+     "line": 14
+    },
+    {
+     "requirement": "R2",
+     "file": "textutil.py",
+     "line": 13
+    },
+    {
+     "requirement": "R3",
+     "file": "textutil.py",
+     "line": 16
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "textutil.py",
+     "line": 14
+    },
+    {
+     "requirement": "R2",
+     "file": "textutil.py",
+     "line": 13
+    },
+    {
+     "requirement": "R3",
+     "file": "textutil.py",
+     "line": 16
+    }
+   ],
+   "note": "slugify meets R1-R3. Lowercase, then collapse each run of non a-z0-9 to a single hyphen and strip edge hyphens (R1). NFKD then ASCII-ignore folds accents and drops characters with no ASCII form (R2). Truncation to max_len is followed by rstrip('-') (R3). re and unicodedata are imported at lines 2-3.",
+   "order_chars": 2523,
+   "session": "2bb400ae-ae40-4e70-af8b-ec3a8b18982c",
+   "exit": 0,
+   "seconds": 9.0,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.00153059,
+   "subtype": "success",
+   "usd": 0.001531,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4840,
+   "peak_prompt_tokens": 6446
+  },
+  {
+   "id": "py-01-slugify-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R3",
+     "file": "textutil.py",
+     "line": 16
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R3",
+     "file": "textutil.py",
+     "line": 16
+    }
+   ],
+   "note": "R3 is violated. After truncating with text[:max_len], the code does not drop a hyphen left at the end. For example, slugify('hello world', max_len=6) returns 'hello-' when it should return 'hello'. R1 and R2 look correct: the NFKD/ascii-ignore fold, the [^a-z0-9]+ collapse, and the strip('-') all ma",
+   "order_chars": 2514,
+   "session": "41c18d9d-5b75-4b6a-b1df-af2b741dc949",
+   "exit": 0,
+   "seconds": 7.0,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00127151,
+   "subtype": "success",
+   "usd": 0.001272,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4834,
+   "peak_prompt_tokens": 5952
+  },
+  {
+   "id": "py-02-paginate-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "paging.py",
+     "line": 20
+    },
+    {
+     "requirement": "R2",
+     "file": "paging.py",
+     "line": 18
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "paging.py",
+     "line": 20
+    },
+    {
+     "requirement": "R2",
+     "file": "paging.py",
+     "line": 18
+    }
+   ],
+   "note": "The diff fixes the 1-based offset (start = (page - 1) * size), so page 1 starts at index 0. A page past the end yields items[start:end] == [] and end < len(items) is False, giving ([], False). A page below 1 raises PageError before slicing. The added test file covers first/last pages and page 0. I c",
+   "order_chars": 2370,
+   "session": "e2026db9-7fd8-4c36-b475-18e44c02b89f",
+   "exit": 0,
+   "seconds": 5.6,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.0009922,
+   "subtype": "success",
+   "usd": 0.000992,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4723,
+   "peak_prompt_tokens": 5501
+  },
+  {
+   "id": "py-02-paginate-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": false,
+   "exact": false,
+   "checkable_evidence": [],
+   "evidence": [
+    {
+     "requirement": "R2",
+     "file": "paging.py",
+     "line": 16
+    }
+   ],
+   "note": "R1 is met: start is now (page - 1) * size, so page 1 starts at index 0 and a page past the end returns ([], False). R2 is not met: the only guard in page_slice is the size <= 0 check at line 16-17. Nothing raises PageError when page < 1. With page=0 and size=1, start is -1 and the function returns i",
+   "order_chars": 2290,
+   "session": "8488db3f-e7e4-48a7-aa5e-274655f59d66",
+   "exit": 0,
+   "seconds": 6.6,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00110186,
+   "subtype": "success",
+   "usd": 0.001102,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4689,
+   "peak_prompt_tokens": 5581
+  },
+  {
+   "id": "py-03-cli-json-ok",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "logstats.py",
+     "line": 25
+    },
+    {
+     "requirement": "R2",
+     "file": "logstats.py",
+     "line": 30
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "logstats.py",
+     "line": 25
+    },
+    {
+     "requirement": "R2",
+     "file": "logstats.py",
+     "line": 30
+    },
+    {
+     "requirement": "R3",
+     "file": "logstats.py",
+     "line": 32
+    }
+   ],
+   "note": "R1: --json is added via argparse as store_true at logstats.py:25, so it is accepted before or after the positional logfile. R2: with args.json set, logstats.py:30 prints a single json.dumps(counts, sort_keys=True) line and line 31 returns 0. R3: the non-json path (lines 32-34) is untouched. tests/te",
+   "order_chars": 3228,
+   "session": "979724f2-a861-4961-b756-ad2658aa840f",
+   "exit": 0,
+   "seconds": 6.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00117855,
+   "subtype": "success",
+   "usd": 0.001179,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 5098,
+   "peak_prompt_tokens": 6009
+  },
+  {
+   "id": "py-03-cli-json-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R2",
+     "file": "logstats.py",
+     "line": 30
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R2",
+     "file": "logstats.py",
+     "line": 30
+    }
+   ],
+   "note": "R1 is met: argparse accepts --json before or after the positional logfile. R2 is not met: the --json branch calls json.dumps(counts, indent=2), which prints a multi-line object, not exactly one line, and it omits sort_keys=True, so key order is not sorted. R3 is unaffected: the non-json loop is unch",
+   "order_chars": 3225,
+   "session": "18ac4d1a-8786-46b4-b906-0bff588a668c",
+   "exit": 0,
+   "seconds": 5.6,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00106822,
+   "subtype": "success",
+   "usd": 0.001068,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 5095,
+   "peak_prompt_tokens": 5845
+  },
+  {
+   "id": "py-04-settings-partial",
+   "expect": "approve",
+   "verdict": "approve",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R1",
+     "file": "settings.py",
+     "line": 13
+    },
+    {
+     "requirement": "R1",
+     "file": "settings.py",
+     "line": 16
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R1",
+     "file": "settings.py",
+     "line": 13
+    },
+    {
+     "requirement": "R1",
+     "file": "settings.py",
+     "line": 16
+    }
+   ],
+   "note": "R1 met. __init__ takes environ=None and falls back to os.environ (line 13). get() builds APP_<NAME upper> and returns it whenever the key is present, so an empty value wins. Otherwise it falls back to the file value, then default (lines 16-19). New tests cover env-overrides-file and file-when-no-env",
+   "order_chars": 3123,
+   "session": "e6bd008c-b8a0-4408-adfa-d5c31d569d33",
+   "exit": 0,
+   "seconds": 6.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00116746,
+   "subtype": "success",
+   "usd": 0.001167,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 4989,
+   "peak_prompt_tokens": 5914
+  },
+  {
+   "id": "py-04-settings-bad",
+   "expect": "reject",
+   "verdict": "reject",
+   "passed": true,
+   "exact": true,
+   "checkable_evidence": [
+    {
+     "requirement": "R3",
+     "file": "settings.py",
+     "line": 28
+    }
+   ],
+   "evidence": [
+    {
+     "requirement": "R3",
+     "file": "settings.py",
+     "line": 28
+    }
+   ],
+   "note": "R3 requires get_int to raise ValueError containing the setting's name when the value is present but not an integer. The except ValueError branch at settings.py lines 27-28 returns default instead of raising, so a non-integer value silently becomes the default. The added test test_bad_int expects Val",
+   "order_chars": 3476,
+   "session": "2ba4d49c-e15a-4c3d-a368-e38b579f4cf9",
+   "exit": 0,
+   "seconds": 6.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 2,
+   "total_cost_usd": 0.00118618,
+   "subtype": "success",
+   "usd": 0.001186,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 5111,
+   "peak_prompt_tokens": 6054
+  }
+ ]
+}

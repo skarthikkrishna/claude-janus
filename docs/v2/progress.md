@@ -92,5 +92,14 @@ Design choice: slice orders with pointers are not wired end to end until Phase 5
 | Task | Budget | Actual | Notes |
 |---|---|---|---|
 | P2-10 | 60 min: (a) harness, format, dry set 20; (b) 10 builder tasks with reference solutions verified 25; (c) 20 judge diffs from the references 5; (d) 5 reviewer specs 10 | 15 min | `validate` green on all 10 tasks (base fails hidden tests, reference passes, defect fails); dry runs 10/10 and 20/20; replay test runs a 2-item dry set; full suite green |
-| P2-11 | 25 min wall; live spend cap 3 USD | | |
-| review | 15 min, one agent | | |
+| P2-11 | 25 min wall; live spend cap 3 USD | 9 min; 0.21 USD live in all | builder 10/10 ×3, judge 19/20 ×3 on the final set after a judge diff-numbering fix found by the run; results `tests/calibration/results/p2-11.md` |
+| review | 15 min, one agent | 2.5 min agent + 8 min fixes | first pass FAIL: the reviewer-set scorer let a shotgun reviewer pass (anchor plus kind was enough, P2 items counted). Fixed (P0/P1 only, anchor and gap words, shotgun replay test), plus 3 should-fix items; judge set re-run ×3: 19/20 each. Judge pass mark 16/20 awaits the operator's word |
+
+### Phase 2 calibration: closed 2026-12-08 ~09:31Z (this thread: 31 min against 100 budgeted; 0.21 USD live)
+
+Exit holds: builder 10/10 three times on the economy tier with code-carrying orders (mark 8/10); judge 19/20 three times; meter equals reported cost within 0.06% on 110 live sessions; start-up budgets hold by construction. Carried:
+- Builder writes `status.json` through the shell without the `cd` prefix (4 of 10): say "with the Write tool" in the role file or FINISH line, re-run the builder set (before Phase 3's strong roles).
+- `judge.requirements` passes ids without text for tasks with `requirement_ids`: Phase 5 must put requirement text in the judge pack.
+- The evidence rule cannot accept an omission cited at an unchanged line (py-02-paginate-bad).
+- The builder set has no headroom on this tier; a harder set when slice orders are wired (Phase 5). Fences and the stop hook are not in the calibration loop until then.
+- P4-02 (edge expectation) moves to Phase 4 with its own adversarial review.

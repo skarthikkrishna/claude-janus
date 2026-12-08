@@ -129,3 +129,21 @@ class Inline(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JudgeDiffNumbering(unittest.TestCase):
+    def test_numbers_are_new_file_lines(self):
+        from janus import judge
+        diff = ("diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -10,2 +10,3 @@ def f():\n"
+                "     a = 1\n-    b = 2\n+    b = 3\n+++ c\n@@ -40 +40,2 @@\n-x\n+y\n+z\n")
+        do, block = judge.pack({"text": "t"}, {"id": "t01"}, diff)
+        lines = block["text"].splitlines()
+        self.assertIn("   10       a = 1", lines)
+        self.assertIn("   11  +    b = 3", lines)
+        self.assertIn("   12  +++ c", lines)  # an added line that looks like a header
+        self.assertIn("   41  +z", lines)
+        self.assertIn("       -    b = 2", lines)
+        order = compiler.compile_order({"role": "judge", "feature": "f", "scope": "s0", "task": "t",
+                                        "attempt": 1, "worktree": "/w", "draft": "/d", "do": do,
+                                        "code": [block]})
+        self.assertIn("\n   11  +    b = 3\n", order)  # not renumbered by the compiler
