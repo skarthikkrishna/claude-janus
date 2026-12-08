@@ -33,9 +33,10 @@ class Sim:
         return [e["ev"] for e in evs]
 
 
-def start(checks=True):
+def start(checks=True, preset="standard"):
     s = Sim()
-    s.do(machine.intake_small, feature_id="f1", slug="fix", repo="app", checks_approved=checks)
+    s.do(machine.intake_small, feature_id="f1", slug="fix", repo="app", checks_approved=checks,
+         preset=preset)
     return s
 
 
@@ -324,7 +325,8 @@ class OrderTest(unittest.TestCase):
 class PropertyTest(unittest.TestCase):
     OPTIONS = ["Approve", "Approve and commit", "Request changes", "Park", "Not now",
                "Resume", "Abandon", None, "[No preference]", "free text", "Try again",
-               "I'll commit", "Re-run checks on it", "Restore the evaluated tree"]
+               "I'll commit", "Re-run checks on it", "Restore the evaluated tree",
+               "Accept as is", "Retry with a note"]
     STATUSES = ["done", "done", "done", "needs_context", "needs_decision", "test_defect",
                 "turn_cap", "bogus"]
 
@@ -347,6 +349,9 @@ class PropertyTest(unittest.TestCase):
                  {"status": rng.choice(self.STATUSES), "checks_green": rng.random() < .9,
                   "reconciled": rng.random() < .9, "files": rng.randrange(8),
                   "lines": rng.randrange(200)})),
+            (2, ("judge_done", machine.judge_done, ((live or [tok])[0],),
+                 {"verdict": rng.choice(["approve", "concern", "reject", "reject", "bogus"]),
+                  "note": "n", "evidence": [{"command": "x"}]})),
             (2, ("commit_seen", machine.commit_seen, (), {"repo": "app", "commit": "c%d" % rng.randrange(3),
                  "tree_matches": rng.random() < .6,
                  "checks_green": rng.choice([None, True, False])})),
@@ -368,7 +373,7 @@ class PropertyTest(unittest.TestCase):
         seen_rows = set()
         for seed in range(400):
             rng = random.Random(seed)
-            s = start(checks=rng.random() < .5)
+            s = start(checks=rng.random() < .5, preset=rng.choice(["standard", "strict"]))
             seen_rows.add((None, "intake"))
             for _ in range(150):
                 name, guard, a, kw = self.random_cause(rng, s.state)

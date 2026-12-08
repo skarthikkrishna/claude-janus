@@ -60,7 +60,9 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
     task = state.get("task") or {}
     prev = None
     if t["attempt"] > 1 and state.get("change_note"):
-        prev = "the operator asked for changes: %s" % state["change_note"]
+        by = state.get("change_by", "operator")
+        prev = ("the operator asked for changes: %s" % state["change_note"]) if by == "operator" \
+            else state["change_note"]
     approved = {c["id"]: c for c in checks.approved(home, state["repo"])["checks"]} \
         if state.get("repo") else {}
     want = [approved[c] for c in task.get("checks", []) if c in approved and c != "setup"]
@@ -71,10 +73,29 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
             "checks": [{"id": c["id"], "argv": checks.display_argv(c)} for c in want],
             "code": [], "rules": [],
             "cpt": compiler.chars_per_token(model or "haiku", profile)}
+    if t["role"] == "judge":
+        spec.update(_judge_spec(home, state, tok, task))
     try:
         return compiler.compile_order(spec)
     except compiler.CompileError as e:
         raise OrderRefused(str(e)) from None
+
+
+def _judge_spec(home, state, tok, task):
+    from janus import judge, stop
+    ctx = stop.repo_context(home, state)
+    ev = state.get("evaluated") or {}
+    base_tree = ev.get("base_tree") or gitx.rev(
+        ctx["worktree"], state["bases"][ctx["repo"]]["commit"] + "^{tree}")
+    diff = gitx.diff_text(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, ev["tree"])
+    do, block = judge.pack(state, task, diff)
+    return {"do": do, "code": [block], "checks": [], "previous": None,
+            "done_when": "your verdict is in status.json; reject only with a failing approved "
+                         "check command or a requirement id and a file:line inside the diff",
+            "finish": "FINISH: write %s/status.json as {\"status\": \"approve\" | \"reject\" | "
+                      "\"concern\", \"evidence\": [{\"command\": \"...\"} or {\"requirement\": "
+                      "\"R1\", \"file\": \"...\", \"line\": n}], \"note\": \"...\"}, then stop."
+                      % draft_dir(home, tok)}
 
 
 def branch_problem(worktree, default):

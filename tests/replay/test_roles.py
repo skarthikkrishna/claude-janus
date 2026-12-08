@@ -97,31 +97,6 @@ class ReviewerFence(Base):
         self.put("items.json", "[]")
 
 
-class JudgeStatus(Base):
-    def test_invalid_verdict_blocks_once_then_wrong_output(self):
-        self.put("status.json", json.dumps({"status": "reject", "evidence": [{"why": "bad"}]}))
-        out = self.stop()
-        self.assertEqual(out.exit, 2, out.stderr)
-        self.assertIn("evidence item 1", out.stderr)
-        self.assertLessEqual(len(out.stderr), 700)
-        out = self.stop(active=True)
-        self.assertEqual(out.exit, 0, out.stderr)
-        self.assertEqual(self.completed()[0]["status"], "wrong_output")
-        self.assertEqual(self.st()["park"]["reason"], "wrong_output")
-
-    def test_valid_verdict_recorded(self):
-        self.put("status.json", json.dumps({"status": "reject", "note": "R1 unmet",
-                                            "evidence": [{"requirement": "R1", "file": "src/app.py",
-                                                          "line": 2}]}))
-        out = self.stop()
-        self.assertEqual(out.exit, 0, out.stderr)
-        done = self.completed()[0]
-        self.assertEqual(done["status"], "reject")
-        self.assertEqual(done["evidence"][0]["line"], 2)
-        self.assertEqual([e for e in self.L.events() if e["ev"] == "usage_recorded"][-1]["data"]["role"],
-                         "judge")
-
-
 class PlannerDesign(Base):
     role, kind, letter = "planner", "design", "p"
     TASKS = ('{"id": "t01", "slice": 1, "title": "budget", "requirement_ids": ["R1"], '

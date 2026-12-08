@@ -12,6 +12,7 @@ cleared, so those files are seen.
 """
 import hashlib
 import os
+import re
 import shutil
 
 from janus import hostos
@@ -179,6 +180,30 @@ def diff_names(worktree, objdir, index, old, new):
               worktree, extra_env=env)
     parts = [p for p in out.split("\0") if p]
     return list(zip(parts[0::2], parts[1::2]))
+
+
+def diff_text(worktree, objdir, index, old, new, *, context=3):
+    """Unified diff between two trees (janus's own object directory)."""
+    env = _object_env(worktree, objdir, index)
+    return run(["diff", "--no-color", "--no-ext-diff", "-U%d" % context, old, new], worktree,
+               extra_env=env)
+
+
+HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def changed_lines(worktree, objdir, index, old, new):
+    """{path: [(first, last)]}: the new-side line ranges each hunk touches."""
+    out, path = {}, None
+    for line in diff_text(worktree, objdir, index, old, new, context=0).splitlines():
+        if line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else None
+        elif path and line.startswith("@@"):
+            m = HUNK.match(line)
+            if m:
+                first, count = int(m.group(1)), int(m.group(2) or "1")
+                out.setdefault(path, []).append((first, first + max(count, 1) - 1))
+    return out
 
 
 def numstat(worktree, objdir, index, old, new):

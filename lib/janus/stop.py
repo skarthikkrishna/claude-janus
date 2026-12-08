@@ -21,7 +21,7 @@ the verdict's park (reconcile), or check_failed (checks).
 import json
 import os
 
-from janus import checks, fences, fresh, gitx, ledger, machine, orders, paths, reconcile, slices, store
+from janus import checks, fences, fresh, gitx, judge, ledger, machine, orders, paths, reconcile, slices, store
 from janus.hook.decision import Decision
 
 BLOCK_STEPS = ("status", "reconcile", "checks")
@@ -42,6 +42,18 @@ def repo_context(home, state):
             "remotes": [rec["remote_name"]] if rec.get("remote_name") else [], "branch": branch,
             "worktree": home.worktree(state["slug"], repo), "objdir": home.objects(repo),
             "index": home.local("snap") / ("%s-%s.index" % (state["slug"], repo))}
+
+
+def test_roots(home, repo):
+    ws = store.read_json(home.workspace_json, "workspace") or {}
+    return next((r.get("test_roots") or [] for r in ws.get("repos", []) if r["id"] == repo), [])
+
+
+def locked_paths(state, repo, task="t01"):
+    """The feature's test lock for `repo`, less what this task itself locked (D14:
+    the lock guards one task's tests against later tasks)."""
+    return [p for p, v in ((state.get("test_lock") or {}).get(repo) or {}).items()
+            if v.get("task") != task]
 
 
 def gather(home, state):
@@ -146,6 +158,7 @@ def run(environ, home, L, tok, payload):
     verdicts = reconcile.judge(base, now, base_commit=st["bases"].get(ctx["repo"], {}).get("commit")
                                or base["head"], branch=ctx["branch"], default_branch=ctx["default"],
                                remotes=ctx["remotes"], diff=diff,
+                               test_lock=locked_paths(st, ctx["repo"]),
                                ship_record=st["ship"].get(ctx["repo"], "none"))
     if not _mine(L, tok, "reconciled", phase="stop", tree=now["tree"]):
         L.transact(lambda s: ledger.event("reconciled", {
@@ -198,9 +211,11 @@ def run(environ, home, L, tok, payload):
                                            base["head"]) + "^{tree}")
     rows = gitx.numstat(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, after)
     lines = sum(a + r for _, a, r in rows)
+    tests = judge.test_paths(ctx["worktree"], rows, test_roots(home, ctx["repo"]))
     return finish(lambda s: machine.order_done(
         s, tok, status="done", checks_green=True, reconciled=True, files=len(rows), lines=lines,
-        evidence={"tree": after, "diff": rows[:50], "note": note}))
+        evidence={"tree": after, "diff": rows[:50], "note": note, "tests": tests,
+                  "base_tree": base_tree}))
 
 
 # --- other roles (8.4 steps 1-3 and 7; P2-04) ---------------------------------------
@@ -281,6 +296,8 @@ def role_run(environ, home, L, tok, payload, role):
     if problem:
         return block_or("status", "janus: before you stop, fix status.json: %s. Shape: %s"
                         % (problem, drafts.shape_text(role, draft)))
+    if role == "judge":
+        return judge_verdict(environ, home, L, tok, doc)
     kind = (st["orders"].get(tok) or {}).get("kind")
     if doc["status"] == "done" and kind in drafts.VALIDATORS:
         order = st["orders"].get(tok) or {}
@@ -294,6 +311,43 @@ def role_run(environ, home, L, tok, payload, role):
             data = drafts.ingest(kind, files, feature_dir=fp.dir, knowledge_dir=kdir)
             L.transact(lambda s: ledger.event("artifact_ingested", dict(data, token=tok)))
     return finish(doc["status"], {k: doc[k] for k in ("note", "evidence") if k in doc})
+
+
+def judge_verdict(environ, home, L, tok, doc):
+    """Apply the evidence rule (P2-05), then the machine's judge_done."""
+    st = L.view().state
+    verdict, evidence, demoted = doc["status"], doc.get("evidence") or [], False
+    if verdict == "reject":
+        ev = st.get("evaluated") or {}
+        ctx = repo_context(home, st)
+        base_tree = gitx.rev(ctx["worktree"], (st["bases"].get(ctx["repo"], {}).get("commit") or
+                                               "HEAD") + "^{tree}")
+        changed = gitx.changed_lines(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree,
+                                     ev["tree"]) if ev.get("tree") and base_tree else {}
+        approved = checks.approved(home, ctx["repo"])["checks"]
+
+        def run_check(c, args):
+            r = checks.run(home, ctx["repo"], c["id"], ctx["worktree"], args, tree=ev.get("tree"),
+                           environ=environ)
+            data = {k: r[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree",
+                                      "log_hash")}
+            L.transact(lambda s: ledger.event("check_run", dict(data, token=tok, phase="judge",
+                                                                args=list(args))))
+            return 1 if r["timed_out"] else r["exit"]
+        good = judge.checkable(evidence, changed=changed, approved=approved, run_check=run_check)
+        if not good:
+            verdict, demoted = "concern", True
+        else:
+            evidence = good
+
+    def guard(s):
+        o = s["orders"].get(tok)
+        if not (o and o["status"] == "released"):
+            return None
+        return machine.judge_done(s, tok, verdict=verdict, note=doc.get("note", ""),
+                                  evidence=evidence, demoted=demoted)
+    L.transact(guard)
+    return Decision()
 
 
 def subagent_stop(payload, ctx, lease):

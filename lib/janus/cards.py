@@ -84,7 +84,8 @@ def _diff_detail(environ, home, state):
     from janus import ship
     return dict({"files": [list(r) for r in (ev.get("diff") or [])], "branch": branch,
                  "message": state.get("message_first_line", ""),
-                 "checkout_changed": list(state.get("checkout_changed") or [])},
+                 "checkout_changed": list(state.get("checkout_changed") or []),
+                 "judge": state.get("judge")},
                 **ship.digest_notes(home, state))
 
 
@@ -177,6 +178,13 @@ def build(rec, state):
         text = render.digest_diff(d.get("files", []), d.get("branch", "?"), d.get("message", ""),
                                   checks=d.get("checks"), drift=d.get("drift"),
                                   notes=d.get("compat_notes"))
+        j = d.get("judge") or {}
+        if j.get("verdict") == "concern":
+            text = "Judge concern%s: %s\n%s" % (
+                " (a reject without checkable evidence)" if j.get("demoted") else "",
+                (j.get("note") or "")[:300], text)
+        elif j.get("verdict") == "approve":
+            text = "Judge: approve.\n" + text
         if d.get("note"):
             text = d["note"] + "\n" + text
         qs = [render.question("Diff", render.clip(text + "\nApprove this change?",

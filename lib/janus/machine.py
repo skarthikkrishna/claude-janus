@@ -34,7 +34,9 @@ PARK_LABELS = {
     "commit_failed": ("Try again", "I'll commit", "Abandon"),
     # worktree mode; `They are mine: leave them out` joins with in-place mode (P2-12)
     "changed_since_evaluation": ("Re-run checks on it", "Restore the evaluated tree", "Abandon"),
+    "judge_reject": ("Retry with a note", "Accept as is", "Abandon"),
 }
+RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
 RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
 CLEAN_LABELS = ("Remove the work trees", "Not now")
 # the diff card's second question when the main checkout changed during the order
@@ -43,7 +45,7 @@ ACK_HEADER, ACK_LABELS = "Checkout", ("Acknowledge", "Not yet")
 SHIP_PARKS = ("commit_failed", "changed_since_evaluation")  # a commit seen resolves them
 RAISE_CAP = "Raise the cap for this change"
 # park options that leave the wrapped stage for another (not a plain resume)
-REDIRECTS = ("Abandon", "Edit the recipe", RAISE_CAP)
+REDIRECTS = ("Abandon", "Edit the recipe", RAISE_CAP, "Accept as is")
 GATE_OF_STAGE = {"setup": "setup", "diff_review": "diff"}
 
 # Table 6.1 as data: (stage, cause) -> stages it may lead to. "parked" means a
@@ -56,7 +58,8 @@ TABLE = {
     ("setup", "card:Not now"): {"parked"},
     ("prepare", "prepared"): {"build", "parked"},
     ("build", "release"): {"build"},
-    ("build", "order_done"): {"diff_review", "parked"},
+    ("build", "order_done"): {"diff_review", "parked", "build"},  # build: strict, judge next
+    ("build", "judge_done"): {"diff_review", "build", "parked"},
     # stays in diff_review (card re-issued) while a main-checkout change is unacknowledged
     ("diff_review", "card:Approve"): {"ship_prep", "diff_review"},
     ("diff_review", "card:Approve and commit"): {"ship_prep", "diff_review"},
@@ -73,6 +76,7 @@ TABLE = {
     ("parked", "card:Abandon"): {"abandoned"},
     ("parked", "card:Edit the recipe"): {"setup"},
     ("parked", "card:" + RAISE_CAP): {"diff_review"},
+    ("parked", "card:Accept as is"): {"diff_review"},
     ("build", "change_note"): {"build"},
 }
 
@@ -102,7 +106,9 @@ def initial():
             "message_hash": None, "message_first_line": None, "prepped_tree": None,
             "shipped": None, "to_verify": None, "commit_withheld": None, "cleaned": False,
             "clean_choice": None, "commit_inflight": False, "checkout_changed": [],
-            "verify_pending": None}
+            "verify_pending": None,
+            # judge and test lock (P2-05)
+            "test_lock": {}, "judge_rejects": 0, "judge": None}
 
 
 def _card(state, gate):
@@ -162,6 +168,7 @@ def apply(state, ev):
     elif name == "changes_requested":
         state["attempt"] = d["attempt"]
         state["change_note"] = d.get("note", "")
+        state["change_by"] = d.get("by", "operator")
         state["awaiting_note"] = bool(d.get("awaiting_note"))
     elif name == "value_set" and d.get("field") == "change_note":
         state["change_note"] = d.get("value", "")
@@ -203,7 +210,15 @@ def apply(state, ev):
     elif name == "clean_failed":
         state["clean_choice"] = None
     elif name == "task_done":
-        state["evaluated"] = {k: d.get(k) for k in ("tree", "files", "lines", "diff")}
+        state["evaluated"] = {k: d.get(k) for k in ("tree", "files", "lines", "diff", "tests", "base_tree")}
+    elif name == "tests_locked":
+        lock = state.setdefault("test_lock", {}).setdefault(d["repo"], {})
+        for path, blob in (d.get("paths") or {}).items():
+            lock[path] = {"blob": blob, "task": d.get("task")}
+    elif name == "judge_verdict":
+        state["judge"] = {k: d.get(k) for k in ("verdict", "note", "demoted")}
+        if d.get("verdict") == "reject":
+            state["judge_rejects"] = state.get("judge_rejects", 0) + 1
     elif name == "commit_requested":
         state["commit_requested"] = True
     elif name == "commit_failed":
@@ -360,8 +375,14 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
                 files, lines, S_CAPS["files"], S_CAPS["lines"])
             return [done, event("task_done", data)] + park(
                 state, "resize", {"over_caps": True, "files": files, "lines": lines, "text": text})
+        if state.get("preset") == "strict":  # 6.1: strict adds the judge
+            td = event("task_done", data)
+            after = apply(apply(_copy(state), done), td)
+            return [done, td, event("order_authorised", {
+                "token": judge_token(after), "kind": "verdict", "repo": state["repo"]})]
         data["stage"] = "diff_review"
-        return [done] + _move(state, event("task_done", data), "diff_review")
+        return [done] + _lock_tests(state, data.get("tests")) + \
+            _move(state, event("task_done", data), "diff_review")
     if status in ("needs_decision", "needs_context"):
         after = apply(_copy(state), done)
         if after["needs"] >= MAX_NEEDS:
@@ -370,6 +391,50 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     if status in ("test_defect", "env_blocked", "turn_cap", "wrong_output"):
         return [done] + park(state, status)
     raise Refused("unknown status %r" % status)
+
+
+def judge_token(state):
+    return "%s.s0.t01.j%d" % (state["feature"], state["attempt"] + 1)
+
+
+def _lock_tests(state, tests):
+    """D14: tests the task added or changed join the feature-wide lock."""
+    if not tests:
+        return []
+    return [event("tests_locked", {"repo": state["repo"], "task": "t01", "paths": dict(tests)})]
+
+
+def judge_done(state, tok, *, verdict, note="", evidence=None, demoted=False):
+    """The judge's stop pipeline finished (P2-05). approve or concern: tests lock and
+    the diff card; a checkable reject: builder n+1 with the evidence, and the
+    second reject parks judge_reject (6.3)."""
+    _require_stage(state, "build")
+    o = state["orders"].get(tok)
+    if not o or o["status"] != "released":
+        raise Refused("order %s is not live" % tok)
+    if verdict not in ("approve", "reject", "concern"):
+        raise Refused("unknown verdict %r" % verdict)
+    vd = {"token": tok, "verdict": verdict, "note": note, "demoted": demoted}
+    if verdict in ("approve", "concern"):
+        vd["stage"] = "diff_review"
+    out = [event("order_completed", {"token": tok, "status": verdict, "evidence": evidence or [],
+                                     "note": note}),
+           event("judge_verdict", vd)]
+    after = state
+    for e in out:
+        after = apply(_copy(after), e)
+    if verdict in ("approve", "concern"):
+        return out + _lock_tests(state, (state.get("evaluated") or {}).get("tests")) + \
+            _enter(after, "diff_review")
+    if after["judge_rejects"] >= 2:
+        return out + park(after, "judge_reject", {"text": note})
+    n = after["attempt"] + 1
+    why = "; ".join(e.get("command") or "%s at %s:%s" % (e.get("requirement"), e.get("file"),
+                                                         e.get("line")) for e in evidence or [])
+    retry = event("changes_requested", {"attempt": n, "stage": "build", "by": "judge",
+                                        "note": ("the judge rejected it: %s. Evidence: %s"
+                                                 % (note, why))[:1000]})
+    return out + [retry] + _enter(apply(_copy(after), retry), "build", n)
 
 
 ROLE_STATUSES = {"approve", "reject", "concern", "done", "needs_context", "turn_cap",
@@ -417,7 +482,7 @@ def orphan_retry(state, tok):
         raise Refused("order %s is not live" % tok)
     n = state["attempt"] + 1
     orphaned = event("order_orphaned", {"token": tok})
-    retry = event("changes_requested", {"attempt": n, "stage": "build",
+    retry = event("changes_requested", {"attempt": n, "stage": "build", "by": "janus",
                                         "note": "the previous attempt was lost; start again"})
     after = apply(apply(_copy(state), orphaned), retry)
     return [orphaned, retry] + _enter(after, "build", n)
@@ -759,6 +824,18 @@ def _on_park(state, option):
     if option == "Abandon":
         return [event("gate_passed", {"gate": "park", "option": option}),
                 event("abandoned", {"stage": "abandoned"})]
+    if option == ACCEPT_AS_IS:  # judge_reject: the operator overrides the judge
+        resumed = event("resumed", {"reason": state["park"]["reason"], "stage": "diff_review",
+                                    "option": option, "override": True})
+        return [event("gate_passed", {"gate": "park", "option": option}), resumed] + \
+            _lock_tests(state, (state.get("evaluated") or {}).get("tests")) + \
+            _enter(apply(_copy(state), resumed), "diff_review")
+    if option == RETRY_NOTE:  # the operator's next prompt is the note for builder n+1
+        resumed = event("resumed", {"reason": state["park"]["reason"], "stage": "build",
+                                    "option": option})
+        return [event("gate_passed", {"gate": "park", "option": option}), resumed,
+                event("changes_requested", {"attempt": state["attempt"] + 1, "stage": "build",
+                                            "awaiting_note": True})]
     if state["park"]["reason"] == "commit_failed" and option == "Try again":
         return [event("gate_passed", {"gate": "park", "option": option}),
                 event("resumed", {"reason": "commit_failed", "stage": stage, "option": option}),
@@ -787,6 +864,12 @@ class Action:
     who: str      # main | agent | operator | none
     text: str
     verb: str = field(default="")
+
+
+def _role_of(tok):
+    letter = tok.rsplit(".", 1)[-1][:1]
+    return {"p": "planner", "r": "reviewer", "b": "builder", "j": "judge",
+            "c": "cartographer"}.get(letter, "builder")
 
 
 def next_action(state, *, orphaned=False):
@@ -826,11 +909,12 @@ def next_action(state, *, orphaned=False):
     if stage == "build":
         tok = state["authorised"]
         if tok and state["orders"][tok]["status"] == "authorised":
-            return Action("main", "spawn janus:builder with prompt %s" % tok, "Agent")
+            return Action("main", "spawn janus:%s with prompt %s" % (_role_of(tok), tok), "Agent")
         if live_orders(state):
             if state.get("recover_choice") or orphaned:
                 return Action("main", "run `janus recover %s`" % f, "janus recover")
-            return Action("agent", "wait for the builder (%s)" % live_orders(state)[0])
+            live = live_orders(state)[0]
+            return Action("agent", "wait for the %s (%s)" % (_role_of(live), live))
         if state.get("awaiting_note"):
             return Action("operator", "type what should change; your next prompt goes to "
                           "the builder")
