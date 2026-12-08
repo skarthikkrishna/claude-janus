@@ -147,7 +147,7 @@ def _judge_spec(home, state, tok, task):
     return {"do": do, "code": [block], "checks": [], "previous": None,
             "done_when": "your verdict is in status.json; reject only with a failing approved "
                          "check command or a requirement id and a file:line inside the diff",
-            "finish": "FINISH: write %s/status.json as {\"status\": \"approve\" | \"reject\" | "
+            "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"approve\" | \"reject\" | "
                       "\"concern\", \"evidence\": [{\"command\": \"...\"} or {\"requirement\": "
                       "\"R1\", \"file\": \"...\", \"line\": n}], \"note\": \"...\"}, then stop."
                       % draft_dir(home, tok)}

@@ -176,7 +176,7 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
     return {"do": do, "code": code, "checks": [],
             "done_when": "%s in your draft directory and pass janus's validation when you stop"
                          % files,
-            "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": \"...\"} "
+            "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"done\", \"note\": \"...\"} "
                       "(or \"needs_context\" with what is missing), then stop." % draft}
 
 
@@ -202,7 +202,7 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
               % (state.get("slice") or 1, wt, feature_dir, feature_dir, done))
         return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
                 "done_when": "findings.json in your draft directory passes janus's validation",
-                "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": "
+                "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"done\", \"note\": "
                           "\"...\"}, then stop." % draft}
     if kind == "decision":
         do = ("A builder working on this change stopped because it needs a decision. The change: "
@@ -214,7 +214,7 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
         return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
                 "done_when": "items.json with one item in your draft directory passes janus's "
                              "validation when you stop",
-                "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": "
+                "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"done\", \"note\": "
                           "\"...\"}, then stop." % draft}
     if state["stage"] == "spec":
         what = "the spec at %s/spec.md" % feature_dir
@@ -229,7 +229,7 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
           % (what, pushback.ITEM_SHAPE, repo, repo))
     return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
             "done_when": "items.json in your draft directory passes janus's validation when you stop",
-            "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": \"...\"}, "
+            "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"done\", \"note\": \"...\"}, "
                       "then stop." % draft}
 
 
@@ -257,7 +257,7 @@ def cartographer_spec(home, state, tok, draft):
     return {"do": do, "code": code, "checks": [], "previous": None, "owns": [], "new": [],
             "done_when": "style.md, rules.md and reuse.md in your draft directory pass janus's "
                          "evidence check when you stop",
-            "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": \"...\"}, "
+            "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"done\", \"note\": \"...\"}, "
                       "then stop." % draft}
 
 
