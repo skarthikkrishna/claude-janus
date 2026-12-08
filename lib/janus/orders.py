@@ -138,7 +138,8 @@ def _judge_spec(home, state, tok, task):
         raise OrderRefused("nothing has been evaluated for the judge to read")
     # a feature task's judge reads that task's own change: the cumulative slice diff
     # outgrew the inlined-code budget by task 9 (live P5-09)
-    base_tree = (state.get("task_base_tree") if state.get("tasks_done") else None) or \
+    tb = state.get("task_base_tree") or {}
+    base_tree = (tb.get("tree") if isinstance(tb, dict) and tb.get("repo") == ctx["repo"] else None) or \
         ev.get("base_tree") or gitx.rev(
             ctx["worktree"], state["bases"][ctx["repo"]]["commit"] + "^{tree}")
     diff = gitx.diff_text(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, ev["tree"])

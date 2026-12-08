@@ -28,7 +28,9 @@ SPEC_SHAPE = ("spec.md: a `# <title>` line, two or three sentences on why, then 
 DESIGN_SHAPE = (
     "design.md: the approach in prose, citing existing code as path:line ranges. "
     "slices.json: a JSON list, one object per slice: {\"n\": 1, \"repo\": \"<repo id>\", "
-    "\"title\": \"...\", \"depends_on_release_of\": []}. "
+    "\"title\": \"...\", \"depends_on_release_of\": [], \"gate_requirements\": []}; "
+    "`gate_requirements` lists requirement ids met by the slice's gates (a release, a "
+    "commit), not by code; every other requirement needs a task. "
     "tasks.jsonl: one JSON object per line: {\"id\": \"t01\", \"slice\": 1, \"title\": \"...\", "
     "\"requirement_ids\": [\"R1\"], \"owns\": [\"existing/path\"], \"new\": [\"new/path\"], "
     "\"pointers\": [{\"path\": \"existing/path\", \"lines\": [a, b], \"why\": \"...\"}], "

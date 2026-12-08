@@ -12,17 +12,18 @@ class TaskBaseTree(unittest.TestCase):
         s = machine.initial()
         s = machine.apply(s, event("task_started", {"id": "t01", "slice": 1}))
         s["evaluated"] = {"tree": "aaa", "base_tree": "base"}
+        s["repo"] = "app"
         s = machine.apply(s, event("task_finished", {"id": "t01"}))
-        self.assertEqual(s["task_base_tree"], "aaa")
+        self.assertEqual(s["task_base_tree"], {"repo": "app", "tree": "aaa"})
         s = machine.apply(s, event("task_started", {"id": "t02", "slice": 1}))
         self.assertIsNone(s["evaluated"])
-        self.assertEqual(s["task_base_tree"], "aaa")
+        self.assertEqual(s["task_base_tree"]["tree"], "aaa")
 
     def test_finish_without_evaluation_keeps_base(self):
         s = machine.initial()
-        s["task_base_tree"] = "aaa"
+        s["task_base_tree"] = {"repo": "app", "tree": "aaa"}
         s = machine.apply(s, event("task_finished", {"id": "t02"}))
-        self.assertEqual(s["task_base_tree"], "aaa")
+        self.assertEqual(s["task_base_tree"]["tree"], "aaa")
 
 
 class Reopens(unittest.TestCase):
@@ -84,6 +85,11 @@ class DesignCoverage(unittest.TestCase):
                                                    {"n": 2, "repo": "app", "depends_on_release_of": []}]))
         _, probs = drafts.validate_design(d, {"repo_ids": ["app"], "requirement_ids": ["R1", "R2", "R10"]})
         self.assertFalse(any("no task covers" in p for p in probs), probs)
+        # a requirement a slice gate meets (a release) needs no task
+        (d / "slices.json").write_text(json.dumps([{"n": 1, "repo": "app", "depends_on_release_of": [],
+                                                    "gate_requirements": ["R2", "R10"]}]))
+        _, probs = drafts.validate_design(d, {"repo_ids": ["app"], "requirement_ids": ["R1", "R2", "R10"]})
+        self.assertFalse(any("no task covers" in p for p in probs), probs)
 
 
 class StatusVerbs(unittest.TestCase):
@@ -93,6 +99,18 @@ class StatusVerbs(unittest.TestCase):
         from janus import render
         for stage in machine.S_STAGES + machine.F_STAGES + ("slice_ready", "awaiting_external"):
             self.assertTrue(render.verbs_for({"feature": "f1", "stage": stage, "park": None}), stage)
+
+
+class AcceptOverride(unittest.TestCase):
+    """Live P6-07: accepting paths into a task keeps the task."""
+
+    def test_override_keeps_task(self):
+        s = machine.initial()
+        s = machine.apply(s, event("task_started", {"id": "t03", "slice": 3}))
+        s = machine.apply(s, event("scope_changed", {"override": True, "accepted": ["a.py"]}))
+        self.assertEqual(s["task"], {"id": "t03", "slice": 3})
+        s = machine.apply(s, event("scope_changed", {"text": "new scope", "stage": "spec"}))
+        self.assertIsNone(s["task"])
 
 
 if __name__ == "__main__":

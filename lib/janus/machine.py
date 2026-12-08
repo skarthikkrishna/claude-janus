@@ -387,7 +387,9 @@ def apply(state, ev):
             if r:
                 state["repo"] = r
                 state["ship"].setdefault(r, "none")
-        state["slices"] = sorted(int(k) for k in plan)
+        # a slice listed in slices.json with no tasks yet still counts (live P6-07:
+        # the feature went to done after slice 1 of 3)
+        state["slices"] = sorted({int(k) for k in plan} | {int(k) for k in (d.get("slice_repo") or {})})
     elif name == "task_started":
         state["converge_open"] = None
         state.update(task={"id": d["id"], "slice": d["slice"]}, attempt=0, judge_rejects=0, needs=0,
@@ -399,7 +401,10 @@ def apply(state, ev):
         state.setdefault("tasks_done", []).append(d["id"])
         state["task"] = None
         # the next task's judge reads only that task's change, not the slice so far
-        state["task_base_tree"] = (state.get("evaluated") or {}).get("tree") or state.get("task_base_tree")
+        # per repo: a slice in another repo starts from its own base (live P6-07)
+        tree = (state.get("evaluated") or {}).get("tree")
+        if tree:
+            state["task_base_tree"] = {"repo": state.get("repo"), "tree": tree}
     elif name == "converged":
         state.setdefault("converged", []).append(d["slice"])
         state["converge_open"] = None
@@ -427,8 +432,11 @@ def apply(state, ev):
             state["parked_grant"] = {"kind": d.get("kind")}  # a park ended it: Resume re-grants
         state["grant"] = None
         state["awaiting_go"] = False
-        if name == "scope_changed":
-            state["authorised"] = None  # an authorised order of the old scope is dropped
+        if name == "scope_changed" and not d.get("override"):
+            # an operator `scope:` change drops the old scope's order and task; an
+            # accepted-paths override keeps the task it widens (live P6-07: the task
+            # was dropped and the judge ran under a small-path token)
+            state["authorised"] = None
             state["task"] = None
     elif name == "checkout_acknowledged":
         state["checkout_changed"] = []
@@ -614,6 +622,10 @@ def park_labels(reason, detail=None):
     labels = PARK_LABELS.get(reason, LABELS["park"])
     if reason in BUILD_PARKS and (detail or {}).get("stage", "build") != "build":
         labels = LABELS["park"]  # their options act on a builder's work; elsewhere, Resume
+    if reason == "env_blocked" and (detail or {}).get("stage") == "build":
+        # a builder that reports its environment blocked may only lack a fact the
+        # operator can give (live P6-07)
+        labels = (RETRY_NOTE,) + tuple(labels)
     if reason == "resize" and not (detail or {}).get("over_caps"):
         labels = LABELS["park"]  # needs_* twice: there is no diff to raise the cap for
     return [l.replace("{age}", str((detail or {}).get("age", "?"))) for l in labels]
@@ -1127,6 +1139,10 @@ def _open_next_slice(state):
     nxt = state["slice"] + 1
     opened = event("slice_opened", {"slice": nxt, "stage": "design"})
     after = apply(_copy(state), opened)
+    if not (after.get("plan") or {}).get(str(nxt)):  # listed, not yet designed: design it now
+        return [opened] + _role_order(after, "design_delta", note=(
+            "slice %d (repo %s) has no tasks yet: add its tasks to tasks.jsonl, keeping every "
+            "existing task as it is" % (nxt, (after.get("slice_repo") or {}).get(str(nxt), "?"))))
     return [opened] + _approval_card(after)
 
 
@@ -1930,6 +1946,10 @@ def _on_slice(state, option):
     passed = event("gate_passed", {"gate": "slice", "option": option, "stage": "design"})
     opened = event("slice_opened", {"slice": nxt})
     after = apply(apply(_copy(state), passed), opened)
+    if not (after.get("plan") or {}).get(str(nxt)):  # listed, not yet designed
+        return [passed, opened] + _role_order(after, "design_delta", note=(
+            "slice %d has no tasks yet: add its tasks to tasks.jsonl, keeping every existing "
+            "task as it is" % nxt))
     return [passed, opened] + _approval_card(after)
 
 

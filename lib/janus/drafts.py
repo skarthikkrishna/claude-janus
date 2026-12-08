@@ -156,6 +156,9 @@ def validate_design(draft, ctx):
                                % (t.get("id"), r))
         covered = {r for t in tasks if isinstance(t.get("requirement_ids"), list)
                    for r in t["requirement_ids"]}
+        # a release or commit requirement is met by a slice gate, not a task (live P6-07)
+        covered |= {r for x in sl if isinstance(x, dict) and isinstance(x.get("gate_requirements"), list)
+                    for r in x["gate_requirements"] if isinstance(r, str)}
         missing = sorted(reqs - covered, key=lambda r: (len(r), r))
         # live P5-09: a design of half the spec, with no later slice, went to ship prep.
         # A later slice in slices.json that has no tasks yet is designed when it opens.

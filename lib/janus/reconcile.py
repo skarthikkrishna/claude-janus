@@ -90,7 +90,10 @@ def judge(base, now, *, base_commit, branch, default_branch, remotes, diff,
     elif now["head"] != base_commit:
         out.append(Verdict("head_moved", {"head": now["head"], "base": base_commit}))
 
-    outside = [p for s, p in diff if not (_under(p, owns) or (s == "A" and _under(p, new)))]
+    # a `new` path is the task's own whatever its status: a retry edits the file an
+    # earlier attempt created (live P6-07); design validation keeps `new` paths absent
+    # from the base
+    outside = [p for s, p in diff if not (_under(p, owns) or _under(p, new))]
     if outside:
         out.append(Verdict("outside_ownership", {"paths": sorted(outside)}))
     locked = [p for _, p in diff if p in set(test_lock) and p not in set(reopened)]

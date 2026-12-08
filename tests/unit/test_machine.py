@@ -667,6 +667,21 @@ class Grants(unittest.TestCase):
         self.assertEqual(s.state["unresolved"], "R10: tests still say greet")
         self.assertEqual(machine.current_gate(s.state), "slice")
 
+    def test_a_listed_slice_without_tasks_is_designed_when_it_opens(self):
+        """Live P6-07: slices.json listed slices 2 and 3 with no tasks yet, and the
+        feature went to done after slice 1."""
+        s = self.build(plan={"1": ["t01", "t02"]})
+        s.do(lambda st: [ledger.event("plan_recorded", {"plan": {"1": ["t01", "t02"]},
+                                                         "slice_repo": {"1": "app", "2": "app"}})])
+        self.assertEqual(s.state["slices"], [1, 2])
+        self.done(s)
+        self.done(s)
+        self.conv(s)
+        s.answer("Approve", tid="tuA")
+        tok = s.state["authorised"]
+        self.assertEqual((s.state["stage"], s.state["slice"]), ("design", 2))
+        self.assertEqual(s.state["orders"][tok]["kind"], "design_delta")
+
     def test_review_fixes(self):
         # a second `go` while the task it started runs is refused
         s = self.build(grant="Approve, stepwise")

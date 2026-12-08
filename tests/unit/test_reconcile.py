@@ -106,6 +106,14 @@ class ViolationTest(Base):
         self.assertEqual(vs[0].kind, "outside_ownership")
         self.assertEqual(vs[0].detail["paths"], ["README.md"])
 
+    def test_modified_new_path_is_owned(self):
+        """Live P6-07: a retry edits the file an earlier attempt created (a `new` path
+        that already exists at the attempt's baseline)."""
+        (self.wt / "src" / "app.py").write_text("x = 2\n")
+        vs = self.verdicts(owns=["README.md"], new=["src/app.py"],
+                           diff=[("M", "src/app.py")])
+        self.assertNotIn("outside_ownership", [v.kind for v in vs])
+
     def test_test_edited_unless_reopened(self):
         (self.wt / "tests" / "test_app.py").write_text("def test_greet():\n    pass\n")
         lock = ["tests/test_app.py"]

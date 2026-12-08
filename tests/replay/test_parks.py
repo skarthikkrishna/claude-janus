@@ -93,7 +93,7 @@ class Statuses(Base):
     def test_each_builder_status_parks_with_its_card(self):
         want = {"needs_context": ["Retry with a note", "Abandon"],
                 "test_defect": ["Unlock the named tests for this task", "Retry with a note", "Abandon"],
-                "env_blocked": ["Re-run setup", "Edit the recipe", "Abandon"]}
+                "env_blocked": ["Retry with a note", "Re-run setup", "Edit the recipe", "Abandon"]}
         for status, labels in want.items():
             with self.subTest(status=status):
                 self.setUp()
