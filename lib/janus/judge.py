@@ -52,11 +52,22 @@ def pack(state, task, diff_text, out_of_scope=()):
     do = ("Judge task %s's diff below against its requirements: %s. Out of scope, owned by "
           "later tasks: %s. For each requirement, check the boundaries it names (zero, empty, "
           "out of range, invalid input) against the changed lines." % (task.get("id", "t01"), reqs, scope))
+    rul = active_rulings(state)
+    if rul:  # the builder was told them; a judge that is not rejects the ruling (live P5-09)
+        do += " The operator ruled (this overrides the requirements where they conflict): %s." % rul
     lines = number_diff(diff_text)
     block = {"path": "evaluated diff", "lines": [1, len(lines)], "text": "\n".join(lines),
              "why": "base to evaluated tree; the numbers are each file's own line numbers",
              "raw": True}
     return do, block
+
+
+def active_rulings(state, cap=600):
+    """The operator's standing rulings (4.6): not undone, not superseded."""
+    out = ["%s: %s" % (r.get("topic", "?"), r.get("answer", "")) for r in state.get("rulings") or []
+           if not r.get("undone") and not r.get("superseded_by")]
+    text = "; ".join(out)
+    return text if len(text) <= cap else text[:cap - 3] + "..."
 
 
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")

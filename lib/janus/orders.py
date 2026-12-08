@@ -75,7 +75,7 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
     want = [approved[c] for c in task.get("checks", []) if c in approved and c != "setup"]
     spec = {"role": t["role"], "feature": t["feature"], "scope": t["scope"], "task": t["task"],
             "attempt": t["attempt"], "worktree": worktree, "draft": draft_dir(home, tok),
-            "owns": task.get("owns") or ["."], "new": task.get("new") or [],
+            "owns": tasks_owned(task), "new": task.get("new") or [],
             "do": _task_do(task) if task.get("title") else state.get("text"), "previous": prev,
             "checks": [{"id": c["id"], "argv": checks.display_argv(c)} for c in want],
             "code": [], "rules": [],
@@ -123,6 +123,11 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
         return compiler.compile_order(spec)
     except compiler.CompileError as e:
         raise OrderRefused(str(e)) from None
+
+
+def tasks_owned(task):
+    from janus import tasks as tasks_mod
+    return tasks_mod.owned(task)
 
 
 def _judge_spec(home, state, tok, task):

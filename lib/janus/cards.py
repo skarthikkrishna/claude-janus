@@ -234,6 +234,8 @@ def _plan_detail(environ, home, state):
     obl = [o for o in state.get("obligations") or [] if not o.get("acknowledged")]
     return {"path": str(fdir / "design.md"), "tasks": len(tasks), "size": state.get("size"),
             "slice": state.get("slice"), "where": where[:3], "obligations": obl,
+            "reopens": {t: v for t, v in (state.get("reopens") or {}).items()
+                        if t in set(state.get("plan", {}).get(str(state.get("slice"))) or [])},
             "migration_note": state.get("migration_note")}
 
 
@@ -387,6 +389,11 @@ def build(rec, state):
             text = "Compatibility: %s. Approving acknowledges them; migration note: %s.\n%s" % (
                 "; ".join(lines), d.get("migration_note") or "none (stage one with `set note: <text>`)",
                 text)
+        if d.get("reopens"):  # 5.4: approving reopens these locked tests for their task
+            r = ["%s reopens %s" % (t, ", ".join(v[:2]) + (" +%d" % (len(v) - 2) if len(v) > 2 else ""))
+                 for t, v in sorted(d["reopens"].items())]
+            text = "Tests: %s%s.\n%s" % ("; ".join(r[:4]), " +%d more" % (len(r) - 4) if len(r) > 4 else "",
+                                          text)
         if d.get("note"):
             text = d["note"] + "\n" + text
         qs = [render.question("Plan", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {

@@ -373,6 +373,8 @@ def apply(state, ev):
         plan = {str(k): [t for t in v if t not in done] for k, v in d["plan"].items()}
         state["plan"] = plan
         state["consumes"] = dict(d.get("consumes") or {})
+        if "reopens" in d:  # 5.4: listed on the plan card; approving reopens them
+            state["reopens"] = dict(d["reopens"])
         if "obligations" in d:  # 14: predicted at design ingest, acknowledged on the plan card
             state["obligations"] = [dict(o, acknowledged=False) for o in d["obligations"]]
             state["migration_note"] = None  # each design's acknowledgement takes its own note
@@ -1634,7 +1636,8 @@ def _feature_next(state, kind, data):
         rec = event("plan_recorded", {"plan": data["plan"], "consumes": data.get("consumes") or {},
                                       "obligations": data.get("obligations") or [],
                                       "slice_repo": data.get("slice_repo") or {},
-                                      "depends": data.get("depends") or {}})
+                                      "depends": data.get("depends") or {},
+                                      "reopens": data.get("reopens") or {}})
         state = apply(_copy(state), rec)
         return [rec] + _feature_next(state, kind, dict(data, plan=None))
     if kind == "design":

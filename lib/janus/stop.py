@@ -61,6 +61,11 @@ def test_roots(home, repo):
     return next((r.get("test_roots") or [] for r in ws.get("repos", []) if r["id"] == repo), [])
 
 
+def tasks_owned(task):
+    from janus import tasks as tasks_mod
+    return tasks_mod.owned(task)
+
+
 def _task(home, st):
     from janus import tasks as tasks_mod
     return tasks_mod.current(home, st)
@@ -69,7 +74,7 @@ def _task(home, st):
 def locked_paths(state, repo, task="t01"):
     """The feature's test lock for `repo`, less what this task itself locked (D14:
     the lock guards one task's tests against later tasks)."""
-    unlocked = set(state.get("unlocked") or [])
+    unlocked = set(state.get("unlocked") or []) | set((state.get("reopens") or {}).get(task) or [])
     return [p for p, v in ((state.get("test_lock") or {}).get(repo) or {}).items()
             if v.get("task") != task and p not in unlocked]
 
@@ -237,7 +242,7 @@ def run(environ, home, L, tok, payload):
                                or base["head"], branch=ctx["branch"], default_branch=ctx["default"],
                                remotes=ctx["remotes"], diff=diff,
                                test_lock=locked_paths(st, ctx["repo"], (st.get("task") or {}).get("id", "t01")),
-                               owns=tuple(_task(home, st).get("owns") or (".",)),
+                               owns=tuple(tasks_owned(_task(home, st))),
                                new=tuple(_task(home, st).get("new") or ()),
                                mode="in_place" if here else "worktree",
                                ship_record=st["ship"].get(ctx["repo"], "none"))
@@ -516,6 +521,7 @@ def role_run(environ, home, L, tok, payload, role):
             out.update(design_size(home.feature(st["slug"]).dir))
             out["plan"], out["consumes"] = stamp_design(home, st)
             out["slice_repo"], out["depends"] = slice_map(home, st)
+            out["reopens"] = design_reopens(home, st)
             try:  # 14: predicted obligations, for the plan card
                 from janus import compat, tasks as tasks_mod
                 out["obligations"] = compat.predict(home, st, tasks_mod._rows(home, st),
@@ -610,6 +616,16 @@ def stamp_design(home, st):
     stamped = tasks_mod.stamp_file(home, st, blob_of)
     return tasks_mod.plan(stamped), {t["id"]: list(t.get("consumes_topics") or [])
                                      for t in stamped if t.get("consumes_topics")}
+
+
+def design_reopens(home, st):
+    """5.4: locked test paths the design's tasks reopen, for the plan card."""
+    from janus import tasks as tasks_mod
+    rows = tasks_mod._rows(home, st)
+    repo = st.get("repo")
+    locked = set((st.get("test_lock") or {}).get(repo) or {})
+    roots = test_roots(home, repo)
+    return slices.reopens(rows, locked, lambda p: judge.is_test_path(p, roots))
 
 
 def slice_map(home, st):

@@ -269,8 +269,10 @@ def _check_ids(home):
         except Exception:
             ids = []
         parts.append("%s: %s" % (r["id"], ", ".join(ids) or "none"))
-    return "A task's `checks` lists approved check ids, never commands. Approved check ids: %s." % (
-        "; ".join(parts) or "none")
+    return ("A task's `checks` lists approved check ids, never commands. Approved check ids: %s. "
+            "Each task writes its tests in new test files of its own: a test file is locked once "
+            "its task is approved, and a later task that owns it reopens it, which the "
+            "operator must approve on the plan card." % ("; ".join(parts) or "none"))
 
 
 def _why(state, note):

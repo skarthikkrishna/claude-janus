@@ -1,0 +1,68 @@
+import unittest
+
+from janus import machine
+from janus.ledger import event
+
+
+class TaskBaseTree(unittest.TestCase):
+    """Live P5-09: a feature task's judge reads its own change, so the tree a finished
+    task was approved on becomes the next task's judge base."""
+
+    def test_finished_task_tree_is_next_base(self):
+        s = machine.initial()
+        s = machine.apply(s, event("task_started", {"id": "t01", "slice": 1}))
+        s["evaluated"] = {"tree": "aaa", "base_tree": "base"}
+        s = machine.apply(s, event("task_finished", {"id": "t01"}))
+        self.assertEqual(s["task_base_tree"], "aaa")
+        s = machine.apply(s, event("task_started", {"id": "t02", "slice": 1}))
+        self.assertIsNone(s["evaluated"])
+        self.assertEqual(s["task_base_tree"], "aaa")
+
+    def test_finish_without_evaluation_keeps_base(self):
+        s = machine.initial()
+        s["task_base_tree"] = "aaa"
+        s = machine.apply(s, event("task_finished", {"id": "t02"}))
+        self.assertEqual(s["task_base_tree"], "aaa")
+
+
+class Reopens(unittest.TestCase):
+    """5.4: a test path the approved plan reopens for a task is not locked for it."""
+
+    def test_reopened_path_unlocked_for_its_task_only(self):
+        from janus import stop
+        s = machine.initial()
+        s = machine.apply(s, event("plan_recorded", {"plan": {"1": ["t01", "t02", "t03"]},
+                                                     "reopens": {"t02": ["tests/test_k.py"]}}))
+        s["test_lock"] = {"app": {"tests/test_k.py": {"task": "t01"}}}
+        self.assertEqual(stop.locked_paths(s, "app", "t02"), [])
+        self.assertEqual(stop.locked_paths(s, "app", "t03"), ["tests/test_k.py"])
+
+
+class Ownership(unittest.TestCase):
+    """Live P5-09: a task that only creates files owns nothing else."""
+
+    def test_owned(self):
+        from janus import tasks
+        self.assertEqual(tasks.owned({"owns": [], "new": ["a.py"]}), [])
+        self.assertEqual(tasks.owned({"owns": ["b.py"], "new": ["a.py"]}), ["b.py"])
+        self.assertEqual(tasks.owned({}), ["."])  # the small path's task
+        self.assertEqual(tasks.owned({"owns": [], "new": []}), ["."])
+
+
+class JudgeRulings(unittest.TestCase):
+    """Live P5-09: the judge is told the operator's standing rulings."""
+
+    def test_pack_carries_active_rulings(self):
+        from janus import judge
+        s = machine.initial()
+        s["rulings"] = [{"topic": "scope", "answer": "old", "superseded_by": "d2"},
+                        {"topic": "scope", "answer": "defer four functions"},
+                        {"topic": "x", "answer": "gone", "undone": True}]
+        do, _ = judge.pack(s, {"id": "t01"}, "")
+        self.assertIn("scope: defer four functions", do)
+        self.assertNotIn("old", do)
+        self.assertNotIn("gone", do)
+
+
+if __name__ == "__main__":
+    unittest.main()

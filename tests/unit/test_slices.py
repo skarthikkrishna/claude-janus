@@ -60,6 +60,16 @@ class Pure(unittest.TestCase):
         lines = slices.reopened_tests([task("t07", owns=["tests"])], {"tests/test_app.py"})
         self.assertEqual(lines, ["t07 reopens tests/test_app.py"])
 
+    def test_design_reopens(self):
+        """Live P5-09: later tasks owning the test file an earlier task writes reopen it."""
+        is_test = lambda p: p.startswith("tests/")
+        ts = [task("t01", owns=[], new=["app/k.py", "tests/test_k.py"]),
+              task("t02", owns=["app/k.py", "tests/test_k.py"]),
+              task("t03", owns=["app/k.py"], new=["tests/test_k3.py"]),
+              task("t04", owns=["tests"])]
+        self.assertEqual(slices.reopens(ts, {"tests/old.py"}, is_test), {
+            "t02": ["tests/test_k.py"], "t04": ["tests/old.py", "tests/test_k.py", "tests/test_k3.py"]})
+
     def test_parse(self):
         ts, out = slices.parse_tasks('{"id": "t01"}\n\nnot json\n')
         self.assertEqual(len(ts), 1)

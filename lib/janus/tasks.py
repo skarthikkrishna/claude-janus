@@ -40,6 +40,14 @@ def current(home, state):
     return dict(row, requirement_texts={r: texts.get(r, "") for r in row.get("requirement_ids", [])})
 
 
+def owned(task):
+    """A task's owned paths (5.4). Only a task with neither `owns` nor `new` (the small
+    path) owns the whole repo; a task that only creates files owns nothing else (live
+    P5-09: an empty `owns` fell back to the repo and let t01 write t02's files)."""
+    owns = [o for o in task.get("owns") or [] if isinstance(o, str)]
+    return owns if owns or task.get("new") else ["."]
+
+
 def plan(tasks):
     """{slice: [task ids in file order]} for the machine (plan_recorded)."""
     out = {}

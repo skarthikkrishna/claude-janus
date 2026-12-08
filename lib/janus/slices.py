@@ -236,6 +236,21 @@ def reopened_tests(tasks, locked):
     return lines
 
 
+def reopens(tasks, locked, is_test):
+    """5.4: {task: [test paths]} a task's `owns` reaches that are locked: in the feature's
+    test lock, or written by an earlier task of this design (locked once that task is
+    approved). The plan card lists them; approving reopens them for that task only."""
+    out, earlier = {}, set()
+    for t in tasks:
+        owns = [o for o in t.get("owns") or [] if isinstance(o, str)]
+        hit = sorted({p for p in set(locked) | earlier for o in owns if covers(o, p)})
+        if hit:
+            out[t["id"]] = hit
+        earlier |= {p for k in ("new", "owns") for p in t.get(k) or []
+                    if isinstance(p, str) and is_test(p)}
+    return out
+
+
 def tree_reader(repo_dir, commit):
     """(exists, blob_of) for one commit of one repo, by read-only git calls."""
     def blob_of(path):

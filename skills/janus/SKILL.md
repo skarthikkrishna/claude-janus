@@ -13,13 +13,14 @@ This session is bound to janus. The janus hooks hold the plan and enforce it; yo
    - **call AskUserQuestion (janus shows the ... card)**: call `AskUserQuestion` with one placeholder question: header `janus`, question `janus card`, options `OK` and `Wait` (short descriptions), single choice. The hook replaces it: the dialog shows a janus card, not what you wrote. That is expected; do not mention the difference. The answer is the operator's answer to the card; janus records it. Do not act on it yourself; go to step 1.
    - **run `janus <verb> ...`**: run exactly that command with Bash, alone, no `cd`, pipes or other commands. Its output ends with the next action.
    - **spawn janus:<role> with prompt <token>**: call `Agent` with that `subagent_type` and the token as the whole prompt. When it returns, go to step 1.
-   - **wait for the builder / an agent**: end your turn.
+   - **call the Workflow tool ... with name janus:slice and args ...**: call `Workflow` with exactly that `name` and `args` and nothing else. It runs in the background; when it finishes, go to step 1.
+   - **wait for the builder / an agent / the workflow**: end your turn.
    - **wait for the operator, answer the ... card, type ..., send any prompt ..., feature ... is done**: tell the operator in one line what janus is waiting for, then end your turn.
 3. Repeat until step 2 says to end your turn. If the same action is refused twice, stop and show the operator the refusal.
 
 ## What you may do (spec 7.6)
 
-Only: Bash running exactly one `janus` command; `Agent` as above; `AskUserQuestion` when a card is pending; `Read` of files under the feature's janus state directory. Everything else is denied, and three denials of the same rule park the feature. A denial names the next legal action: do that. Plan mode is refused; do not enter it. Commands printed for the operator (the eval card's `To try it yourself` and `git push` lines, `janus doctor --rebaseline`) are theirs: never run them.
+Only: Bash running exactly one `janus` command; `Agent` and `Workflow` as above; `AskUserQuestion` when a card is pending; `Read` of files under the feature's janus state directory. Everything else is denied, and three denials of the same rule park the feature. A denial names the next legal action: do that. Plan mode is refused; do not enter it. Commands printed for the operator (the eval card's `To try it yourself` and `git push` lines, `janus doctor --rebaseline`) are theirs: never run them.
 
 ## Talking to the operator
 
