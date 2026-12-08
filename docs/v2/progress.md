@@ -164,4 +164,15 @@ Rules as in Phase 3. P4-02 gets one adversarial-agent review against plan and sp
 | P4-11 | 10 min | 5 min | `discovery.py`: static JSON-lines file and one command (through `hostos.spawn`, the seam), rows in the store's format; one malformed row voids the batch into an `unparsed` fact per named repo, so fan-out turns unknown instead of missing an edge |
 | P4-12 | 35 min | 9 min | `fresh()` full body: lazy bootstrap of every registered repo's base layer on first use; scope = the feature's repos plus graph neighbours; base layer: none / targeted (graph-relevant paths of `diff-tree` when the indexed commit is an ancestor) / full (force-push or new reader versions); feature overlay at the work tree's anchor plus changed relevant paths; any git error UNVERIFIED. Replay on the fixture: commit, branch switch, force-push and an uncommitted manifest edit each give exactly the targeted update; warm 10 repos about 20 ms (budget 150), a 500-file pull about 30 ms (budget 2 s). Full suite 535 green |
 | P4-13 | 30 min | 9 min | `knowledge.py`: `commands` and `tests` cards derived from manifests at the base (written at `janus prepare` the first time a repo enters build); every card line checked against the commit the order works from, a changed blob withheld and named (`RULES LEFT OUT (stale): rules.md <path>@<blob>`); builder orders carry the cards; the cartographer's order (style, rules, reuse; the base's files listed with blobs; reads through `janus show`/`grep`) comes once per repo after spec approval and before the first design, when the repo has no cartographer cards. Not built: re-derivation from the status line (a cartographer order the operator asks for) |
-| phase end | 15 min | | 3.11 suite, close-out |
+| phase end | 15 min | 10 min | 538 tests green on 3.14 and 3.11 (one 3.11 run hit a temp-directory cleanup race in `test_orders`, "directory not empty", most likely a detached fetcher writing after the test; 3 re-runs of the module and a second full 3.11 run green: recorded as a flake to watch) |
+
+### Phase 4: closed 2026-12-08 ~11:32Z (about 125 min against 297 budgeted; no live spend)
+
+Exit (plan Phase 4): edges on the fixture equal P4-02's expectation (`tests/unit/test_graph.py`, which also checks unparsed files, fan-out and provides): **met**. Freshness inside its budget (warm 10 repos about 20 ms against 150; a 500-file pull about 30 ms against 2 s): **met**. Each change kind gives exactly the targeted update (commit, branch switch, force-push, uncommitted manifest edit; `tests/replay/test_fresh_graph.py`): **met**. No model, so no live run (spec 20). P4-02's adversarial review passed.
+
+Carried forward from this phase:
+- `fresh()` does not yet re-run discovery adapters or record stale card counts in the stamp; staleness is computed when an order is compiled (same effect for builders). Discovery adapters are not yet configured from `workspace.json` or run anywhere; the interface and its tests exist.
+- Re-deriving knowledge cards from the status line (a cartographer order the operator asks for) is not built.
+- Exported-surface extraction (spec 14) is Phase 6's; the readers give dependency edges only.
+- Flake to watch: a temp-directory cleanup race in `tests/replay/test_orders.py` on 3.11 (once in four runs).
+- Phase 3's open items and carried list stand as written above.
