@@ -41,12 +41,13 @@ def user_prompt_submit(payload, ctx):
                 conductor.profile(home)
         except Exception:
             pass
+    context = "janus: %s. janus next: %s" % (b.message, nxt)
     if b.state and b.lease.get("state") == "active":
         st = _feature_state(ctx, b.lease)
         line = render.status_line(st, nxt)
+        context = "janus: %s.\n%s" % (b.message, session.rehydrate(st))  # 4.12: from the ledger
     where = render.surface(ctx.environ, payload.get("transcript_path"))
-    return Decision(context="janus: %s. janus next: %s" % (b.message, nxt),
-                    status=render.status_message(where, line))
+    return Decision(context=context, status=render.status_message(where, line))
 
 
 def _feature_state(ctx, lease):
@@ -122,11 +123,13 @@ def _rotation(ctx, lease, payload):
     except Exception:
         return None
     if kind == "hard":
-        L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
-                          session=payload.get("session_id"))
+        sid = payload.get("session_id")
+        L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid)
         try:
-            L.transact(lambda s: ledger.event("rotation_required", {"text": text})
-                       if not s.get("rotation_required") else None)
+            L.transact(lambda s: ledger.event("rotation_required", {"text": text, "session": sid})
+                       if s.get("rotation_required") != sid else None)
+            # 15, 16.1: the lease moves to the next session that types /janus, with no card
+            session.write_lease(ctx.plugin_data, sid, **dict(lease, transferable=True))
         except Exception:
             pass
     return text or None
@@ -263,7 +266,7 @@ def _continue(ctx, home, lease, payload):
     try:  # past the hard threshold spawns are denied: continuing would only collect denials
         from janus import ledger, machine
         st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
-        if st.get("rotation_required"):
+        if st.get("rotation_required") in (True, payload.get("session_id")):
             return None
     except Exception:
         return None

@@ -113,7 +113,7 @@ class LeaseTest(Base):
         self.assertIsNotNone(session.read_lease(self.pd, b.session_id))  # end keeps the lease
         out = self.r.feed(b.session_start(source="resume"))
         ctx = self.context(out)
-        self.assertIn("bound to feature fix, stage prepare", ctx)
+        self.assertIn("feature fix (S, standard preset), stage prepare", ctx)
         self.assertIn("janus prepare fix", ctx)
         self.assertLessEqual(len(ctx), 3000)
 

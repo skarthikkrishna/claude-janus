@@ -65,7 +65,8 @@ def check(payload, ctx, lease):
                          "or a request verb, exactly. Next: %s." % nxt)
         return _deny("bash", "janus: in this session the shell runs only `janus` verbs. "
                      "Next: %s." % nxt)
-    if tool in ("Agent", "Workflow") and st and st.get("rotation_required"):
+    if tool in ("Agent", "Workflow") and st and st.get("rotation_required") in (
+            True, payload.get("session_id")):
         return _deny("agent", "janus: this session's context is past the hard threshold; no new "
                      "spawns here. Open a new session and type /janus (it rehydrates from the "
                      "ledger).")

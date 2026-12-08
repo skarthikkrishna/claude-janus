@@ -297,7 +297,9 @@ def apply(state, ev):
     elif name == "value_set" and d.get("field") == "message":
         state.update(message_hash=d.get("hash"), message_first_line=d.get("first_line"))
     elif name == "rotation_required":
-        state["rotation_required"] = True
+        state["rotation_required"] = d.get("session") or True  # the session that must rotate
+    elif name == "lease_transferred":
+        state["rotation_required"] = None
     elif name == "value_set" and d.get("field") in ("budget_ack", "economy_only", "conductor_drift",
                                                     "knowledge_missing"):
         state[d["field"]] = d.get("value")

@@ -260,10 +260,29 @@ def summary(environ, lease, limit=3000):
         text = "janus: bound to workspace %s, no feature yet." % ws
     else:
         st = ledger.Ledger(home_of(lease, environ).feature(slug), fold=machine.FOLD).view().state
-        a = machine.next_action(st)
-        park = " (parked: %s)" % st["park"]["reason"] if st["park"] else ""
-        text = "janus: bound to feature %s, stage %s%s. Next: %s." % (slug, st["stage"], park, a.text)
+        text = rehydrate(st)
     return text[:limit]
+
+
+def rehydrate(st, limit=3000):
+    """4.12: what a new session needs, from the ledger alone (no model writes a
+    handoff): the feature, where it stands, what was decided, the one next action."""
+    a = machine.next_action(st)
+    lines = ["janus: feature %s (%s, %s preset), stage %s%s." % (
+        st.get("slug"), st.get("size"), st.get("preset"), st.get("stage"),
+        " (parked: %s)" % st["park"]["reason"] if st.get("park") else "")]
+    if st.get("size") in ("M", "L"):
+        g = st.get("grant") or {}
+        lines.append("Slice %s of %s; grant %s; tasks done: %s; current task: %s." % (
+            st.get("slice"), max(st.get("slices") or [st.get("slice") or 0]),
+            g.get("kind") or "none", ", ".join(st.get("tasks_done") or []) or "none",
+            (st.get("task") or {}).get("id") or "none"))
+    rulings = [r for r in st.get("rulings") or [] if not r.get("undone") and not r.get("superseded_by")]
+    if rulings:
+        lines.append("Decided: " + "; ".join("%s=%s" % (r.get("topic"), r.get("answer"))
+                                              for r in rulings[-12:]) + ".")
+    lines.append("Do what `janus next %s` prints; now: %s." % (st.get("slug"), a.text))
+    return "\n".join(lines)[:limit]
 
 
 # --- the state-home rule ---------------------------------------------------------
