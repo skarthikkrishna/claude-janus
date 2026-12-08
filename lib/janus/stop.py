@@ -466,7 +466,7 @@ def role_run(environ, home, L, tok, payload, role):
         out = {k: doc[k] for k in ("note", "evidence") if k in doc}
         if kind in ("design", "design_delta"):  # 6.2: the first design sizes the feature
             out.update(design_size(home.feature(st["slug"]).dir))
-            out["plan"] = stamp_design(home, st)
+            out["plan"], out["consumes"] = stamp_design(home, st)
         if kind in ("challenge", "decision"):  # 10 steps 3-6: one round, usually one card
             card, record = challenge_card(home, st, tok if kind == "decision" else None)
             out["card"] = card
@@ -528,7 +528,8 @@ def stamp_design(home, st):
         r = readers[repo]
         return r[1](path) if r else None
     stamped = tasks_mod.stamp_file(home, st, blob_of)
-    return tasks_mod.plan(stamped)
+    return tasks_mod.plan(stamped), {t["id"]: list(t.get("consumes_topics") or [])
+                                     for t in stamped if t.get("consumes_topics")}
 
 
 def design_size(fdir):
