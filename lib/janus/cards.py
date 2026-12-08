@@ -275,6 +275,8 @@ def _slice_detail(environ, home, state):
 def _ship_detail(environ, home, state):
     d = _slice_detail(environ, home, state)
     d["message"] = state.get("message_first_line") or ""
+    if d.get("findings"):  # 14: compatibility notes ride on the ship text
+        d["message"] = (d["message"] + "\n" + d["findings"]).strip()
     return d
 
 

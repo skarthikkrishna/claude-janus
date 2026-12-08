@@ -681,6 +681,41 @@ class Grants(unittest.TestCase):
         self.assertEqual(machine.current_gate(s.state), "ship")
 
 
+class ShipOrder(unittest.TestCase):
+    """P6-06: a shared library with two consumers ships provider first; consumers wait
+    for its release, not for each other."""
+
+    def test_provider_first_then_each_consumer(self):
+        s = Sim()
+        s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="lib", preset="prototype")
+
+        def role(data=None):
+            tok = s.state["authorised"]
+            s.do(machine.release_order, tok, "ag")
+            s.do(machine.role_done, tok, status="done", data=data or {})
+        role()
+        s.answer("Approve", tid="a1")
+        role({"tasks": 3, "repos": 3, "plan": {"1": ["t01"], "2": ["t02"], "3": ["t03"]},
+              "slice_repo": {"1": "lib", "2": "app1", "3": "app2"}, "depends": {"2": [1], "3": [1]}})
+        order = []
+        for n, repo in ((1, "lib"), (2, "app1"), (3, "app2")):
+            s.do(lambda st, r=repo: [ledger.event("base_taken", {"repo": r, "commit": "c0", "mode": "worktree"})])
+            s.answer("Approve and run this slice", tid="p%d" % n)
+            tok = s.state["authorised"]
+            s.do(machine.release_order, tok, "ag")
+            s.do(machine.order_done, tok, status="done", checks_green=True, reconciled=True, files=1, lines=2)
+            s.answer("Approve", tid="s%d" % n)
+            self.assertEqual((s.state["stage"], s.state["repo"]), ("ship_prep", repo))
+            s.do(machine.commit_seen, repo=repo, commit="c%d" % n, tree_matches=True)
+            order.append(repo)
+            if repo == "lib":
+                self.assertEqual(s.state["stage"], "awaiting_external")  # both consumers wait
+                s.answer("Released, no pin change needed", tid="r1")
+        self.assertEqual(order, ["lib", "app1", "app2"])
+        self.assertEqual(s.state["stage"], "done")
+        self.assertEqual(s.state["ship"], {"lib": "committed", "app1": "committed", "app2": "committed"})
+
+
 class PropertyTest(unittest.TestCase):
     OPTIONS = ["Approve", "Approve and commit", "Request changes", "Park", "Not now",
                "Resume", "Abandon", None, "[No preference]", "free text", "Try again",
