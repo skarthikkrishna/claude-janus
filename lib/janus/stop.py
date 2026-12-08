@@ -76,9 +76,14 @@ def locked_paths(state, repo, task="t01"):
 
 def gather(home, state):
     c = repo_context(home, state)
+    # 11 step 4: the feature's other work trees must not change under this order (P6-01)
+    others = [(home.worktree(state["slug"], r), home.objects(r),
+               home.local("snap") / ("%s-%s.index" % (state["slug"], r)))
+              for r, b in sorted((state.get("bases") or {}).items())
+              if r != c["repo"] and (b or {}).get("mode") != "in_place"]
     return c, reconcile.gather(checkout=c["checkout"], worktree=c["worktree"], branch=c["branch"],
                                remotes=c["remotes"], objdir=c["objdir"], index=c["index"],
-                               in_place=provision.in_place(state))
+                               others=others, in_place=provision.in_place(state))
 
 
 def record_baseline(home, state, tok):
@@ -467,6 +472,7 @@ def role_run(environ, home, L, tok, payload, role):
         if kind in ("design", "design_delta"):  # 6.2: the first design sizes the feature
             out.update(design_size(home.feature(st["slug"]).dir))
             out["plan"], out["consumes"] = stamp_design(home, st)
+            out["slice_repo"], out["depends"] = slice_map(home, st)
         if kind == "converge":  # 4.10: what remains becomes delta tasks through the planner
             try:
                 found = json.loads((home.feature(st["slug"]).dir / "findings.json").read_text())
@@ -538,6 +544,18 @@ def stamp_design(home, st):
     stamped = tasks_mod.stamp_file(home, st, blob_of)
     return tasks_mod.plan(stamped), {t["id"]: list(t.get("consumes_topics") or [])
                                      for t in stamped if t.get("consumes_topics")}
+
+
+def slice_map(home, st):
+    """P6-01, P6-05: each slice's repo and the slices it waits for, from slices.json."""
+    try:
+        sl = json.loads((home.feature(st["slug"]).dir / "slices.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}, {}
+    sr = {str(x["n"]): x.get("repo") for x in sl if isinstance(x, dict) and "n" in x}
+    deps = {str(x["n"]): list(x.get("depends_on_release_of") or []) for x in sl
+            if isinstance(x, dict) and x.get("depends_on_release_of")}
+    return sr, deps
 
 
 def design_size(fdir):

@@ -335,13 +335,28 @@ def apply(state, ev):
                                           **{k: d[k] for k in ("files", "lines", "diff") if k in d})
     elif name == "mode_set":
         state.update(mode=d["mode"], in_place_branch=d.get("in_place_branch"))
+        state.setdefault("repo_modes", {})[d.get("repo")] = d["mode"]
     elif name == "slice_opened":
         state["slice"] = d["slice"]
+        r = (state.get("slice_repo") or {}).get(str(d["slice"]))
+        if r and r != state.get("repo"):  # P6-01: the slice's repo; its own ship record
+            state["repo"] = r
+            state["ship"].setdefault(r, "none")
+            state.update(shipped=None, to_verify=None, prepped_tree=None, message_hash=None,
+                         message_first_line=None, commit_requested=False, evaluated=None, last_tree=None,
+                         mode=state.get("repo_modes", {}).get(r, "worktree"))
     elif name == "plan_recorded":
         done = set(state.get("tasks_done") or [])
         plan = {str(k): [t for t in v if t not in done] for k, v in d["plan"].items()}
         state["plan"] = plan
         state["consumes"] = dict(d.get("consumes") or {})
+        if d.get("slice_repo"):  # P6-01: each slice has its repo
+            state["slice_repo"] = {str(k): v for k, v in d["slice_repo"].items()}
+            state["depends"] = {str(k): list(v) for k, v in (d.get("depends") or {}).items()}
+            r = state["slice_repo"].get(str(state.get("slice")))
+            if r:
+                state["repo"] = r
+                state["ship"].setdefault(r, "none")
         state["slices"] = sorted(int(k) for k in plan)
     elif name == "task_started":
         state.update(task={"id": d["id"], "slice": d["slice"]}, attempt=0, judge_rejects=0, needs=0,
@@ -443,6 +458,7 @@ def apply(state, ev):
 
 
 RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings", "existing", "plan", "consumes",
+               "slice_repo", "depends",
                "remaining", "summary")
 
 
@@ -547,7 +563,7 @@ def _enter(state, stage, attempt=None):
     if stage in GATE_OF_STAGE:
         gate = GATE_OF_STAGE[stage]
         labels = LABELS[gate]
-        if gate == "slice" and last_slice(state) and not state.get("commit_withheld"):
+        if gate == "slice" and repo_last(state) and not state.get("commit_withheld"):
             labels = ("Approve and commit",) + tuple(labels)
         if gate == "diff" and (state.get("commit_withheld") or (
                 state.get("mode") == "in_place" and state.get("foreign"))):
@@ -608,9 +624,9 @@ def _slice_end(state):
     g = state.get("grant") or {}
     nxt_tasks = (state.get("plan") or {}).get(str(state["slice"] + 1))
     if g.get("kind") == "ship_prep" and not state.get("checkout_changed") and \
-            (last_slice(state) or nxt_tasks):  # a slice still to be designed gets its card
+            (repo_last(state) or nxt_tasks):  # a slice still to be designed gets its card
         auto = event("slice_auto_passed", {"slice": state["slice"], "grant": g.get("id")})
-        if last_slice(state):
+        if repo_last(state):
             ended = event("grant_ended", {"reason": "ship_prep", "kind": g["kind"], "id": g.get("id")})
             moved = event("ship_ready", {"stage": "ship_prep"})
             after = apply(apply(apply(_copy(state), auto), ended), moved)
@@ -1001,8 +1017,26 @@ def commit_seen(state, *, repo, commit, tree_matches, checks_green=None, tree=No
                                        "by": by or ("janus" if state["commit_requested"]
                                                     else "operator")})
     if tree_matches or checks_green:
+        if is_feature(state) and not last_slice(state):  # 6.2: the next repo's slice
+            return pre + [shipped] + _after_repo_ship(apply(_copy(state), shipped))
         return pre + [shipped, event("done", {"stage": "done"})]
     return pre + [shipped] + park(apply(_copy(state), shipped), "check_failed", detail)
+
+
+def repo_last(state):
+    """This slice is its repo's last (6.2: ship prep follows it for that repo)."""
+    repo, n = state.get("repo"), state.get("slice") or 0
+    sr = state.get("slice_repo") or {}
+    return not any(int(k) > n and v == repo for k, v in sr.items()) if sr else last_slice(state)
+
+
+def _after_repo_ship(state):
+    """A repo shipped and slices remain: the next slice's plan card (P6-01); a slice
+    that waits for a provider's release goes to awaiting_external first (P6-05)."""
+    nxt = state["slice"] + 1
+    opened = event("slice_opened", {"slice": nxt, "stage": "design"})
+    after = apply(_copy(state), opened)
+    return [opened] + _approval_card(after)
 
 
 def _ship_unpark(state):
@@ -1502,7 +1536,9 @@ def _feature_next(state, kind, data):
             return [rec] + _role_order(apply(_copy(state), rec), _redraft_kind(state))
         return _approval_card(state)  # nothing to ask: straight to approval
     if kind in DESIGN_KINDS and data.get("plan"):  # the tasks per slice, from tasks.jsonl
-        rec = event("plan_recorded", {"plan": data["plan"], "consumes": data.get("consumes") or {}})
+        rec = event("plan_recorded", {"plan": data["plan"], "consumes": data.get("consumes") or {},
+                                      "slice_repo": data.get("slice_repo") or {},
+                                      "depends": data.get("depends") or {}})
         state = apply(_copy(state), rec)
         return [rec] + _feature_next(state, kind, dict(data, plan=None))
     if kind == "design":
@@ -1754,7 +1790,7 @@ def _on_slice(state, option):
                                                note=typed[:2000])
         return [moved, event("changes_requested", {"attempt": state["attempt"],
                                                    "awaiting_note": True})]
-    if last_slice(state):
+    if repo_last(state):  # the repo's last slice: its ship prep (one repo at a time)
         out = [event("gate_passed", {"gate": "slice", "option": option, "stage": "ship_prep"})]
         if option == "Approve and commit":
             out.append(event("commit_requested", {"repo": state["repo"]}))

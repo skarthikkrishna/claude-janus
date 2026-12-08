@@ -194,3 +194,19 @@ Rules as before. The live run (P5-09) waits for the operator's spend cap (asked 
 | P5-10 | 20 min | 10 min | the plan card adds `Where 1` (New worktree first, `Here, on <branch>`) when the feature's repo enters build for the first time and 17.2 allows in place; `Here` sets the feature in place before `janus prepare`. Single repo only: the proof's two-repo card, parallel `janus prepare` and the fourth-repo digest note need multi-repo features (Phase 6) and move there; the intake card's `Where` default for features is not carried (the plan card asks) |
 | P5-09 | 60 min, live cap pending | | live 12-task feature, two grants then one-shot, forced rotation |
 | phase end | 15 min | | 3.11 suite, close-out |
+
+### Phase 5 status 2026-12-08 ~12:52Z: code tasks done, live run (P5-09) waiting for the operator's spend cap
+
+Code tasks took about 153 min against 270 budgeted. P5-09 (the live 12-task feature, forced rotation) is the phase exit and needs the operator's go on spend (asked 11:36Z, 15 USD cap recommended). Phase 6's code work does not depend on it and goes ahead; both live runs (P5-09, P6-07) run together once the operator answers.
+
+## Phase 6 (started 2026-12-08 12:53Z, inline)
+
+| Task | Budget | Actual | Notes |
+|---|---|---|---|
+| P6-01 | 40 min | 15 min | each slice works in its repo (from `slices.json`); a repo is prepared (work tree, base) when its first slice is approved; the slice card offers `Approve and commit` on a repo's last slice and ship prep follows per repo; a commit seen there moves on to the next slice's plan card; per-repo ship record, mode and evaluated state reset on a repo switch; reconciliation snapshots the feature's other work trees. Replay: a lib-then-app feature, the operator committing lib, and an app builder writing into lib's work tree through the shell parks `foreign_change` |
+| P6-02 | 30 min | | exported surface: JVM, JS/TS, Python |
+| P6-03 | 25 min | | exported surface: OpenAPI, proto, Terraform, declared keys |
+| P6-04 | 45 min + review 8 | | obligations: prediction, acknowledgement, arming, discharge |
+| P6-05 | 40 min | | provider-first, `awaiting_external`, release by ancestry or card |
+| P6-06 | 15 min | | ship prep across repos in order |
+| P6-07 | live, with P5-09 | | shared library with two consumers |
