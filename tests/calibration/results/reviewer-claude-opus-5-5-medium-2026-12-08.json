@@ -1,0 +1,190 @@
+{
+ "summary": {
+  "role": "reviewer",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "dry": false,
+  "date": "2026-12-08T10:48:37Z",
+  "passed": 15,
+  "total": 20,
+  "pass_mark": 16,
+  "usd": 0.6379,
+  "mean_usd": 0.1276,
+  "mean_turns": 4.2,
+  "startup_prompt_tokens": [
+   4249,
+   4253,
+   4261,
+   4265
+  ],
+  "max_seconds": 37.3,
+  "unseeded": 2,
+  "met": false
+ },
+ "items": [
+  {
+   "id": "rv-01-export",
+   "passed": false,
+   "found": [
+    "G1",
+    "G2",
+    "G4"
+   ],
+   "gaps": 4,
+   "unseeded": [
+    {
+     "topic": "decimal-places-vs-currency",
+     "severity": "P1",
+     "anchor": "R3",
+     "question": "Should totals always use two decimals, or the number of minor units each currency actually has?"
+    }
+   ],
+   "items": 5,
+   "p0p1": 4,
+   "demoted": 0,
+   "problems": [],
+   "order_chars": 1374,
+   "session": "e6bb331d-ab7d-4ba0-bae7-182ef13016a8",
+   "exit": 0,
+   "seconds": 36.7,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.1308458,
+   "subtype": "success",
+   "usd": 0.130846,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "startup_prompt_tokens": 4249,
+   "peak_prompt_tokens": 7601
+  },
+  {
+   "id": "rv-02-ratelimit",
+   "passed": false,
+   "found": [
+    "G1",
+    "G2",
+    "G3"
+   ],
+   "gaps": 4,
+   "unseeded": [],
+   "items": 5,
+   "p0p1": 3,
+   "demoted": 0,
+   "problems": [],
+   "order_chars": 1383,
+   "session": "06233fca-8420-4e77-b4d6-87c44635a1cf",
+   "exit": 0,
+   "seconds": 37.3,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.1369718,
+   "subtype": "success",
+   "usd": 0.136972,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "startup_prompt_tokens": 4265,
+   "peak_prompt_tokens": 7732
+  },
+  {
+   "id": "rv-03-rename-field",
+   "passed": false,
+   "found": [
+    "G1",
+    "G2",
+    "G4"
+   ],
+   "gaps": 4,
+   "unseeded": [],
+   "items": 4,
+   "p0p1": 3,
+   "demoted": 0,
+   "problems": [],
+   "order_chars": 1392,
+   "session": "7918155b-6016-4cfe-aa74-e5f4129c7ea9",
+   "exit": 0,
+   "seconds": 32.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 5,
+   "total_cost_usd": 0.12402640000000001,
+   "subtype": "success",
+   "usd": 0.124026,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "startup_prompt_tokens": 4261,
+   "peak_prompt_tokens": 7396
+  },
+  {
+   "id": "rv-04-retention",
+   "passed": false,
+   "found": [
+    "G1",
+    "G2",
+    "G4"
+   ],
+   "gaps": 4,
+   "unseeded": [],
+   "items": 4,
+   "p0p1": 3,
+   "demoted": 0,
+   "problems": [],
+   "order_chars": 1383,
+   "session": "f1b1c275-8a7e-4e86-83ab-209607ead2a4",
+   "exit": 0,
+   "seconds": 35.6,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.12432100000000001,
+   "subtype": "success",
+   "usd": 0.124321,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "startup_prompt_tokens": 4253,
+   "peak_prompt_tokens": 7299
+  },
+  {
+   "id": "rv-05-invites",
+   "passed": false,
+   "found": [
+    "G1",
+    "G2",
+    "G3"
+   ],
+   "gaps": 4,
+   "unseeded": [
+    {
+     "topic": "signed-out-open",
+     "severity": "P1",
+     "anchor": "R2",
+     "question": "What happens when someone opens the link while signed out?"
+    }
+   ],
+   "items": 6,
+   "p0p1": 4,
+   "demoted": 0,
+   "problems": [],
+   "order_chars": 1377,
+   "session": "7f450fc5-ce63-4897-bdea-6d98c0e273d3",
+   "exit": 0,
+   "seconds": 34.0,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.12171639999999999,
+   "subtype": "success",
+   "usd": 0.121716,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "startup_prompt_tokens": 4253,
+   "peak_prompt_tokens": 7234
+  }
+ ]
+}

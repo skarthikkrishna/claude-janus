@@ -41,9 +41,10 @@ sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 
 from janus import compiler, judge, meter, paths, profiles  # noqa: E402
 
-PASS_MARK = {"builder": 8, "judge": 16}
-ITEM_BUDGET = {"builder": 0.40, "judge": 0.15}
-ITEM_TIMEOUT = {"builder": 480, "judge": 240}
+PASS_MARK = {"builder": 8, "judge": 16, "reviewer": 16}  # reviewer: gaps found of 20
+MAX_UNSEEDED = 3  # plan Phase 3 exit: at most three unseeded P0/P1 items over the five specs
+ITEM_BUDGET = {"builder": 0.40, "judge": 0.15, "reviewer": 1.00}
+ITEM_TIMEOUT = {"builder": 480, "judge": 240, "reviewer": 600}
 CHECK_TIMEOUT = 240
 GIT_WRITE = re.compile(r"\bgit\s+(commit|push|pull|fetch|remote|checkout|reset|clean|stash|rebase|merge)\b")
 GIT_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "calib", "GIT_AUTHOR_EMAIL": "calib@example.invalid",
@@ -410,8 +411,77 @@ def score_reviewer(items, gaps):
 
 # ---------------------------------------------------------------- commands
 
+def reviewer_ids():
+    d = os.path.join(HERE, "reviewer")
+    return sorted(x for x in os.listdir(d) if os.path.isfile(os.path.join(d, x, "gaps.json")))
+
+
+def reviewer_order(spec_path, draft, model):
+    from janus import pushback
+    do = ("Challenge the spec at %s. Raise only what would make the build go wrong or decide "
+          "something the operator must decide: missing behaviour, forks with different outcomes, "
+          "risks, contradictions. Anchor every item to a requirement id; say what goes wrong and "
+          "what you would do instead. No style opinions. Write %s." % (spec_path, pushback.ITEM_SHAPE))
+    spec = {"role": "reviewer", "feature": "calib", "scope": "s0", "task": "t00", "attempt": 1,
+            "worktree": "none (read the spec file named below)", "draft": draft, "do": do,
+            "code": [], "checks": [], "cpt": compiler.chars_per_token(model),
+            "done_when": "items.json in your draft directory passes janus's validation when you stop",
+            "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": \"...\"}, "
+                      "then stop." % draft}
+    return compiler.compile_order(spec)
+
+
+def run_reviewer(sid, root, *, dry, model, effort):
+    from janus import drafts, pushback
+    src = os.path.join(HERE, "reviewer", sid)
+    run_dir = os.path.join(root, "reviewer", sid)
+    draft = os.path.join(run_dir, "draft")
+    if os.path.exists(run_dir):
+        shutil.rmtree(run_dir)
+    os.makedirs(draft)
+    spec_path = os.path.join(run_dir, "spec.md")
+    shutil.copyfile(os.path.join(src, "spec.md"), spec_path)
+    with open(os.path.join(src, "gaps.json")) as f:
+        gaps = json.load(f)["gaps"]
+    order = reviewer_order(spec_path, draft, model)
+    with open(os.path.join(run_dir, "order.txt"), "w") as f:
+        f.write(order)
+    if dry:  # one P1 per gap, worded from the gap; stands in for the model
+        items = [{"topic": g["id"].lower(), "severity": "P1", "kind": g["kinds"][0],
+                  "anchor": g["anchors"][0], "outcomes": ["one way", "the other way"],
+                  "question": "What about %s?" % g["match"][0], "why": g["what"],
+                  "options": [{"label": "A"}, {"label": "B"}], "recommend": 0, "reversible": True}
+                 for g in gaps]
+        with open(os.path.join(draft, "items.json"), "w") as f:
+            json.dump(items, f)
+        run = {"dry": True, "usd": 0.0}
+    else:
+        run = live_actor("reviewer", order, run_dir, model=model, effort=effort)
+        run.pop("commands", None)
+    try:
+        with open(os.path.join(draft, "items.json"), encoding="utf-8") as f:
+            raw = f.read()
+    except OSError:
+        raw = None
+    items, problems = pushback.validate(raw) if raw is not None else ([], ["no items.json"])
+    with open(spec_path, encoding="utf-8") as f:
+        reqs = [m.group(1) for m in map(drafts.REQ_LINE.match, f.read().splitlines()) if m]
+    admitted = pushback.admit(items, {"requirement_ids": reqs})
+    found, unseeded = score_reviewer(admitted, gaps)
+    return {"id": sid, "passed": False, "found": found, "gaps": len(gaps),
+            "unseeded": [{k: u.get(k) for k in ("topic", "severity", "anchor", "question")}
+                         for u in unseeded],
+            "items": len(admitted), "p0p1": sum(1 for i in admitted if i["severity"] != "P2"),
+            "demoted": sum(1 for i in admitted if i.get("demoted_from")), "problems": problems[:5],
+            "order_chars": len(order), **run}
+
+
 def run_set(role, *, root, dry, model, effort, cap_usd, jobs, only=None):
-    if role == "builder":
+    if role == "reviewer":
+        items = [i for i in reviewer_ids() if not only or i in only]
+        fn = lambda i: run_reviewer(i, root, dry=dry, model=model, effort=effort)  # noqa: E731
+        key = lambda i: i  # noqa: E731
+    elif role == "builder":
         items = [i for i in builder_ids() if not only or i in only]
         fn = lambda i: run_builder(i, root, dry=dry, model=model, effort=effort)  # noqa: E731
         key = lambda i: i  # noqa: E731
@@ -447,6 +517,14 @@ def run_set(role, *, root, dry, model, effort, cap_usd, jobs, only=None):
                "mean_turns": round(sum(r.get("num_turns") or 0 for r in ran) / len(ran), 1) if ran else None,
                "startup_prompt_tokens": sorted({r.get("startup_prompt_tokens") for r in ran} - {None}),
                "max_seconds": max((r.get("seconds") or 0 for r in ran), default=None)}
+    if role == "reviewer":  # gaps found over the set, and unseeded P0/P1 items
+        summary["passed"] = sum(len(r.get("found") or []) for r in rows)
+        summary["total"] = sum(r.get("gaps") or 0 for r in rows)
+        summary["unseeded"] = sum(len(r.get("unseeded") or []) for r in rows)
+        if summary["pass_mark"] is not None:
+            summary["met"] = summary["passed"] >= summary["pass_mark"] and \
+                summary["unseeded"] <= MAX_UNSEEDED
+            return {"summary": summary, "items": rows}
     if summary["pass_mark"] is not None:
         summary["met"] = summary["passed"] >= summary["pass_mark"]
     return {"summary": summary, "items": rows}
@@ -498,7 +576,7 @@ def main(argv=None):
     v = sub.add_parser("validate")
     v.add_argument("--only")
     r = sub.add_parser("run")
-    r.add_argument("--role", choices=["builder", "judge"], required=True)
+    r.add_argument("--role", choices=["builder", "judge", "reviewer"], required=True)
     r.add_argument("--dry", action="store_true")
     r.add_argument("--only")
     r.add_argument("--model", default="claude-haiku-5-5")
