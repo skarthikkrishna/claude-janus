@@ -18,7 +18,8 @@ Per task: an implementer sub-agent builds it with its proof; a fresh reviewer su
 |---|---|---|---|
 | baseline | `14d834c` | 292 OK (py 3.14, Claude Code 2.1.339) | |
 | P1-21 | `ae80f2f` | 340 OK on 3.14 and 3.11; smoke PASS | two review rounds, 12 must-fix items fixed; also fixed a pre-existing 3.11 break (posix_spawn setsid) in hostos.detach. Python 3.11 for testing: `uv python install 3.11`, then `PYTHON=$(uv python find 3.11) tests/run.sh` |
+| P1-22 | `181b05f` | 377 OK on 3.14 and 3.11; smoke PASS | review found a newline smuggling hole in the read-only verb allowlist and `--rebaseline` open to the model; both fixed with a single strict parser. Not capturable headless: AskUserQuestion answer payloads, desktop Notification |
 
 ## Resume here
 
-P1-22 next, then P1-24 (live run on a locally isolated clone of a real repo).
+P1-24 next (live run on a locally isolated clone of a real repo).
