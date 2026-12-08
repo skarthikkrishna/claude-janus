@@ -218,8 +218,18 @@ def _plan_detail(environ, home, state):
         tasks = [l for l in (fdir / "tasks.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     except OSError:
         tasks = []
+    where = []
+    repo = state.get("repo")
+    if repo and repo not in (state.get("bases") or {}):  # 17.2: a repo entering build for the first time
+        try:
+            from janus import provision
+            branch, _ = provision.in_place_eligible(home, repo)
+        except Exception:
+            branch = None
+        if branch:
+            where.append({"repo": repo, "branch": branch})
     return {"path": str(fdir / "design.md"), "tasks": len(tasks), "size": state.get("size"),
-            "slice": state.get("slice")}
+            "slice": state.get("slice"), "where": where[:3]}
 
 
 def _keep_approved(environ, home, lease, state, option, answers):
@@ -352,6 +362,11 @@ def build(rec, state):
             "Approve and run to ship prep": "Runs every slice; stops before any commit.",
             "Approve and run this slice": "Runs this slice, then asks again.",
             "Approve, stepwise": "One task at a time; type `go` for each."}))]
+        for n, w in enumerate(d.get("where") or [], 1):  # 9.1: New worktree first on the plan card
+            qs.append(render.question("Where %d" % n, "Where should %s's work happen?" % w["repo"],
+                                      opts(["New worktree", "Here, on %s" % w["branch"]], {
+                                          "New worktree": "Recommended: you keep using your checkout.",
+                                          "Here, on %s" % w["branch"]: "In your checkout, on that branch."})))
     elif kind == "slice":
         text = "Slice %s is built: %s. Its changes are in %s (branch %s).\nApprove the slice?" % (
             d.get("slice", "?"), ", ".join(d.get("tasks") or []) or "no tasks",

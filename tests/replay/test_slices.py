@@ -160,3 +160,28 @@ class WorkflowRule(TwoSlices):
         self.r.feed(self.b.user_prompt("<task-notification><status>completed</status></task-notification>"))
         self.assertIsNone(self.st()["workflow"])
         self.assertEqual(machine.next_action(self.st()).verb, "Workflow")
+
+
+class WherePlan(TwoSlices):
+    """P5-10: the plan card asks `Where 1` for an eligible repo; `Here` prepares in place."""
+
+    def test_here_prepares_in_place(self):
+        git(self.ws.env_git, self.app.checkout, "checkout", "-q", "-b", "topic")
+        (self.app.checkout / "scratch.txt").unlink(missing_ok=True)  # the fixture's own: a clean checkout
+        self.to_plan()
+
+        card, _ = self.card("Approve and run this slice", **{"Where 1": "Here, on topic"})
+        self.assertEqual([q["header"] for q in card["questions"]], ["Plan", "Where 1"])
+        self.assertEqual([o["label"] for o in card["questions"][1]["options"]],
+                         ["New worktree", "Here, on topic"])
+        st = self.st()
+        self.assertEqual((st["mode"], st["in_place_branch"]), ("in_place", "topic"))
+        self.prepare()
+        self.assertEqual(self.st()["stage"], "build")
+        self.assertEqual(self.st()["bases"]["app"]["mode"], "in_place")
+
+    def test_default_is_a_worktree(self):
+        git(self.ws.env_git, self.app.checkout, "checkout", "-q", "-b", "topic")
+        self.to_plan()
+        self.card("Approve and run this slice", **{"Where 1": "New worktree"})
+        self.assertEqual(self.st().get("mode"), "worktree")

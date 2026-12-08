@@ -333,6 +333,8 @@ def apply(state, ev):
             if d.get("adopt"):  # `Re-run checks on it` went green: this tree is the evaluated one
                 state["evaluated"] = dict(state.get("evaluated") or {}, tree=d["tree"],
                                           **{k: d[k] for k in ("files", "lines", "diff") if k in d})
+    elif name == "mode_set":
+        state.update(mode=d["mode"], in_place_branch=d.get("in_place_branch"))
     elif name == "slice_opened":
         state["slice"] = d["slice"]
     elif name == "plan_recorded":
@@ -1714,8 +1716,16 @@ def _on_plan(state, option):
     approved = state["cards"]["plan"].get("artifacts") or {}
     # a repo's first slice prepares it first (17.3): base, work tree, recipe, first check
     stage = "build" if state.get("repo") in (state.get("bases") or {}) else "prepare"
-    out = [event("gate_passed", {"gate": "plan", "option": option, "approved": approved,
-                                 "stage": stage}),
+    c = state["cards"]["plan"]
+    here = []
+    # P5-10: `Where 1` is the feature's repo when it enters build for the first time (the
+    # card asks only then, and only where 17.2 allows in place); `Here, on <branch>`
+    ans = (c.get("answers") or {}).get("Where 1") or ""
+    if ans.startswith("Here, on ") and stage == "prepare":
+        here.append(event("mode_set", {"repo": state.get("repo"), "mode": "in_place",
+                                       "in_place_branch": ans[len("Here, on "):].strip()}))
+    out = here + [event("gate_passed", {"gate": "plan", "option": option, "approved": approved,
+                                        "stage": stage}),
            event("grant_given", {"kind": GRANTS[option], "slice": state["slice"],
                                  "id": "g%d" % (state.get("grants", 0) + 1)})]
     after = state
