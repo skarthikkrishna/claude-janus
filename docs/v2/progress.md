@@ -155,12 +155,12 @@ Rules as in Phase 3. P4-02 gets one adversarial-agent review against plan and sp
 | P4-02 | 20 min + review 10 | 8 min + 2 min review + 2 min fixes | `expectation.json` (12 edges, 2 unparsed files, fan-out per repo, provides per repo) and README key rules. Adversarial review **PASS**; its should-fix items folded in as stated rules (Gradle root-only provides and referenced catalog entries, Poetry `python` excluded, HCL reads only `module`/`terraform` blocks, tsconfig paths give no edge, a known fan-out is a lower bound while anything is unparsed); refusals the fixture does not carry go to each reader's corpus test |
 | P4-03 | 20 min | 8 min | registration reads directories, operator list files and `*.code-workspace` files (also one found in a scanned directory); role guessed from HEAD's tree (infra, contract, service, library); `test_roots` detected from common layouts; `set consumers: <repo> external` and `set tests: <repo> a, b` stage the flags; replay on the 12-repo fixture |
 | P4-04 | 25 min | 10 min | `graph.py`: facts per repo (JSON lines), `index.json`, blob cache keyed by (path, blob, remote) with reader versions, extraction from git objects only, `resolve` (Gradle root coordinates, catalog references, Maven `${}` through the in-workspace parent chain, proto imports no file provides), edges across repos, fan-out tri-state (unknown on any unparsed manifest; a known count is a lower bound), neighbours; declared keys by `git grep`. Reader framework in `readers/` |
-| P4-05 | 20 min | | readers: JSON, requirements |
-| P4-06 | 12 min | | reader: pyproject, version catalogs (tomllib) |
-| P4-07 | 25 min | | reader: Maven with in-workspace parents |
-| P4-08 | 20 min | | reader: Gradle forms |
-| P4-09 | 25 min | | reader: YAML subset (OpenAPI, compose) |
-| P4-10 | 25 min | | readers: HCL subset, proto, declared keys |
+| P4-05 | 20 min | 5 min | package.json (all four dependency sections, workspaces), lockfile (module facts), tsconfig paths (module facts, never edges); requirements with `-r`/`-c`, extras, markers, `#egg=` and `name @ url` references |
+| P4-06 | 12 min | 3 min | PEP 621 (with optional dependencies), Poetry (groups; `python` excluded), version catalogs (string, `module`, `group`+`name`) |
+| P4-07 | 25 min | 6 min | coordinates with inherited groupId, parent, modules, dependencies and dependencyManagement; `${}` filled from the parent chain at join time; environment-activated profiles and BOM imports unparsed |
+| P4-08 | 20 min | 5 min | settings name and includes, `group`, string notations, `libs.x`, `project(':x')` skipped; anything else in `dependencies {}` unparsed |
+| P4-09 | 25 min | 8 min | block mappings and sequences, quoted and plain scalars, flat flow sequences, block scalars; refuses anchors, aliases, tags, flow mappings, nested flow, multi-document; only files whose top-level key says OpenAPI or compose are read, so CI YAML never counts as unparsed |
+| P4-10 | 25 min | 7 min | HCL reads only `module` and `terraform` blocks (git and registry sources, required providers; `for_each`, `count`, expressions and heredocs inside them unparsed); proto provides, imports, services, rpcs, messages; declared keys by `git grep` at the commit. **Exit check: the graph on the fixture equals P4-02's expectation** (edges, unparsed, fan-out, provides) in `tests/unit/test_graph.py`. Reader corpora and the insert-outside-the-subset property in `tests/unit/test_readers.py`. Commits P4-05..P4-10 ran their module tests; one full suite gates the batch at P4-12 (the readers are imported by nothing older) |
 | P4-11 | 10 min | | discovery adapters |
 | P4-12 | 35 min | | `fresh()` full body, time budgets |
 | P4-13 | 30 min | | knowledge cards, cartographer order, staleness |

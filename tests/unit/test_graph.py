@@ -38,5 +38,62 @@ class Joins(unittest.TestCase):
         self.assertEqual(graph.fanout(fb, "a"), ("known", 1))       # a lower bound
 
 
+class Fixture(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="janus-graph-")
+        gen.generate(os.path.join(cls.tmp, "src"))
+        cls.home = paths.state_home("default", {"JANUS_HOME": os.path.join(cls.tmp, "janus")})
+        declared = json.load(open(os.path.join(cls.tmp, "src", "declared.json")))["keys"]
+        cls.fb = {}
+        for rid in sorted(gen.REPOS):
+            co = os.path.join(cls.tmp, "src", rid)
+            facts = graph.extract(cls.home, rid, co, "refs/remotes/origin/main",
+                                  remote="github.com/acme/" + rid, declared=declared)
+            graph.index_repo(cls.home, {"id": rid}, co, gen.heads(os.path.join(cls.tmp, "src"))[rid],
+                             facts=facts)
+            cls.fb[rid] = facts
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, True)
+
+    def test_edges_equal_the_hand_written_expectation(self):
+        self.assertEqual([list(e) for e in graph.edges(self.fb)], EXPECTED["edges"])
+
+    def test_unparsed_fanout_and_provides(self):
+        self.assertEqual([list(u) for u in graph.unparsed(self.fb)], EXPECTED["unparsed"])
+        self.assertEqual({r: list(graph.fanout(self.fb, r)) for r in self.fb}, EXPECTED["fanout"])
+        res = graph.resolve(self.fb)
+        self.assertEqual({r: sorted({x["key"] for x in res[r] if x["kind"] == "provides"}) for r in res},
+                         EXPECTED["provides"])
+
+    def test_store_index_and_blob_cache(self):
+        self.assertEqual(graph.all_facts(self.home, sorted(gen.REPOS)),
+                         {r: sorted(self.fb[r], key=lambda x: (x["path"], x["kind"], x["key"],
+                                                                json.dumps(x.get("value"))))
+                          for r in self.fb})
+        idx = graph.read_index(self.home)
+        self.assertEqual(sorted(idx), sorted(gen.REPOS))
+        self.assertTrue(all(v["extractor_versions"] for v in idx.values()))
+        # a second extraction reads every blob from the cache: no cat-file
+        from janus import gitx
+        calls = []
+        real = gitx.run
+
+        def counting(args, cwd, **kw):
+            calls.append(args[0] if args[0] != "cat-file" else "cat-file")
+            return real(args, cwd, **kw)
+        gitx.run = counting
+        try:
+            co = os.path.join(self.tmp, "src", "core-lib")
+            again = graph.extract(self.home, "core-lib", co, "refs/remotes/origin/main",
+                                  remote="github.com/acme/core-lib")
+        finally:
+            gitx.run = real
+        self.assertNotIn("cat-file", calls)
+        self.assertEqual(sorted(map(json.dumps, again)), sorted(map(json.dumps, self.fb["core-lib"])))
+
+
 if __name__ == "__main__":
     unittest.main()
