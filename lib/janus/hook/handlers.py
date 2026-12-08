@@ -49,10 +49,13 @@ def _bound_prompt(payload, ctx):
     prompt = (payload.get("prompt") or "").strip()
     said = None
     if not prompt.startswith("<"):  # platform-wrapped prompts stage and re-ask nothing
+        from janus import ship
+        seen = ship.detect(ctx.environ, lease, sid)  # 17.4: a commit on the feature branch
         said = intake.handle_set(ctx.environ, lease, sid, prompt) or \
             intake.handle_note(ctx.environ, lease, sid, prompt)
-        if said is None:
+        if said is None and seen is None:
             cards.reissue_on_prompt(ctx.environ, lease, sid)
+        said = "; ".join(x for x in (seen, said) if x) or None
     lease = _lease(payload, ctx) or lease
     nxt = intake.next_for(ctx.environ, lease)
     context = ("janus: %s. " % said if said else "") + "janus next: %s" % nxt.text

@@ -184,6 +184,40 @@ class HostosTest(Tmp):
         os.kill(pid, 15)
         os.waitpid(pid, 0)
 
+    def _fd_probe(self, force_fallback):
+        """Detach a child that reports whether an inheritable descriptor reached it."""
+        import sys
+        from unittest import mock
+        f = open(self.tmp / "held", "w")
+        self.addCleanup(f.close)
+        fd = f.fileno()
+        os.set_inheritable(fd, True)
+        out = self.tmp / ("probe-%s" % force_fallback)
+        code = ("import os\ntry:\n os.fstat(%d); r = 'open'\nexcept OSError:\n r = 'closed'\n"
+                "open(%r, 'w').write(r)" % (fd, str(out)))
+        argv = [sys.executable, "-c", code]
+        if force_fallback:
+            with mock.patch("os.posix_spawn", side_effect=NotImplementedError("setsid")):
+                pid = hostos.detach(argv)
+        else:
+            pid = hostos.detach(argv)
+        os.waitpid(pid, 0)
+        return out.read_text()
+
+    def test_detached_child_gets_no_inherited_descriptor(self):
+        self.assertEqual(self._fd_probe(False), "closed")
+
+    def test_fork_fallback_detaches_and_closes_descriptors(self):
+        self.assertEqual(self._fd_probe(True), "closed")
+
+    def test_fork_fallback_reports_exec_failure(self):
+        from unittest import mock
+        missing = str(self.tmp / "no-such-program")
+        open(missing, "w").close()  # exists, not executable: execve fails with EACCES
+        with mock.patch("os.posix_spawn", side_effect=NotImplementedError("setsid")):
+            with self.assertRaises(OSError):
+                hostos.detach([missing])
+
     def test_argv_must_be_a_list(self):
         with self.assertRaises(TypeError):
             hostos.spawn("echo hi", timeout=1)

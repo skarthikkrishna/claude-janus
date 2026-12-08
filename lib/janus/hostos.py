@@ -151,9 +151,88 @@ def detach(argv, *, env=None):
     exe = argv[0] if os.sep in argv[0] else shutil.which(argv[0], path=(env or os.environ).get("PATH"))
     if not exe:
         raise FileNotFoundError(argv[0])
+    env = dict(os.environ if env is None else env)
     actions = [(os.POSIX_SPAWN_OPEN, fd, NULL_DEVICE, os.O_RDWR, 0) for fd in (0, 1, 2)]
-    return os.posix_spawn(exe, list(argv), dict(os.environ if env is None else env),
-                          file_actions=actions, setsid=True)
+    # descriptors someone made inheritable would survive exec: close them in the child
+    actions += [(os.POSIX_SPAWN_CLOSE, fd) for fd in _inheritable_fds()]
+    try:
+        return os.posix_spawn(exe, list(argv), env, file_actions=actions, setsid=True)
+    except NotImplementedError:
+        # some Python builds lack POSIX_SPAWN_SETSID (seen on a 3.11 build): fork, setsid, exec
+        return _fork_detached(exe, list(argv), env)
+
+
+def _open_fds():
+    for d in ("/dev/fd", "/proc/self/fd"):
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        out = []
+        for n in names:
+            try:
+                fd = int(n)
+                os.fstat(fd)  # the listing's own descriptor is gone by now
+                out.append(fd)
+            except (ValueError, OSError):
+                continue
+        return out
+    return list(range(3, 256))
+
+
+def _inheritable_fds():
+    out = []
+    for fd in _open_fds():
+        try:
+            if fd > 2 and os.get_inheritable(fd):
+                out.append(fd)
+        except OSError:
+            continue
+    return out
+
+
+def _fork_detached(exe, argv, env):
+    """fork, setsid, exec with every descriptor above 2 closed. An exec failure comes
+    back through a close-on-exec pipe and is raised here, as posix_spawn would."""
+    r, w = os.pipe()  # both close-on-exec
+    # listed before the fork; closing up to SC_OPEN_MAX one by one can take a second
+    # where the limit is high
+    stray = [fd for fd in _open_fds() if fd > 2 and fd != w]
+    pid = os.fork()
+    if pid == 0:  # the child: never returns into the caller's code
+        try:
+            os.setsid()
+            fd = os.open(NULL_DEVICE, os.O_RDWR)
+            for target in (0, 1, 2):
+                os.dup2(fd, target)
+            for n in stray:
+                try:
+                    os.close(n)
+                except OSError:
+                    pass
+            os.execve(exe, argv, env)
+        except OSError as e:
+            try:
+                os.write(w, str(e.errno or 0).encode())
+            except OSError:
+                pass
+        finally:
+            os._exit(127)
+    os.close(w)
+    try:
+        data = b""
+        while True:
+            chunk = os.read(r, 64)
+            if not chunk:
+                break
+            data += chunk
+    finally:
+        os.close(r)
+    if data:
+        os.waitpid(pid, 0)
+        err = int(data or b"0")
+        raise OSError(err, "%s: %s" % (os.strerror(err), exe))
+    return pid
 
 
 def terminate(proc, *, grace=5.0):

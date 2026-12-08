@@ -73,25 +73,35 @@ def _setup_answered(environ, home, lease, state, option, answers):
 
 def _diff_detail(environ, home, state):
     """The evaluated diff (task_done evidence), the branch it is on, and the drafted
-    commit message's first line (drafting: P1-21)."""
+    commit message's first line (ship.prep, run just before)."""
     from janus import provision
     ev = state.get("evaluated") or {}
     try:
         branch, _ = provision.branch_for(home, state["repo"], state["slug"])
     except provision.ProvisionError:
         branch = "?"
-    return {"files": [list(r) for r in (ev.get("diff") or [])], "branch": branch,
-            "message": state.get("message_first_line", "")}
+    from janus import ship
+    return dict({"files": [list(r) for r in (ev.get("diff") or [])], "branch": branch,
+                 "message": state.get("message_first_line", ""),
+                 "checkout_changed": list(state.get("checkout_changed") or [])},
+                **ship.digest_notes(home, state))
 
 
 def _diff_artifacts(environ, home, state):
-    """The work tree as it is at show time: an edit before the answer voids the card."""
+    """The work tree and the commit message as they are at show time: an edit to
+    either before the answer voids the card."""
     from janus import fresh, gitx
     wt = home.worktree(state["slug"], state["repo"])
+    msg = file_hash(home.ship_message(state["slug"], state["repo"]))
     try:
-        return {"tree": fresh.snapshot_tree(home, state["slug"], state["repo"], wt)}
+        return {"tree": fresh.snapshot_tree(home, state["slug"], state["repo"], wt), "message": msg}
     except (gitx.GitError, OSError):
-        return {"tree": None}
+        return {"tree": None, "message": msg}
+
+
+def _diff_before_show(environ, home, L, remaining=None):
+    from janus import ship
+    ship.prep(environ, home, L, remaining)
 
 
 ARTIFACTS["setup"] = _setup_artifacts
@@ -116,6 +126,8 @@ def _on_intake(*a):
 ON_ANSWER.update(register=_on_register, intake=_on_intake)
 # gate -> fn(environ, home, state) -> dict merged into the issued detail at show time
 DETAIL = {"setup": _setup_detail, "diff": _diff_detail, "register": _register_detail}
+# gate -> fn(environ, home, Ledger): work due before the card is built (ship prep)
+BEFORE_SHOW = {"diff": _diff_before_show}
 # machine gate -> fn(environ, home, lease, state before the answer, option, answers):
 # side effects of an answer that the pure machine cannot do
 AFTER_ANSWER = {"setup": _setup_answered}
@@ -159,9 +171,21 @@ def build(rec, state):
             d.get("repo") or state.get("repo") or "?", "\n".join(lines))
         qs = [render.question("Setup", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
     elif kind == "diff":
-        text = render.digest_diff(d.get("files", []), d.get("branch", "?"), d.get("message", ""))
+        text = render.digest_diff(d.get("files", []), d.get("branch", "?"), d.get("message", ""),
+                                  checks=d.get("checks"), drift=d.get("drift"),
+                                  notes=d.get("compat_notes"))
+        if d.get("note"):
+            text = d["note"] + "\n" + text
         qs = [render.question("Diff", render.clip(text + "\nApprove this change?",
                                                   render.MAX_QUESTION_CHARS), opts(labels))]
+        if d.get("checkout_changed"):  # D9: acknowledged on this card
+            paths_ = ", ".join(d["checkout_changed"][:8]) + (
+                " …" if len(d["checkout_changed"]) > 8 else "")
+            qs.append(render.question(
+                machine.ACK_HEADER, render.clip(
+                    "Your main checkout changed while the builder worked: %s. Approving needs "
+                    "this acknowledged." % paths_, render.MAX_QUESTION_CHARS),
+                opts(machine.ACK_LABELS)))
     elif kind == "park":
         detail = d.get("text", "")
         if "age" in d:
@@ -219,6 +243,11 @@ def show(payload, ctx, lease):
         if rec["status"] == "shown":
             return Decision.deny("janus: the %s card is already on screen; the operator answers "
                                  "it. Wait." % gate)
+        if gate in BEFORE_SHOW:
+            L.session, L.actor = sid, "main"
+            BEFORE_SHOW[gate](ctx.environ, home, L, ctx.remaining)
+            st = L.view().state
+            rec = st["cards"][gate]
         if gate in DETAIL:
             rec = dict(rec, detail=dict(rec.get("detail") or {}, **DETAIL[gate](ctx.environ, home, st)))
         doc = build(rec, st)

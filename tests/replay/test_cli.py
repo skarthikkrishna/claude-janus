@@ -138,10 +138,14 @@ class RequestVerbTest(Base):
         self.assertTrue(out.denied)
         self.assertIn("needs a bound session", out.stderr)
         self.setup_feature()
+        out = self.r.feed(self.b.pre_tool("Bash", {"command": "janus restore fix p1",
+                                                   "description": "x"}))
+        self.assertTrue(out.denied)
+        self.assertIn("not available", out.stderr)  # restore arrives with in-place mode
         out = self.r.feed(self.b.pre_tool("Bash", {"command": "janus commit fix app",
                                                    "description": "x"}))
         self.assertTrue(out.denied)
-        self.assertIn("not available", out.stderr)
+        self.assertIn("commit refused", out.stderr)  # before ship prep
 
     def test_grammar(self):
         self.assertEqual(requests.parse("janus prepare fix"), ("prepare", ["fix"]))

@@ -31,7 +31,16 @@ PARK_LABELS = {
     "env_blocked": ("Re-run setup", "Edit the recipe", "Abandon"),
     # over the S caps: "Re-size to a feature" joins when the feature path exists (Phase 2)
     "resize": ("Raise the cap for this change", "Abandon"),
+    "commit_failed": ("Try again", "I'll commit", "Abandon"),
+    # worktree mode; `They are mine: leave them out` joins with in-place mode (P2-12)
+    "changed_since_evaluation": ("Re-run checks on it", "Restore the evaluated tree", "Abandon"),
 }
+RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
+CLEAN_LABELS = ("Remove the work trees", "Not now")
+# the diff card's second question when the main checkout changed during the order
+# (D9, 11 step 5): approving needs it acknowledged
+ACK_HEADER, ACK_LABELS = "Checkout", ("Acknowledge", "Not yet")
+SHIP_PARKS = ("commit_failed", "changed_since_evaluation")  # a commit seen resolves them
 RAISE_CAP = "Raise the cap for this change"
 # park options that leave the wrapped stage for another (not a plain resume)
 REDIRECTS = ("Abandon", "Edit the recipe", RAISE_CAP)
@@ -48,12 +57,18 @@ TABLE = {
     ("prepare", "prepared"): {"build", "parked"},
     ("build", "release"): {"build"},
     ("build", "order_done"): {"diff_review", "parked"},
-    ("diff_review", "card:Approve"): {"ship_prep"},
-    ("diff_review", "card:Approve and commit"): {"ship_prep"},
+    # stays in diff_review (card re-issued) while a main-checkout change is unacknowledged
+    ("diff_review", "card:Approve"): {"ship_prep", "diff_review"},
+    ("diff_review", "card:Approve and commit"): {"ship_prep", "diff_review"},
     ("diff_review", "card:Request changes"): {"build"},
     ("diff_review", "card:Park"): {"parked"},
     ("ship_prep", "commit_seen"): {"done", "parked"},
     ("ship_prep", "commit_failed"): {"parked"},
+    ("ship_prep", "commit_blocked"): {"parked"},
+    ("ship_prep", "commit_detected"): {"ship_prep"},
+    ("ship_prep", "message_changed"): {"diff_review"},
+    ("parked", "commit_seen"): {"done", "parked"},
+    ("parked", "commit_detected"): {"ship_prep"},
     ("parked", "card:Resume"): {"setup", "prepare", "build", "diff_review", "ship_prep"},
     ("parked", "card:Abandon"): {"abandoned"},
     ("parked", "card:Edit the recipe"): {"setup"},
@@ -82,7 +97,12 @@ def initial():
             "park": None, "attempt": 0, "needs": 0, "cards": {}, "orders": {},
             "authorised": None, "commit_requested": False, "ship": {}, "seq": 0,
             "park_choice": None, "bases": {}, "checks_run": [], "recover_choice": None,
-            "awaiting_note": False, "preset": None, "task": None}
+            "awaiting_note": False, "preset": None, "task": None,
+            # ship (17.4, 17.5)
+            "message_hash": None, "message_first_line": None, "prepped_tree": None,
+            "shipped": None, "to_verify": None, "commit_withheld": None, "cleaned": False,
+            "clean_choice": None, "commit_inflight": False, "checkout_changed": [],
+            "verify_pending": None}
 
 
 def _card(state, gate):
@@ -117,6 +137,8 @@ def apply(state, ev):
         _card(state, d["gate"])["status"] = "passed"
         if d["gate"] == "recover":
             state["recover_choice"] = d.get("option")
+        elif d["gate"] == "clean":
+            state["clean_choice"] = d.get("option") if d.get("option") == CLEAN_LABELS[0] else None
     elif name == "order_authorised":
         state["orders"][d["token"]] = {"status": "authorised", "agent": None}
         state["authorised"] = d["token"]
@@ -143,14 +165,52 @@ def apply(state, ev):
     elif name == "value_set" and d.get("field") == "change_note":
         state["change_note"] = d.get("value", "")
         state["awaiting_note"] = False
+    elif name == "value_set" and d.get("field") == "message":
+        state.update(message_hash=d.get("hash"), message_first_line=d.get("first_line"))
+    elif name == "value_set" and d.get("field") == "commit_withheld":
+        state["commit_withheld"] = d.get("why") or "withheld"
+    elif name == "ship_prepped":
+        state.update(prepped_tree=d.get("tree"), message_hash=d.get("message_hash"),
+                     message_first_line=d.get("first_line"))
+    elif name == "commit_detected":
+        state["to_verify"] = {"commit": d["commit"], "tree": d.get("tree"), "by": d.get("by")}
+        state["commit_inflight"] = False
+    elif name == "rollback_point" and d.get("why") == "commit":
+        state["commit_inflight"] = True  # until the result is read
+    elif name == "rollback_point" and d.get("verify"):
+        # the work tree is about to hold a committed tree for its checks; until the
+        # matching reconciled(phase verify), `point` is where it must go back to
+        state["verify_pending"] = {"point": d["tree"], "tree": d["verify"]}
+    elif name == "reconciled":
+        changed = [v for v in d.get("verdicts") or [] if v.get("kind") == "main_checkout_changed"]
+        for v in changed:
+            state["checkout_changed"] = sorted(set(state.get("checkout_changed") or []) |
+                                               set(v.get("paths") or ["HEAD"]))
+        if d.get("phase") == "verify":
+            state["verify_pending"] = None
+        if d.get("phase") == "ship":
+            state["park_choice"] = None
+            if d.get("adopt"):  # `Re-run checks on it` went green: this tree is the evaluated one
+                state["evaluated"] = dict(state.get("evaluated") or {}, tree=d["tree"],
+                                          **{k: d[k] for k in ("files", "lines", "diff") if k in d})
+    elif name == "checkout_acknowledged":
+        state["checkout_changed"] = []
+    elif name == "artifact_changed" and d.get("gate") == "diff":
+        state["commit_requested"] = False
+    elif name == "cleaned":
+        state.update(cleaned=True, clean_choice=None)
+    elif name == "clean_failed":
+        state["clean_choice"] = None
     elif name == "task_done":
         state["evaluated"] = {k: d.get(k) for k in ("tree", "files", "lines", "diff")}
     elif name == "commit_requested":
         state["commit_requested"] = True
     elif name == "commit_failed":
-        state["commit_requested"] = False
+        state.update(commit_requested=False, commit_inflight=False)
     elif name == "ship_committed":
         state["ship"][d["repo"]] = "committed"
+        state.update(commit_requested=False, to_verify=None, park_choice=None,
+                     commit_inflight=False, shipped={"commit": d["commit"], "tree": d.get("tree")})
     elif name == "parked":
         state["park"] = {"reason": d["reason"], "stage": state["stage"]}
     elif name in ("resumed", "abandoned"):
@@ -169,6 +229,8 @@ def apply(state, ev):
             {k: d.get(k) for k in ("repo", "id", "tree", "exit", "timed_out", "phase")})
     if "stage" in d and name != "parked":
         state["stage"] = d["stage"]
+        if d["stage"] == "diff_review":  # back to the diff card: its answer decides again
+            state["commit_requested"] = False
     return state
 
 
@@ -202,7 +264,11 @@ def park_labels(reason, detail=None):
 def _enter(state, stage, attempt=None):
     """Events a stage's entry brings: its gate's card, or the builder's order."""
     if stage in GATE_OF_STAGE:
-        return [_issue(state, GATE_OF_STAGE[stage])]
+        gate = GATE_OF_STAGE[stage]
+        labels = LABELS[gate]
+        if gate == "diff" and state.get("commit_withheld"):  # 17.3: core.hooksPath missing
+            labels = [l for l in labels if l != "Approve and commit"]
+        return [_issue(state, gate, labels=labels)]
     if stage == "build":
         return [event("order_authorised", {"token": token(state, attempt)})]
     return []
@@ -348,21 +414,138 @@ def stage_note(state, text):
     return [ev] + _enter(apply(_copy(state), ev), "build")
 
 
-def commit_seen(state, *, repo, commit, tree_matches):
-    _require_stage(state, "ship_prep")
-    if not tree_matches:
-        return park(state, "changed_since_evaluation")
-    return [event("ship_committed", {"repo": repo, "commit": commit, "by": "janus"
-                                     if state["commit_requested"] else "operator"}),
-            event("done", {"stage": "done"})]
+def commit_seen(state, *, repo, commit, tree_matches, checks_green=None, tree=None, detail=None,
+                by=None):
+    """A commit is on the branch (janus's after `commit_requested`, or the operator's,
+    17.4). Its tree equals the evaluated tree, or the repo's checks re-ran on it:
+    green is `done`, red parks check_failed. The commit is recorded either way."""
+    pre, state = _ship_unpark(state)
+    if (state.get("shipped") or {}).get("commit") == commit:
+        raise Refused("commit %s is already recorded" % commit[:12])
+    if not tree_matches and checks_green is None:
+        raise Refused("the committed tree differs from the evaluated tree: checks must re-run")
+    shipped = event("ship_committed", {"repo": repo, "commit": commit, "tree": tree,
+                                       "by": by or ("janus" if state["commit_requested"]
+                                                    else "operator")})
+    if tree_matches or checks_green:
+        return pre + [shipped, event("done", {"stage": "done"})]
+    return pre + [shipped] + park(apply(_copy(state), shipped), "check_failed", detail)
 
 
-def commit_failed(state, *, repo, excerpt_hash):
+def _ship_unpark(state):
+    """A commit seen while a ship park (commit_failed, changed_since_evaluation) is
+    pending resolves the park: its card is voided and the stage resumes. Returns
+    (events, state after them)."""
+    _require_live(state)
+    p = state["park"]
+    if p is None:
+        _require_stage(state, "ship_prep")
+        return [], state
+    if p["reason"] not in SHIP_PARKS or p["stage"] != "ship_prep":
+        raise Refused("feature is parked (%s)" % p["reason"])
+    evs = []
+    if (state["cards"].get("park") or {}).get("status") in ("issued", "shown"):
+        evs.append(event("card_voided", {"gate": "park", "why": "a commit appeared"}))
+    evs.append(event("resumed", {"reason": p["reason"], "stage": "ship_prep",
+                                 "option": None, "by": "commit"}))
+    after = _copy(state)
+    for e in evs:
+        apply(after, e)
+    return evs, after
+
+
+def commit_failed(state, *, repo, excerpt_hash, detail=None):
     _require_stage(state, "ship_prep")
     if not state["commit_requested"]:
         raise Refused("no commit was requested")
     return [event("commit_failed", {"repo": repo, "excerpt_hash": excerpt_hash})] + \
-        park(state, "commit_failed")
+        park(state, "commit_failed", detail)
+
+
+def commit_check(state, repo):
+    """`janus commit` step 1 (17.4), inside transact(): the diff gate passed at its
+    current epoch, no order is live, the repo has commit_requested and no commit.
+    Appends nothing; the caller checks 17.1 against the work tree."""
+    _require_stage(state, "ship_prep")
+    if repo != state["repo"]:
+        raise Refused("repo %s is not this feature's" % repo)
+    if not state["commit_requested"]:
+        raise Refused("no commit was requested")
+    if state["ship"].get(repo, "none") != "none":
+        raise Refused("%s is already committed" % repo)
+    if state["commit_withheld"]:
+        raise Refused("commit for me is withheld: %s" % state["commit_withheld"])
+    if live_orders(state):
+        raise Refused("an order is live")
+    if (state["cards"].get("diff") or {}).get("status") != "passed":
+        raise Refused("the diff card has not passed at its current epoch")
+    return []
+
+
+COMMIT_BLOCKS = ("changed_since_evaluation", "check_failed", "resize")
+
+
+def commit_blocked(state, *, repo, reason, detail=None):
+    """`janus commit` found the tree to commit is not the evaluated tree (step 2),
+    or `Re-run checks on it` went red: park, nothing committed."""
+    _require_stage(state, "ship_prep")
+    if reason not in COMMIT_BLOCKS:
+        raise Refused("a commit cannot park %r" % reason)
+    return park(state, reason, dict(detail or {}, repo=repo))
+
+
+def commit_detected(state, *, repo, commit, tree, by="operator"):
+    """A commit on the branch whose tree is not the evaluated tree: the checks must
+    re-run on it (`janus commit`, long Bash entry)."""
+    pre, state = _ship_unpark(state)
+    if (state.get("to_verify") or {}).get("commit") == commit or \
+            (state.get("shipped") or {}).get("commit") == commit:
+        raise Refused("commit %s is already known" % commit[:12])
+    return pre + [event("commit_detected", {"repo": repo, "commit": commit, "tree": tree,
+                                            "by": by})]
+
+
+def message_changed(state):
+    """`janus commit` found the message file is not the one the diff card showed:
+    the approval does not cover it, so the diff card is issued again (9.3)."""
+    _require_stage(state, "ship_prep")
+    if not state["commit_requested"]:
+        raise Refused("no commit was requested")
+    ev = event("artifact_changed", {"gate": "diff", "what": "message", "stage": "diff_review"})
+    return _move(state, ev, "diff_review")
+
+
+def ship_prepped(state, *, repo, tree, message_hash, first_line):
+    """Ship prep recorded (17.4): the drafted message for the evaluated tree."""
+    _require_live(state)
+    if state["stage"] not in ("diff_review", "ship_prep"):
+        raise Refused("stage is %s" % state["stage"])
+    if state.get("prepped_tree") == tree and state.get("message_hash") == message_hash:
+        return []
+    return [event("ship_prepped", {"repo": repo, "tree": tree, "message_hash": message_hash,
+                                   "first_line": first_line})]
+
+
+def stage_message(state, *, repo, message_hash, first_line):
+    """`set message:` (7.5): the commit message is the diff card's artifact, so the
+    card is re-issued at a new epoch with the value shown."""
+    _require_stage(state, "diff_review")
+    ev = event("value_set", {"field": "message", "repo": repo, "hash": message_hash,
+                             "first_line": first_line})
+    return [ev] + bump_card(apply(_copy(state), ev), "diff")
+
+
+def cleaned(state, *, repo, removed, branch_kept=None):
+    """`janus clean` did its work (17.5): after Abandon, or after the clean card."""
+    if state["stage"] not in TERMINAL:
+        raise Refused("feature is %s, not done or abandoned" % state["stage"])
+    if state["cleaned"]:
+        raise Refused("already cleaned")
+    if state["stage"] == "done" and state["clean_choice"] != CLEAN_LABELS[0]:
+        raise Refused("the clean card has not been answered `%s`" % CLEAN_LABELS[0])
+    if live_orders(state):
+        raise Refused("an order is live")
+    return [event("cleaned", {"repo": repo, "removed": removed, "branch_kept": branch_kept})]
 
 
 def park(state, reason, detail=None):
@@ -526,7 +709,15 @@ def _on_diff(state, option):
             return [passed, ev] + _enter(apply(_copy(state), ev), "build", n)
         return [passed, event("changes_requested", {"attempt": n, "stage": "build",
                                                     "awaiting_note": True})]
-    out = [event("gate_passed", {"gate": "diff", "option": option, "stage": "ship_prep"})]
+    out = []
+    if state.get("checkout_changed"):  # D9: acknowledged on this card, or not approved
+        if (state["cards"]["diff"].get("answers") or {}).get(ACK_HEADER) != ACK_LABELS[0]:
+            c = state["cards"]["diff"]
+            note = "Approving needs the main-checkout change acknowledged (%s)." % ACK_HEADER
+            return [_issue(state, "diff", labels=c["labels"],
+                           detail=dict(c.get("detail") or {}, note=note))]
+        out.append(event("checkout_acknowledged", {"paths": state["checkout_changed"]}))
+    out.append(event("gate_passed", {"gate": "diff", "option": option, "stage": "ship_prep"}))
     if option == "Approve and commit":
         out.append(event("commit_requested", {"repo": state["repo"]}))
     return out
@@ -546,6 +737,10 @@ def _on_park(state, option):
     if option == "Abandon":
         return [event("gate_passed", {"gate": "park", "option": option}),
                 event("abandoned", {"stage": "abandoned"})]
+    if state["park"]["reason"] == "commit_failed" and option == "Try again":
+        return [event("gate_passed", {"gate": "park", "option": option}),
+                event("resumed", {"reason": "commit_failed", "stage": stage, "option": option}),
+                event("commit_requested", {"repo": state["repo"]})]
     resumed = event("resumed", {"reason": state["park"]["reason"], "stage": stage,
                                 "option": option})
     out = [event("gate_passed", {"gate": "park", "option": option}), resumed]
@@ -584,9 +779,17 @@ def next_action(state, *, orphaned=False):
             return Action("operator", "answer the %s card" % gate)
         return Action("operator", "type /janus <what to change>")
     stage, f = state["stage"], state["slug"]
-    if stage in TERMINAL:
-        return Action("none", "feature %s is %s" % (f, stage))
     gate = pending_gate(state)
+    if stage in TERMINAL:
+        if gate:  # the clean card
+            if state["cards"][gate]["status"] == "issued":
+                return Action("main", "call AskUserQuestion (janus shows the %s card)" % gate,
+                              "AskUserQuestion")
+            return Action("operator", "answer the %s card" % gate)
+        if not state["cleaned"] and (stage == "abandoned" or (
+                state["clean_choice"] and state.get("bases"))):
+            return Action("main", "run `janus clean %s`" % f, "janus clean")
+        return Action("none", "feature %s is %s" % (f, stage))
     if gate:
         status = state["cards"][gate]["status"]
         if status == "issued":
@@ -611,7 +814,11 @@ def next_action(state, *, orphaned=False):
                           "the builder")
         return Action("main", "run `janus recover %s`" % f, "janus recover")
     if stage == "ship_prep":
-        if state["commit_requested"]:
+        if state["commit_requested"] or state["to_verify"]:
             return Action("main", "run `janus commit %s %s`" % (f, state["repo"]), "janus commit")
-        return Action("operator", "commit the change on the feature branch")
+        if state["shipped"]:
+            return Action("operator", "checks failed on commit %s: commit a fix on the feature "
+                          "branch" % state["shipped"]["commit"][:12])
+        return Action("operator", "commit the change on the feature branch (`janus ship %s` "
+                      "prints the message and the commands)" % f)
     raise AssertionError("stage %r has no next action" % stage)

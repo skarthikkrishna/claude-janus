@@ -177,6 +177,9 @@ def effective(draft):
     return out
 
 
+FREE_TEXT = ("message", "note")  # whole value, never `<repo> <value>`
+
+
 def parse_set(text):
     """'set base: main' or 'set base: api main' -> (field, repo or None, value)."""
     m = re.match(r"^\s*set\s+([a-z_]+):\s*(.+?)\s*$", text or "", re.S)
@@ -184,7 +187,7 @@ def parse_set(text):
         return None
     field = {"pattern": "branch_pattern", "branch": "branch_pattern"}.get(m.group(1), m.group(1))
     words = m.group(2).split()
-    if len(words) == 2:
+    if len(words) == 2 and field not in FREE_TEXT:
         return field, words[0], words[1]
     return field, None, m.group(2)
 

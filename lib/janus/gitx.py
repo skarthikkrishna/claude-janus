@@ -201,6 +201,23 @@ def rollback(worktree, objdir, index, tree):
     run(["update-index", "-q", "--refresh"], worktree, check=False)
 
 
+# --- commit (spec 17.4) -----------------------------------------------------------
+
+def commit(worktree, message_file, *, timeout, grace=30.0, base_env=None):
+    """`git commit -F <file>` in the work tree with the repository's own hooks:
+    never --no-verify, no signing flag either way, never --amend; GIT_EDITOR=true.
+    On timeout SIGTERM, then `grace` seconds, then SIGKILL. Returns
+    (exit, output, timed_out); output is stdout then stderr."""
+    argv = ["git", "-c", "credential.interactive=false", "commit", "-F", os.fspath(message_file)]
+    env = child_env(base_env, extra={"GIT_EDITOR": "true"})
+    try:
+        r = hostos.spawn(argv, cwd=os.fspath(worktree), env=env, timeout=timeout, grace=grace)
+    except FileNotFoundError as e:
+        raise GitNotFound(argv, None, str(e)) from None
+    out = (r.stdout + r.stderr).decode("utf-8", "replace")
+    return r.exit, out, r.timed_out
+
+
 # --- worktrees ------------------------------------------------------------------
 
 def worktree_add(checkout, path, branch, base):

@@ -216,4 +216,6 @@ def subagent_stop(payload, ctx, lease):
         return Decision()  # no held order (or a platform agent): allow, nothing to add
     if orders.parse_token(tok)["role"] != "builder":
         return Decision()  # other roles' pipelines arrive in Phase 2
+    from janus import ship
+    ship.restore_pending(home, L)  # a killed check run on a committed tree is put back first
     return run(ctx.environ, home, L, tok, payload)

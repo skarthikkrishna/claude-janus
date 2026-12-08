@@ -77,8 +77,10 @@ def clip(text, limit):
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
-def digest_diff(files, branch, message_first_line, *, max_files=6):
-    """files: [(path, added, removed)]."""
+def digest_diff(files, branch, message_first_line, *, max_files=6, checks=None, drift=None,
+                notes=None):
+    """files: [(path, added, removed)]. checks, drift: ship prep's notes (17.4);
+    notes: acknowledged compatibility notes, when there are any."""
     added = sum(a for _, a, _ in files)
     removed = sum(r for _, _, r in files)
     lines = ["%d file%s, +%d −%d, on %s" % (len(files), "" if len(files) == 1 else "s",
@@ -88,6 +90,12 @@ def digest_diff(files, branch, message_first_line, *, max_files=6):
     if len(files) > max_files:
         lines.append("  … and %d more" % (len(files) - max_files))
     lines.append("Commit message: %s" % (message_first_line or "(none drafted)"))
+    if checks:
+        lines.append("Checks at this tree: %s" % checks)
+    if drift:
+        lines.append("Base: %s" % drift)
+    for n in notes or []:
+        lines.append("Compatibility: %s" % n)
     return "\n".join(lines)
 
 
@@ -131,9 +139,9 @@ VERBS = {
     "prepare": ["status", "stop"],
     "build": ["status", "stop"],
     "diff_review": ["set message: <text>", "scope: <text>", "stop"],
-    "ship_prep": ["status", "stop"],
+    "ship_prep": ["janus ship <feature>", "status", "stop"],
     "parked": ["status"],
-    "done": ["/janus new <what to change>"],
+    "done": ["janus clean <feature>", "/janus new <what to change>"],
     "abandoned": ["/janus new <what to change>"],
 }
 

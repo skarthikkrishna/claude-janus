@@ -155,11 +155,105 @@ class SmallPathTest(unittest.TestCase):
         self.assertEqual(s.state["park"]["reason"], "commit_failed")
         self.assertFalse(s.state["commit_requested"])
 
-    def test_changed_tree_at_commit_parks(self):
+    def test_a_differing_committed_tree_needs_checks(self):
         s = to_diff(start())
         s.answer("Approve")
-        s.do(machine.commit_seen, repo="app", commit="abc", tree_matches=False)
-        self.assertEqual(s.state["park"]["reason"], "changed_since_evaluation")
+        with self.assertRaises(Refused):
+            s.do(machine.commit_seen, repo="app", commit="abc", tree_matches=False)
+        s.do(machine.commit_detected, repo="app", commit="abc", tree="t2")
+        self.assertEqual(machine.next_action(s.state).verb, "janus commit")
+        s.do(machine.commit_seen, repo="app", commit="abc", tree_matches=False, checks_green=False)
+        self.assertEqual(s.state["park"]["reason"], "check_failed")
+        self.assertEqual(s.state["ship"]["app"], "committed")
+        s.answer("Resume", "tu5")
+        self.assertIn("commit a fix", machine.next_action(s.state).text)
+        s.do(machine.commit_seen, repo="app", commit="def", tree_matches=False, checks_green=True)
+        self.assertEqual(s.state["stage"], "done")
+
+    def test_commit_check_and_the_blocked_parks(self):
+        s = to_diff(start())
+        s.answer("Approve")
+        with self.assertRaises(Refused):  # no commit requested
+            s.do(machine.commit_check, "app")
+        s = to_diff(start())
+        s.answer("Approve and commit")
+        self.assertEqual(s.do(machine.commit_check, "app"), [])
+        s.do(machine.commit_blocked, repo="app", reason="changed_since_evaluation")
+        self.assertEqual(s.state["cards"]["park"]["labels"],
+                         ["Re-run checks on it", "Restore the evaluated tree", "Abandon"])
+        s.answer("Restore the evaluated tree", "tu6")
+        self.assertEqual((s.state["stage"], s.state["park_choice"], s.state["commit_requested"]),
+                         ("ship_prep", "Restore the evaluated tree", True))
+        s.do(machine.commit_failed, repo="app", excerpt_hash="h", detail={"text": "hook said no"})
+        self.assertEqual(s.state["cards"]["park"]["labels"], ["Try again", "I'll commit", "Abandon"])
+        s.answer("Try again", "tu7")
+        self.assertTrue(s.state["commit_requested"])
+        self.assertEqual(machine.next_action(s.state).verb, "janus commit")
+
+    def test_main_checkout_change_must_be_acknowledged_on_the_diff_card(self):
+        s = start()
+        s.do(machine.prepared, repo="app", ok=True)
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag1")
+        s.state = machine.apply(s.state, {"ev": "reconciled", "data": {"phase": "stop", "verdicts": [
+            {"kind": "main_checkout_changed", "paths": ["notes.txt"]}]}})
+        s.do(machine.order_done, tok, status="done", checks_green=True, reconciled=True)
+        s.do(machine.show_card, "tu1")
+        evs = s.do(machine.answer_card, "tu1", "Approve", answers={"Diff": "Approve"})
+        self.assertEqual(s.names(evs), ["card_answered", "card_issued"])
+        self.assertEqual((s.state["stage"], s.state["cards"]["diff"]["epoch"]), ("diff_review", 2))
+        s.do(machine.show_card, "tu2")
+        s.do(machine.answer_card, "tu2", "Approve", answers={"Diff": "Approve",
+                                                            "Checkout": "Acknowledge"})
+        self.assertEqual((s.state["stage"], s.state["checkout_changed"]), ("ship_prep", []))
+
+    def test_a_commit_resolves_a_pending_commit_failed_park(self):
+        s = to_diff(start())
+        s.answer("Approve and commit")
+        s.do(machine.commit_failed, repo="app", excerpt_hash="h")
+        s.do(machine.commit_seen, repo="app", commit="c", tree_matches=True, by="operator")
+        self.assertEqual((s.state["stage"], s.state["park"]), ("done", None))
+        self.assertEqual(s.state["cards"]["park"]["status"], "voided")
+
+    def test_a_changed_message_reissues_the_diff_card(self):
+        s = to_diff(start())
+        s.answer("Approve and commit")
+        s.do(machine.message_changed)
+        self.assertEqual((s.state["stage"], s.state["commit_requested"]), ("diff_review", False))
+        self.assertEqual(s.state["cards"]["diff"]["status"], "issued")
+
+    def test_withheld_commit_drops_the_option(self):
+        s = start()
+        s.do(machine.prepared, repo="app", ok=True)
+        s.state = machine.apply(s.state, {"ev": "value_set", "data": {"field": "commit_withheld",
+                                                                      "why": "no hooks dir"}})
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag1")
+        s.do(machine.order_done, tok, status="done", checks_green=True, reconciled=True)
+        self.assertNotIn("Approve and commit", s.state["cards"]["diff"]["labels"])
+
+    def test_abandon_then_clean_and_the_done_clean_card(self):
+        s = to_diff(start())
+        s.state["bases"] = {"app": {"commit": "b"}}
+        s.answer("Park")
+        s.answer("Abandon", "tu9")
+        self.assertEqual(machine.next_action(s.state).verb, "janus clean")
+        s.do(machine.cleaned, repo="app", removed=True)
+        self.assertEqual(machine.next_action(s.state).who, "none")
+        d = to_diff(start())
+        d.state["bases"] = {"app": {"commit": "b"}}
+        d.answer("Approve")
+        d.do(machine.commit_seen, repo="app", commit="c", tree_matches=True)
+        self.assertEqual(machine.next_action(d.state).who, "none")
+        with self.assertRaises(Refused):
+            d.do(machine.cleaned, repo="app", removed=True)
+        d.do(machine.issue_card, "clean", kind="confirm", labels=machine.CLEAN_LABELS)
+        self.assertEqual(machine.next_action(d.state).verb, "AskUserQuestion")
+        d.do(machine.show_card, "tc")
+        d.do(machine.answer_card, "tc", "Remove the work trees")
+        self.assertEqual(machine.next_action(d.state).verb, "janus clean")
+        d.do(machine.cleaned, repo="app", removed=True)
+        self.assertEqual(machine.next_action(d.state).who, "none")
 
 
 class CardTest(unittest.TestCase):
@@ -229,7 +323,8 @@ class OrderTest(unittest.TestCase):
 
 class PropertyTest(unittest.TestCase):
     OPTIONS = ["Approve", "Approve and commit", "Request changes", "Park", "Not now",
-               "Resume", "Abandon", None, "[No preference]", "free text"]
+               "Resume", "Abandon", None, "[No preference]", "free text", "Try again",
+               "I'll commit", "Re-run checks on it", "Restore the evaluated tree"]
     STATUSES = ["done", "done", "done", "needs_context", "needs_decision", "test_defect",
                 "turn_cap", "bogus"]
 
@@ -252,9 +347,15 @@ class PropertyTest(unittest.TestCase):
                  {"status": rng.choice(self.STATUSES), "checks_green": rng.random() < .9,
                   "reconciled": rng.random() < .9, "files": rng.randrange(8),
                   "lines": rng.randrange(200)})),
-            (2, ("commit_seen", machine.commit_seen, (), {"repo": "app", "commit": "c",
-                 "tree_matches": rng.random() < .8})),
+            (2, ("commit_seen", machine.commit_seen, (), {"repo": "app", "commit": "c%d" % rng.randrange(3),
+                 "tree_matches": rng.random() < .6,
+                 "checks_green": rng.choice([None, True, False])})),
             (1, ("commit_failed", machine.commit_failed, (), {"repo": "app", "excerpt_hash": "h"})),
+            (1, ("commit_blocked", machine.commit_blocked, (), {"repo": "app", "reason": rng.choice(
+                ["changed_since_evaluation", "check_failed", "x"])})),
+            (.5, ("message_changed", machine.message_changed, (), {})),
+            (1, ("commit_detected", machine.commit_detected, (), {"repo": "app",
+                 "commit": "c%d" % rng.randrange(3), "tree": "t"})),
             (1, ("change_note", machine.stage_note, (rng.choice(["fix it", ""]),), {})),
             (.3, ("park", machine.park, (rng.choice(["operator_stop", "denials", "nope"]),), {})),
         ]

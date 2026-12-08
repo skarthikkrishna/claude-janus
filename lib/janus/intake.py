@@ -262,6 +262,10 @@ def handle_set(environ, lease, sid, prompt):
         L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid,
                           actor="main")
         st = L.view().state
+        if field == "message" and st["stage"] == "diff_review" and st["park"] is None:
+            from janus import ship
+            line = ship.set_message(home, L, value)
+            return "staged the commit message on the diff card: %s" % line
         if field == "check" and st["stage"] == "setup" and st["park"] is None:
             from janus import cards
             checks.ensure_staged(home, st["repo"], cards._repo_path(home, st["repo"]))
