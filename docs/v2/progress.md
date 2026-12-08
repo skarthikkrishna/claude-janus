@@ -204,8 +204,8 @@ Code tasks took about 153 min against 270 budgeted. P5-09 (the live 12-task feat
 | Task | Budget | Actual | Notes |
 |---|---|---|---|
 | P6-01 | 40 min | 15 min | each slice works in its repo (from `slices.json`); a repo is prepared (work tree, base) when its first slice is approved; the slice card offers `Approve and commit` on a repo's last slice and ship prep follows per repo; a commit seen there moves on to the next slice's plan card; per-repo ship record, mode and evaluated state reset on a repo switch; reconciliation snapshots the feature's other work trees. Replay: a lib-then-app feature, the operator committing lib, and an app builder writing into lib's work tree through the shell parks `foreign_change` |
-| P6-02 | 30 min | | exported surface: JVM, JS/TS, Python |
-| P6-03 | 25 min | | exported surface: OpenAPI, proto, Terraform, declared keys |
+| P6-02 | 30 min | 10 min (with P6-03, one module) | `surface.py`: JVM public/protected types and methods (low reliability), JS/TS exported declarations and export lists, Python `__all__` or public top-level names of public modules; `diff` into removed / changed / added; corpus per ecosystem |
+| P6-03 | 25 min | (in P6-02) | OpenAPI operations and schema properties with `required` (a new required field is breaking), proto fields and rpcs, Terraform variables (a new required variable is breaking) and outputs, declared keys. One commit for both: they are one module and one test file; module tests only (nothing older imports it) |
 | P6-04 | 45 min + review 8 | | obligations: prediction, acknowledgement, arming, discharge |
 | P6-05 | 40 min | | provider-first, `awaiting_external`, release by ancestry or card |
 | P6-06 | 15 min | | ship prep across repos in order |
