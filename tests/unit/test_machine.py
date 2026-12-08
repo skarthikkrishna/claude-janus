@@ -351,7 +351,7 @@ class PropertyTest(unittest.TestCase):
                  {"status": rng.choice(self.STATUSES), "checks_green": rng.random() < .9,
                   "reconciled": rng.random() < .9, "files": rng.randrange(8),
                   "lines": rng.randrange(200)})),
-            (2, ("judge_done", machine.judge_done, ((live or [tok])[0],),
+            (4, ("judge_done", machine.judge_done, ((live or [tok])[0],),
                  {"verdict": rng.choice(["approve", "concern", "reject", "reject", "bogus"]),
                   "note": "n", "evidence": [{"command": "x"}]})),
             (2, ("commit_seen", machine.commit_seen, (), {"repo": "app", "commit": "c%d" % rng.randrange(3),
@@ -367,6 +367,9 @@ class PropertyTest(unittest.TestCase):
             (2, ("order_parked", machine.order_parked, ((live or [tok])[0],
                  rng.choice(["check_failed", "check_hung", "head_moved", "test_edited",
                              "foreign_change", "irreversible"])), {})),
+            (1, ("snap", lambda st: [ledger.event("reconciled", {"tree": rng.choice(["t0", "t1"])})],
+                 (), {})),
+            (2, ("hand_edit", machine.hand_edit, (), {"tree": rng.choice(["t0", "t1", "t2"])})),
             (1, ("retry_builder", machine.retry_builder, (), {"note": "again"})),
             (2, ("commit_detected", machine.commit_detected, (), {"repo": "app",
                  "commit": "c%d" % rng.randrange(3), "tree": "t"})),
@@ -380,7 +383,7 @@ class PropertyTest(unittest.TestCase):
 
     def test_random_sequences_keep_the_invariants(self):
         seen_rows = set()
-        for seed in range(400):
+        for seed in range(800):
             rng = random.Random(seed)
             s = start(checks=rng.random() < .5, preset=rng.choice(["standard", "strict"]))
             seen_rows.add((None, "intake"))
@@ -424,7 +427,7 @@ class PropertyTest(unittest.TestCase):
         ans = next((e["data"] for e in evs if e["ev"] == "card_answered"), None)
         cause = (machine.answer_cause(ans["gate"], ans["option"]) if ans else "card:") \
             if name == "answer" else name
-        if name in ("show", "reissue") or (name == "answer" and cause == "card:"):
+        if name in ("show", "reissue", "snap") or (name == "answer" and cause == "card:"):
             self.assertEqual(b, after, ctx)
             return
         if name == "park" or (b != "parked" and after == "parked" and (b, cause) not in machine.TABLE):

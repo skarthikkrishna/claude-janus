@@ -145,7 +145,32 @@ DETAIL = {"setup": _setup_detail, "diff": _diff_detail, "register": _register_de
 BEFORE_SHOW = {"diff": _diff_before_show}
 # machine gate -> fn(environ, home, lease, state before the answer, option, answers):
 # side effects of an answer that the pure machine cannot do
-AFTER_ANSWER = {"setup": _setup_answered}
+def _hand_edit_artifacts(environ, home, state):
+    """The work tree at show time: a further edit before the answer voids the card."""
+    from janus import fresh, gitx
+    try:
+        return {"tree": fresh.snapshot_tree(home, state["slug"], state["repo"],
+                                            home.worktree(state["slug"], state["repo"]))}
+    except (gitx.GitError, OSError):
+        return {"tree": None}
+
+
+def _hand_edit_answered(environ, home, lease, state, option, answers):
+    """Exclude: rollback point, then the work tree goes back to the last snapshot (11)."""
+    if option != machine.EXCLUDE_EDIT:
+        return
+    from janus import fresh, gitx, stop
+    d = state["cards"]["hand_edit"].get("detail") or {}
+    ctx = stop.repo_context(home, state)
+    L = ledger.Ledger(home.feature(state["slug"]), fold=machine.FOLD)
+    point = fresh.snapshot_tree(home, state["slug"], ctx["repo"], ctx["worktree"])
+    L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx["repo"], "tree": point,
+                                                         "why": "hand_edit"}))
+    gitx.rollback(ctx["worktree"], ctx["objdir"], ctx["index"], d["last"])
+
+
+ARTIFACTS["hand_edit"] = _hand_edit_artifacts
+AFTER_ANSWER = {"setup": _setup_answered, "hand_edit": _hand_edit_answered}
 
 
 # --- construction (9.1) ---------------------------------------------------------

@@ -23,6 +23,7 @@ LABELS = {
     "setup": ("Approve", "Not now"),
     "diff": ("Approve and commit", "Approve", "Request changes", "Park"),
     "park": ("Resume", "Abandon"),  # default; PARK_LABELS has reason-specific options
+    "hand_edit": ("Adopt my edit", "Exclude it"),  # 11: an edit between orders
 }
 # Reason-specific park options (6.3); Abandon is always last. "{age}" is filled from
 # the park's detail. Reasons not listed get the default pair.
@@ -53,7 +54,9 @@ PARK_LABELS = {
     "outside_ownership": ("Retry with a note", "Accept the paths into this task", "Abandon"),
     "test_edited": ("Retry with a note", "Accept the paths into this task", "Abandon"),
     "foreign_change": ("Re-check", "Adopt it", "Abandon"),
+    "artifact_edited": ("Re-open the gate with my edit", "Restore the approved version", "Abandon"),
 }
+ADOPT_EDIT, EXCLUDE_EDIT = "Adopt my edit", "Exclude it"
 RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
 RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
 CLEAN_LABELS = ("Remove the work trees", "Not now")
@@ -98,6 +101,9 @@ TABLE = {
     ("parked", "card:Raise the time box"): {"setup"},
     ("build", "reevaluated"): {"diff_review", "parked", "build"},
     ("build", "retry_builder"): {"build"},
+    ("build", "hand_edit"): {"build"},
+    ("build", "card:Adopt my edit"): {"build"},
+    ("build", "card:Exclude it"): {"build"},
     ("build", "change_note"): {"build"},
 }
 
@@ -128,6 +134,7 @@ def initial():
             "shipped": None, "to_verify": None, "commit_withheld": None, "cleaned": False,
             "clean_choice": None, "commit_inflight": False, "checkout_changed": [],
             "verify_pending": None,
+            "approved": {}, "last_tree": None,
             # judge and test lock (P2-05)
             "test_lock": {}, "judge_rejects": 0, "judge": None}
 
@@ -162,6 +169,8 @@ def apply(state, ev):
         _card(state, d["gate"])["status"] = "voided"
     elif name == "gate_passed":
         _card(state, d["gate"])["status"] = "passed"
+        if d.get("approved"):  # 9.3: approved artifacts are re-hashed at every release
+            state.setdefault("approved", {}).update(d["approved"])
         if d["gate"] == "recover":
             state["recover_choice"] = d.get("option")
         elif d["gate"] == "clean":
@@ -186,6 +195,7 @@ def apply(state, ev):
         state["recover_choice"] = None
     elif name == "recovered":
         state["recover_choice"] = None
+        state["park_choice"] = None
     elif name == "changes_requested":
         state["attempt"] = d["attempt"]
         state["change_note"] = d.get("note", "")
@@ -213,6 +223,8 @@ def apply(state, ev):
         # matching reconciled(phase verify), `point` is where it must go back to
         state["verify_pending"] = {"point": d["tree"], "tree": d["verify"]}
     elif name == "reconciled":
+        if d.get("tree"):
+            state["last_tree"] = d["tree"]  # 11: a release compares the work tree with it
         changed = [v for v in d.get("verdicts") or [] if v.get("kind") == "main_checkout_changed"]
         for v in changed:
             state["checkout_changed"] = sorted(set(state.get("checkout_changed") or []) |
@@ -226,6 +238,8 @@ def apply(state, ev):
                                           **{k: d[k] for k in ("files", "lines", "diff") if k in d})
     elif name == "checkout_acknowledged":
         state["checkout_changed"] = []
+    elif name == "artifact_changed" and d.get("reopened"):
+        (state.get("approved") or {}).pop(d.get("name"), None)
     elif name == "artifact_changed" and d.get("gate") == "diff":
         state["commit_requested"] = False
     elif name == "cleaned":
@@ -383,6 +397,8 @@ def release_order(state, tok, agent_id):
     _require_stage(state, "build")
     if tok != state["authorised"]:
         raise Refused("token %s is not the authorised order" % tok)
+    if pending_gate(state):
+        raise Refused("the %s card is waiting for the operator" % pending_gate(state))
     if state["orders"][tok]["status"] != "authorised":
         raise Refused("order %s already released" % tok)
     if live_orders(state):
@@ -439,7 +455,7 @@ def _task_done(state, before, data):
 
 
 RECOVER_ACTS = ("Roll back the task", "Roll back to the base", "Re-create at the last snapshot",
-                "Unlock the named tests for this task")
+                "Unlock the named tests for this task", "Restore the approved version")
 REEVALUATE = ("I fixed it", "Re-run", "Accept the paths into this task", "Adopt it",
               "Acknowledge", "Adopt the new HEAD", "Re-check")
 
@@ -456,6 +472,16 @@ def reevaluated(state, *, ok, files=0, lines=0, evidence=None, park_reason=None,
     if not ok:
         return [mark] + park(apply(_copy(state), mark), park_reason, detail)
     return _task_done(state, [mark], dict(evidence or {}, task="t01", files=files, lines=lines))
+
+
+def recovered(state, how):
+    """`janus recover` finished a park option's work and the authorised order can go
+    ahead as it is (Restore the approved version; Re-create when the order was never
+    released)."""
+    _require_stage(state, "build")
+    if state.get("park_choice") not in RECOVER_ACTS:
+        raise Refused("no park option is waiting for recover")
+    return [event("recovered", {"how": how})]
 
 
 def retry_builder(state, *, by="janus", note="", unlock=()):
@@ -745,7 +771,12 @@ def _copy(state):
 def current_gate(state):
     if state["feature"] is None or state["stage"] in TERMINAL:
         return None
-    return "park" if state["park"] else GATE_OF_STAGE.get(state["stage"])
+    if state["park"]:
+        return "park"
+    if state["stage"] == "build" and \
+            state["cards"].get("hand_edit", {}).get("status") in ("issued", "shown", "unanswered"):
+        return "hand_edit"
+    return GATE_OF_STAGE.get(state["stage"])
 
 
 def pending_gate(state):
@@ -907,6 +938,19 @@ def _on_park(state, option):
     if option == "Abandon":
         return [event("gate_passed", {"gate": "park", "option": option}),
                 event("abandoned", {"stage": "abandoned"})]
+    if option == "Re-open the gate with my edit":  # artifact_edited: the gate decides again
+        pd = state["cards"]["park"].get("detail") or {}
+        gate = pd.get("gate")
+        resumed = event("resumed", {"reason": state["park"]["reason"], "stage": stage,
+                                    "option": option})
+        out = [event("gate_passed", {"gate": "park", "option": option}), resumed]
+        if pd.get("name"):  # no longer approved: the re-opened gate approves it again
+            out.append(event("artifact_changed", {"name": pd["name"], "reopened": True}))
+        if gate and gate in state["cards"]:
+            c = state["cards"][gate]
+            out.append(_issue(state, gate, kind=c.get("kind"), labels=c.get("labels"),
+                              detail=dict(c.get("detail") or {}, note="Re-opened with your edit.")))
+        return out
     if option == ACCEPT_AS_IS:  # judge_reject: the operator overrides the judge
         resumed = event("resumed", {"reason": state["park"]["reason"], "stage": "diff_review",
                                     "option": option, "override": True})
@@ -941,7 +985,34 @@ def _on_park(state, option):
     return out
 
 
-ON_ANSWER = {"setup": _on_setup, "diff": _on_diff, "park": _on_park}
+def _on_hand_edit(state, option):
+    """Adopt: the edited tree becomes the snapshot. Exclude: the answer hook rolls
+    the work tree back to the last snapshot (rollback point first); the snapshot stays."""
+    c = state["cards"]["hand_edit"]
+    d = c.get("detail") or {}
+    shown = (c.get("artifacts") or {}).get("tree")  # the tree the operator saw
+    tree = (shown or d.get("tree")) if option == ADOPT_EDIT else d.get("last")
+    return [event("gate_passed", {"gate": "hand_edit", "option": option}),
+            event("reconciled", {"phase": "hand_edit", "tree": tree, "option": option})]
+
+
+def hand_edit(state, *, tree):
+    """11: the work tree differs from the last snapshot when an order is about to be
+    released: the release is refused and the adopt-or-exclude card raised (once)."""
+    _require_stage(state, "build")
+    if not state["authorised"] or state["orders"][state["authorised"]]["status"] != "authorised":
+        raise Refused("no order is waiting for release")
+    if not state.get("last_tree") or tree == state["last_tree"]:
+        raise Refused("the work tree equals the last snapshot")
+    if pending_gate(state) == "hand_edit":
+        return []
+    return [_issue(state, "hand_edit", kind="confirm", labels=LABELS["hand_edit"],
+                   detail={"tree": tree, "last": state["last_tree"],
+                           "text": "The work tree changed since janus last looked at it "
+                                   "(an edit between orders). Keep the edit, or roll it back?"})]
+
+
+ON_ANSWER = {"setup": _on_setup, "diff": _on_diff, "park": _on_park, "hand_edit": _on_hand_edit}
 
 
 # --- next action ----------------------------------------------------------------

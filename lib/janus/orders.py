@@ -100,6 +100,22 @@ def _judge_spec(home, state, tok, task):
                       % draft_dir(home, tok)}
 
 
+def release_parks(home, state, worktree):
+    """8.2, 9.3, 11: (reason, detail) when the release must park instead: the repo is
+    missing, the work tree is gone, or an approved artifact changed on disk."""
+    from janus import cards, workspace
+    if workspace.repo_status(home).get(state["repo"]) != "ok":
+        return "repo_missing", {"text": "repo %s is missing from its recorded path" % state["repo"]}
+    if not (worktree / ".git").exists():
+        return "worktree_missing", {"text": "work tree %s does not exist" % worktree}
+    fdir = home.feature(state["slug"]).dir
+    for name, a in sorted((state.get("approved") or {}).items()):
+        if cards.file_hash(fdir / a["path"]) != a["hash"]:
+            return "artifact_edited", {"text": "%s changed on disk after it was approved" % a["path"],
+                                       "gate": a.get("gate"), "name": name}
+    return None
+
+
 def branch_problem(worktree, default):
     """17.1: None if writing is allowed, else the reason."""
     branch = gitx.head_branch(worktree)
@@ -132,16 +148,27 @@ def request(payload, ctx, args):
     # outside the lock: slow work, re-validated inside
     st = L.view().state
     problem, text = None, None
+    stop_park, tree_now = None, None
     try:
         repo = repo_record(home, st["repo"])
         wt = home.worktree(lease["feature"], st["repo"])
-        if t["role"] in WRITING_ROLES:
-            if not (wt / ".git").exists():
-                raise OrderRefused("work tree %s does not exist" % wt)
+        stop_park = release_parks(home, st, wt)
+        if stop_park is None and t["role"] in WRITING_ROLES:
             problem = branch_problem(wt, repo["default_branch"])
-        text = compile_order(home, st, tok, wt)
+            tree_now = fresh.snapshot_tree(home, st["slug"], st["repo"], wt)
+        text = compile_order(home, st, tok, wt) if stop_park is None else ""
     except (OrderRefused, gitx.GitError) as e:
         return _refuse(L, tok, str(e)), ""
+    if stop_park:
+        reason, detail = stop_park
+
+        def parked(state):
+            evs = [ledger.event("order_refused", {"token": tok, "reason": reason})]
+            if state["park"] is None and state["stage"] not in machine.TERMINAL:
+                evs += machine.park(state, reason, detail)
+            return evs
+        L.transact(parked)
+        return Decision.deny("janus: order %s refused: %s. %s" % (tok, detail["text"], STOP)), ""
     v = fresh.fresh(home, st)  # outside the lock; re-checked inside (13.3)
     if not v.ok:
         why = "UNVERIFIED: %s" % v.reason
@@ -168,6 +195,14 @@ def request(payload, ctx, args):
             outcome["why"], outcome["park"] = problem, True
         elif (moved := fresh.recheck(home, state, v.stamp)):
             outcome["why"] = moved
+        elif tree_now and state.get("last_tree") and tree_now != state["last_tree"] and \
+                tok == state["authorised"] and not machine.live_orders(state) and \
+                state["orders"].get(tok, {}).get("status") == "authorised" and \
+                state["stage"] == "build" and state["park"] is None:
+            outcome["why"] = ("the work tree changed since janus last looked at it; the operator "
+                              "decides on the hand-edit card")
+            return [ledger.event("order_refused", {"token": tok, "reason": "hand_edit"})] + \
+                machine.hand_edit(state, tree=tree_now)
         else:
             try:
                 evs = machine.release_order(state, tok, payload["agent_id"])

@@ -71,7 +71,9 @@ def request(payload, ctx, args):
                       session=payload.get("session_id"))
     st = L.view().state
     live = machine.live_orders(st)
-    if not live and st["stage"] == "build" and st["park"] is None and not st["authorised"] and \
+    pending = st["authorised"] and st["orders"][st["authorised"]]["status"] == "authorised"
+    if not live and st["stage"] == "build" and st["park"] is None and \
+            (not st["authorised"] or (pending and st.get("park_choice") in machine.RECOVER_ACTS)) and \
             st.get("park_choice") in machine.REEVALUATE + machine.RECOVER_ACTS:
         return park_option(ctx.environ, home, L, st), _summary(L)
     if not live:
@@ -159,6 +161,7 @@ def park_option(environ, home, L, st):
             base = json.loads(stop.baseline_path(home, tok).read_text())
             target = base["tree"]
         gitx.rollback(ctx["worktree"], ctx["objdir"], ctx["index"], target)
+        L.transact(lambda s: ledger.event("reconciled", {"phase": "rollback", "tree": target}))
         stop.record_baseline(home, L.view().state, tok)
         L.transact(lambda s: machine.retry_builder(
             s, note="the work tree was rolled back (%s); start again" % choice.lower()))
@@ -167,13 +170,26 @@ def park_option(environ, home, L, st):
         L.transact(lambda s: machine.retry_builder(
             s, note="these tests are unlocked for this task: %s" % ", ".join(named), unlock=named))
     elif choice == "Re-create at the last snapshot":
-        snaps = [e["data"]["tree"] for e in L.events() if e["ev"] == "reconciled"
-                 and e["data"].get("tree")]
         provision_wt(home, st, ctx)
-        if snaps:
-            gitx.rollback(ctx["worktree"], ctx["objdir"], ctx["index"], snaps[-1])
-        stop.record_baseline(home, L.view().state, tok)
-        L.transact(lambda s: machine.retry_builder(s, note="the work tree was re-created"))
+        if st.get("last_tree"):
+            gitx.rollback(ctx["worktree"], ctx["objdir"], ctx["index"], st["last_tree"])
+        if st["authorised"]:  # parked at release: the authorised order goes ahead
+            L.transact(lambda s: machine.recovered(s, choice))
+        else:
+            stop.record_baseline(home, L.view().state, tok)
+            L.transact(lambda s: machine.retry_builder(s, note="the work tree was re-created"))
+    elif choice == "Restore the approved version":
+        name = (st["cards"]["park"].get("detail") or {}).get("name")
+        a = (st.get("approved") or {}).get(name)
+        src = approved_copy(home, st["slug"], name)
+        if not a or not src.exists():
+            return Decision.deny("janus: no approved copy of %s is kept; choose `Re-open the "
+                                 "gate with my edit` or Abandon." % (name or "the artifact"))
+        if a:
+            import shutil
+            shutil.copyfile(src, home.feature(st["slug"]).dir / a["path"])
+            L.transact(lambda s: ledger.event("artifact_restored", {"name": name, "path": a["path"]}))
+        L.transact(lambda s: machine.recovered(s, choice))
     else:
         accept = _accepted_paths(L, tok) if choice == "Accept the paths into this task" else ()
         if accept:
@@ -184,6 +200,19 @@ def park_option(environ, home, L, st):
                       new_base=gitx.rev(ctx["worktree"], "HEAD") if choice == "Adopt the new HEAD"
                       else None)
     return Decision()
+
+
+def approved_copy(home, slug, name):
+    """local/approved/<feature>/<name>: the copy kept when a gate approves an artifact (9.3)."""
+    return home.local("approved", slug) / name
+
+
+def keep_approved(home, slug, name, src):
+    import shutil
+    dst = approved_copy(home, slug, name)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+    return dst
 
 
 def provision_wt(home, st, ctx):

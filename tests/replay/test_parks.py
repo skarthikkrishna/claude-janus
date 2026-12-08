@@ -258,3 +258,80 @@ class Reconcile(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HandEditAndArtifacts(Base):
+    """P2-07: an edit between orders raises adopt-or-exclude; an edited approved
+    artifact parks; a missing repo parks."""
+
+    def to_second_order(self):
+        self.builder(text="def greet():\n    return 'bad'\n", stops=2)
+        self.answer("Retry with a note")
+        self.r.feed(self.b.user_prompt("say hello"))
+        self.assertEqual(self.st()["authorised"], "f1.s0.t01.b2")
+
+    def order(self):
+        agent = FakeActor(self.r, self.b, agent=BUILDER)
+        pre, _ = agent.bash("janus order " + self.st()["authorised"])
+        return pre
+
+    def answer_gate(self, gate, option):
+        self.n += 1
+        tid = "tu%d" % self.n
+        self.L.transact(lambda s: machine.show_card(s, tid, gate=gate))
+        self.L.transact(lambda s: machine.answer_card(s, tid, option))
+        from janus import cards
+        cards.AFTER_ANSWER.get(gate, lambda *a: None)(self.env, self.home, None,
+                                                      self.L.view().state, option, {})
+
+    def test_edit_between_orders_adopt(self):
+        self.to_second_order()
+        (self.wt / "src" / "app.py").write_text("def greet():\n    return 'mine'\n")
+        pre = self.order()
+        self.assertTrue(pre.denied)
+        self.assertIn("hand-edit card", pre.stderr)
+        st = self.st()
+        self.assertEqual(machine.current_gate(st), "hand_edit")
+        self.assertEqual(machine.next_action(st).verb, "AskUserQuestion")
+        self.answer_gate("hand_edit", "Adopt my edit")
+        self.assertFalse(self.order().denied)
+        self.assertEqual((self.wt / "src" / "app.py").read_text(), "def greet():\n    return 'mine'\n")
+
+    def test_edit_between_orders_exclude_rolls_back(self):
+        self.to_second_order()
+        before = (self.wt / "src" / "app.py").read_text()
+        (self.wt / "src" / "app.py").write_text("def greet():\n    return 'mine'\n")
+        self.assertTrue(self.order().denied)
+        self.answer_gate("hand_edit", "Exclude it")
+        self.assertEqual((self.wt / "src" / "app.py").read_text(), before)
+        self.assertTrue([e for e in self.L.events() if e["ev"] == "rollback_point"
+                         and e["data"].get("why") == "hand_edit"])
+        self.assertFalse(self.order().denied)
+
+    def test_edited_approved_artifact_parks_and_restore(self):
+        from janus import cards, recover
+        fdir = self.home.feature("fix").dir
+        (fdir / "spec.md").write_text("R1: greet says hello\n")
+        recover.keep_approved(self.home, "fix", "spec", fdir / "spec.md")
+        h = cards.file_hash(fdir / "spec.md")
+        self.L.transact(lambda s: [ledger.event("gate_passed", {
+            "gate": "spec", "approved": {"spec": {"path": "spec.md", "hash": h, "gate": "spec"}}})])
+        (fdir / "spec.md").write_text("R1: greet says goodbye\n")
+        pre = self.order()
+        self.assertTrue(pre.denied)
+        st = self.st()
+        self.assertEqual(st["park"]["reason"], "artifact_edited")
+        self.assertEqual(self.labels(), ["Re-open the gate with my edit",
+                                         "Restore the approved version", "Abandon"])
+        self.answer("Restore the approved version")
+        self.recover()
+        self.assertEqual((fdir / "spec.md").read_text(), "R1: greet says hello\n")
+        self.assertFalse(self.order().denied)
+
+    def test_missing_repo_parks(self):
+        shutil.move(str(self.app.checkout), str(self.app.checkout) + "-moved")
+        self.addCleanup(lambda: shutil.move(str(self.app.checkout) + "-moved", str(self.app.checkout)))
+        pre = self.order()
+        self.assertTrue(pre.denied)
+        self.assertEqual(self.st()["park"]["reason"], "repo_missing")
+        self.assertEqual(self.labels(), ["Re-check", "Abandon"])

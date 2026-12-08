@@ -122,12 +122,12 @@ class DefaultBranchTest(Base):
         self.assertIn("detached", out.stderr)
         self.assertEqual(self.L.view().state["park"]["reason"], "default_branch")
 
-    def test_missing_worktree_refuses_without_parking(self):
+    def test_missing_worktree_parks(self):
         gitx.worktree_remove(self.app.checkout, self.wt, force=True)
         out = self.order()
         self.assertTrue(out.denied)
         self.assertIn("does not exist", out.stderr)
-        self.assertIsNone(self.L.view().state["park"])
+        self.assertEqual(self.L.view().state["park"]["reason"], "worktree_missing")
 
 
 class CompileTest(Base):

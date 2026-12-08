@@ -44,6 +44,16 @@ def repo_context(home, state):
             "index": home.local("snap") / ("%s-%s.index" % (state["slug"], repo))}
 
 
+def snap_parked(home, L, tok, ctx):
+    """Before parking on a check: record the work tree as it is, so what a check wrote
+    is not taken for a hand edit at the next release (11)."""
+    st = L.view().state
+    tree = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
+    if tree != st.get("last_tree"):
+        L.transact(lambda s: ledger.event("reconciled", {"token": tok, "phase": "parked",
+                                                         "tree": tree}))
+
+
 def test_roots(home, repo):
     ws = store.read_json(home.workspace_json, "workspace") or {}
     return next((r.get("test_roots") or [] for r in ws.get("repos", []) if r["id"] == repo), [])
@@ -190,13 +200,18 @@ def run(environ, home, L, tok, payload):
         L.transact(lambda s, data=data: ledger.event("check_run", dict(data, token=tok, phase="stop")))
         st = L.view().state
         if ev["timed_out"]:
+            snap_parked(home, L, tok, ctx)
             return finish(lambda s: machine.order_parked(
                 s, tok, "check_hung", {"text": "%s ran past %ss" % (c["id"], c["timeout_s"])}))
         if ev["exit"] != 0:
             text = checks.excerpt(ev)
+
+            def give_up(text=text):
+                snap_parked(home, L, tok, ctx)
+                return finish(lambda s: machine.order_parked(s, tok, "check_failed",
+                                                             {"text": text}))
             return block_or("checks", "janus: a check failed. Fix it, then stop again.\n" + text,
-                            lambda: finish(lambda s: machine.order_parked(s, tok, "check_failed",
-                                                                          {"text": text})))
+                            give_up)
 
     # 5. re-snapshot after checks
     after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
@@ -268,11 +283,16 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
         L.transact(lambda s, data=data: ledger.event("check_run", dict(data, token=tok,
                                                                        phase="recover")))
         if ev["timed_out"]:
+            snap_parked(home, L, tok, ctx)
             return end(ok=False, park_reason="check_hung",
                        detail={"text": "%s ran past %ss" % (c["id"], c["timeout_s"])})
         if ev["exit"] != 0:
+            snap_parked(home, L, tok, ctx)
             return end(ok=False, park_reason="check_failed", detail={"text": checks.excerpt(ev)})
     after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
+    if after != now["tree"]:
+        L.transact(lambda s: ledger.event("reconciled", {"token": tok, "phase": "after_checks",
+                                                         "tree": after}))
     base_tree = gitx.rev(ctx["worktree"], base_commit + "^{tree}")
     rows = gitx.numstat(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, after)
     tests = judge.test_paths(ctx, after, rows, test_roots(home, ctx["repo"]))
