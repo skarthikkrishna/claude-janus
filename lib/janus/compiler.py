@@ -118,7 +118,7 @@ def compile_order(spec):
         tail = ["DONE WHEN: %s" % (spec.get("done_when")
                                    or "the repo's approved checks pass (the hook runs them when "
                                       "you stop)")]
-    tail.append(spec.get("finish") or "FINISH: write %s/status.json as "
+    tail.append(spec.get("finish") or "FINISH: write %s/status.json with the Write tool as "
                 "{\"status\": \"done\", \"note\": \"...\"}, then stop." % spec["draft"])
     instruction = "\n".join(head + tail) + "\n"
     budget = int(INSTRUCTION_TOKENS * cpt)
