@@ -434,6 +434,21 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     raise Refused("unknown status %r" % status)
 
 
+_PRESETS = None
+
+
+def preset(state):
+    """The feature's preset row (data/presets.json); pure data, read once."""
+    global _PRESETS
+    if _PRESETS is None:
+        import json
+        import os
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data",
+                               "presets.json")) as f:
+            _PRESETS = json.load(f)["presets"]
+    return _PRESETS.get(state.get("preset") or "standard", _PRESETS["standard"])
+
+
 def _task_done(state, before, data):
     """The task's diff is evaluated: S caps, then the judge (strict) or the diff card."""
     files, lines = data["files"], data["lines"]
@@ -448,7 +463,7 @@ def _task_done(state, before, data):
         return before + [td] + park(apply(_copy(after), td), "resize",
                                     {"over_caps": True, "files": files, "lines": lines,
                                      "text": text})
-    if state.get("preset") == "strict":  # 6.1: strict adds the judge
+    if preset(state).get("s_judge"):  # 6.1: strict adds the judge
         td = event("task_done", data)
         after = apply(_copy(after), td)
         return before + [td, event("order_authorised", {

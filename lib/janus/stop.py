@@ -121,9 +121,12 @@ def spend(home, payload, role, state, tok):
     An unreadable transcript is charged the role's ceiling."""
     from janus import meter
     u = _spend(payload)
-    m = meter.ingest(home, None if u["unreadable"] else payload.get("agent_transcript_path"),
-                     role=role, feature=state.get("slug"), session=payload.get("session_id"),
-                     agent=payload.get("agent_id") or tok)
+    try:
+        m = meter.ingest(home, None if u["unreadable"] else payload.get("agent_transcript_path"),
+                         role=role, feature=state.get("slug"), session=payload.get("session_id"),
+                         agent=payload.get("agent_id") or tok)
+    except Exception as e:  # the stop pipeline goes on; the tokens are on the ledger
+        return dict(u, usd=None, meter_error=str(e)[:200])
     return dict(u, usd=m["usd"], over_step=m["over_step"])
 
 

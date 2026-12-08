@@ -355,6 +355,8 @@ class Budget(Base):
         self.assertTrue(self.order().denied)
         self.assertEqual(self.st()["park"]["reason"], "budget_80")
         self.assertEqual(self.labels(), ["Continue", "Switch strong roles to economy", "Abandon"])
+        from janus import meter
+        self.assertEqual(self.st()["cards"]["park"]["detail"]["month"], meter.month_of())
         self.answer("Continue")
         self.assertFalse(self.order().denied)
 

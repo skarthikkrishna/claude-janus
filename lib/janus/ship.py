@@ -235,9 +235,24 @@ def eval_text(home, st):
             "commit": shipped.get("commit"), "by": shipped.get("by"), "committer": committer,
             "remote": c["remotes"][0] if c["remotes"] else None,
             "checkout_changed": list(st.get("checkout_changed") or []),
+            "uncalibrated": _uncalibrated(home, st),
             "cleaned": bool(st.get("cleaned")) or not (wt / ".git").exists()})
     except Exception:
         return ""
+
+
+def _uncalibrated(home, st):
+    """Roles that ran on this feature whose (model, effort) has no passing
+    calibration (spec 15)."""
+    from janus import orders, profiles
+    roles = sorted({orders.parse_token(t)["role"] for t in st.get("orders") or {}})
+    out = []
+    for role in roles:
+        model, effort = profiles.role_model(role)
+        prof = profiles.capture(home, model or "unknown")
+        if not profiles.calibrated(prof, role, effort):
+            out.append("%s (%s, %s)" % (role, prof["model"], effort or "default"))
+    return out
 
 
 def _with_eval(home, L, text):

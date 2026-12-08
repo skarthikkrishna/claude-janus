@@ -170,6 +170,8 @@ def eval_card(d):
         ch = d["checkout_changed"]
         lines.append("Your main checkout changed while the builder worked: %s%s" % (
             ", ".join(ch[:8]), " …" if len(ch) > 8 else ""))
+    if d.get("uncalibrated"):
+        lines.append("Uncalibrated: %s" % ", ".join(d["uncalibrated"]))
     if wt and not d.get("cleaned"):
         lines.append("While the work tree exists, %s cannot be checked out in your main "
                      "checkout; `janus clean %s` removes it (the branch stays)." % (

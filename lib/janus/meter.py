@@ -50,18 +50,22 @@ def cost(model, u, table=None):
     """(usd, flags). flags: unpriced (model not in the table), over_step."""
     t = table or prices()
     name = resolve(model, t)
-    if name is None:
-        return 0.0, {"unpriced": True}
+    flags = {}
+    if name is None:  # never free: priced at the dearest model, and flagged
+        name = max(t["models"], key=lambda m: t["models"][m]["output"])
+        flags["unpriced"] = True
     p = t["models"][name]
+    u = {k: (v or 0) if not isinstance(v, dict) else v for k, v in u.items()}
     cc = u.get("cache_creation")
+    total_w = u.get("cache_creation_input_tokens", 0)
     if isinstance(cc, dict):
-        w5, w1 = cc.get("ephemeral_5m_input_tokens", 0), cc.get("ephemeral_1h_input_tokens", 0)
+        w5, w1 = cc.get("ephemeral_5m_input_tokens") or 0, cc.get("ephemeral_1h_input_tokens") or 0
+        w1 += max(total_w - w5 - w1, 0)  # an unsplit remainder is charged at the 1-hour price
     else:
-        w5, w1 = 0, u.get("cache_creation_input_tokens", 0)
+        w5, w1 = 0, total_w
     usd = (u.get("input_tokens", 0) * p["input"] + u.get("output_tokens", 0) * p["output"]
            + u.get("cache_read_input_tokens", 0) * p["cache_read"]
            + w5 * p["cache_write_5m"] + w1 * p["cache_write_1h"]) / 1e6
-    flags = {}
     step = p.get("step")
     if step and prompt_tokens(u) > step["above_prompt_tokens"]:
         usd *= step["factor"]
@@ -69,9 +73,11 @@ def cost(model, u, table=None):
     return usd, flags
 
 
-def read_rows(path):
-    """[(message_id, model, usage)] in order, one per message id."""
-    seen, out = {}, []
+def read_rows(path, *, with_ts=False):
+    """[(message_id, model, usage)] in order, one per message id (the last row of a
+    message wins). A final message whose rows carry no stop_reason yet is still
+    streaming and is left for the next read."""
+    seen, out, ts, done = {}, [], {}, {}
     with open(path, encoding="utf-8") as f:
         for line in f:
             try:
@@ -81,12 +87,32 @@ def read_rows(path):
             msg = row.get("message") if row.get("type", "assistant") == "assistant" else None
             if not isinstance(msg, dict) or not msg.get("usage") or not msg.get("id"):
                 continue
+            ts[msg["id"]] = row.get("timestamp")
+            done[msg["id"]] = done.get(msg["id"]) or msg.get("stop_reason") is not None
             if msg["id"] in seen:
                 out[seen[msg["id"]]] = (msg["id"], msg.get("model"), msg["usage"])  # last wins
                 continue
             seen[msg["id"]] = len(out)
             out.append((msg["id"], msg.get("model"), msg["usage"]))
+    if out and not done.get(out[-1][0]) and "stop_reason" in _last_msg_keys(path):
+        out.pop()
+    if with_ts:
+        return [(m, mo, u, ts.get(m)) for m, mo, u in out]
     return out
+
+
+def _last_msg_keys(path):
+    """Keys of the last assistant message (old transcripts may lack stop_reason)."""
+    keys = set()
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("type", "assistant") == "assistant" and isinstance(row.get("message"), dict):
+                keys = set(row["message"])
+    return keys
 
 
 def month_of(now=None):
@@ -110,9 +136,11 @@ def ingest(home, path, *, role, feature, session, agent=None, now=None, table=No
     lock = home.lock_file("meter-" + month)
     lock.parent.mkdir(parents=True, exist_ok=True)
     with hostos.lock(lock, timeout=10):
-        have = {r.get("id") for r in month_rows(home, month)}
+        prev = _prev_month(month)
+        have = {r.get("id") for r in month_rows(home, month)} | \
+            {r.get("id") for r in month_rows(home, prev)}
         try:
-            rows = read_rows(path) if path else None
+            rows = read_rows(path, with_ts=True) if path else None
         except OSError:
             rows = None
         if rows is None:
@@ -125,21 +153,27 @@ def ingest(home, path, *, role, feature, session, agent=None, now=None, table=No
                                        "ceiling": True})
             return {"usd": usd, "messages": 0, "over_step": 0, "unreadable": True}
         usd_sum, n, over = 0.0, 0, 0
-        for mid, model, u in rows:
+        for mid, model, u, rts in rows:
             if mid in have:
                 continue
             usd, flags = cost(model, u, t)
-            rec = {"id": mid, "ts": ts, "model": model, "role": role, "feature": feature,
+            rmonth = (rts or "")[:7] if (rts or "")[:7] in (month, prev) else month
+            rec = {"id": mid, "ts": rts or ts, "model": model, "role": role, "feature": feature,
                    "session": session, "agent": agent, "usd": round(usd, 8),
                    "tokens": {k: u.get(k, 0) for k in ("input_tokens", "output_tokens",
                                                       "cache_read_input_tokens",
                                                       "cache_creation_input_tokens")}}
             rec.update(flags)
-            store.append_jsonl(mpath, rec)
+            store.append_jsonl(home.meter_month(rmonth), rec)
             usd_sum += usd
             n += 1
             over += 1 if flags.get("over_step") else 0
         return {"usd": round(usd_sum, 8), "messages": n, "over_step": over, "unreadable": False}
+
+
+def _prev_month(month):
+    y, m = int(month[:4]), int(month[5:7])
+    return "%04d-%02d" % ((y - 1, 12) if m == 1 else (y, m - 1))
 
 
 def month_total(home, month=None):
@@ -149,7 +183,11 @@ def month_total(home, month=None):
 def budget(home):
     ws = store.read_json(home.workspace_json, "workspace") or {}
     b = ws.get("budget") or {}
-    return float(b.get("monthly_usd", 2000)) * float(b.get("share", 1.0))
+    try:
+        return float(b.get("monthly_usd") if b.get("monthly_usd") is not None else 2000) * \
+            float(b.get("share") if b.get("share") is not None else 1.0)
+    except (TypeError, ValueError):
+        return 2000.0  # a malformed budget never stops releases; the doctor reports it
 
 
 def gate(home, month=None):

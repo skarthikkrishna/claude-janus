@@ -443,6 +443,16 @@ def check_prices(environ):
     return OK, text
 
 
+def check_profiles(environ):
+    from janus import profiles
+    bad = []
+    for ws in workspaces(environ):
+        bad += [p["model"] for p in profiles.all_profiles(ws) if p.get("unpriced")]
+    if bad:
+        return WARN, "no price or calibration data for %s" % ", ".join(sorted(set(bad)))
+    return OK, "every captured model is priced"
+
+
 def run(environ=None, *, out=sys.stdout, rebaseline=False):
     environ = os.environ if environ is None else environ
     try:
@@ -463,7 +473,8 @@ def run(environ=None, *, out=sys.stdout, rebaseline=False):
               ("Footprint", check_footprint(environ, rebaseline=rebaseline)),
               ("Fixtures", check_fixtures()),
               ("Transcript", check_transcript_schema(environ)),
-              ("Prices", check_prices(environ))] + checks
+              ("Prices", check_prices(environ)),
+              ("Profiles", check_profiles(environ))] + checks
     worst = OK
     for name, (status, text) in checks:
         out.write("%-4s  %-15s %s\n" % (status, name, text))

@@ -58,7 +58,12 @@ class Rules(Home):
         usd, flags = meter.cost("claude-haiku-5-5", u)
         self.assertTrue(flags["over_step"])
         self.assertAlmostEqual(usd, (120000 * 0.10 + 1000 * 0.50) * 5 / 1e6)
-        self.assertEqual(meter.cost("mystery-model", u), (0.0, {"unpriced": True}))
+        usd, flags = meter.cost("mystery-model", u)
+        self.assertTrue(flags["unpriced"])
+        self.assertAlmostEqual(usd, (120000 * 4 + 1000 * 20) / 1e6)  # the dearest model
+        # a split that does not add up: the remainder at the 1-hour price
+        usd, _ = meter.cost("opus", {"cache_creation_input_tokens": 100, "cache_creation": {}})
+        self.assertAlmostEqual(usd, 100 * 8 / 1e6)
         # no split: writes at the 1-hour price
         usd, _ = meter.cost("opus", {"cache_creation_input_tokens": 1_000_000})
         self.assertAlmostEqual(usd, 8.0)

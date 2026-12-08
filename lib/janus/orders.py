@@ -73,6 +73,10 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
             "checks": [{"id": c["id"], "argv": checks.display_argv(c)} for c in want],
             "code": [], "rules": [],
             "cpt": compiler.chars_per_token(model or "haiku", profile)}
+    if profile is None:  # captured at the first spawn that resolves to the role's model
+        from janus import profiles
+        prof, _ = profiles.capture_role(home, t["role"])
+        spec["cpt"] = compiler.chars_per_token(prof["model"], prof)
     if t["role"] == "judge":
         spec.update(_judge_spec(home, state, tok, task))
     try:

@@ -1,0 +1,8 @@
+{
+  "note": "Rigour per feature (plan 4.1, spec 6). Read by machine.py and the stages that consult them; the S path uses only s_judge.",
+  "presets": {
+    "prototype": {"s_judge": false, "judge": false, "challenge": false, "converge": false},
+    "standard":  {"s_judge": false, "judge": true,  "challenge": true,  "converge": true},
+    "strict":    {"s_judge": true,  "judge": true,  "challenge": true,  "converge": true}
+  }
+}
