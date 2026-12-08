@@ -22,6 +22,15 @@ Per task: an implementer sub-agent builds it with its proof; a fresh reviewer su
 | P1-24 fixes | `ab2024e` | green | status names the pending workspace card; a done feature can be bound to clean it |
 | P1-24 | (this commit) | green on 3.14 and 3.11 | PASS; `tests/live/results/p1-24.md`. Phase 1 closed |
 
+## Phase 2 (thread started 2026-12-08, inline; no implementer sub-agents)
+
+Rules for this run: work inline; at most one small reviewer per risky task, given only the diff and its spec section; default interpreter between tasks, the Python 3.11 suite at phase end; commit per task; no push. The operator is being asked five plan questions (thread split, live spend, meter reference, which tasks get a reviewer, calibration repos); work that does not depend on them goes ahead.
+
+| Task | Commit | Suite | Notes |
+|---|---|---|---|
+| P2-01 | `1e3c3ff` | — | 0.10: an `omitClaudeMd` agent never gets the root instruction file or an external worktree's; a nested one under the session directory loads on demand (in place only). 0.12 local: sensor fields, `Stop` `effort.level`, cache-write split all present; transcript pricing equals reported cost. Probes about instruction files need `PROBE_CLEAN_ENV=1` and a repo under `~` |
+| P2-02 | `cb1feff` | green (3.14) | `lib/janus/slices.py`: validation returns every problem; ingest stamps blob shas, `late` for pointers into a dependency's files, stamped at release from the work tree |
+
 ## Resume here
 
 Phase 1 is closed. The next thread starts Phase 2 at P2-01; question the operator before locking the Phase 2 plan. Owed small: the setup card shows `{slot}` literally (render). Known gaps carried from the handoff, section 8: the main-session `Stop` continuation (P5-04); `PARK_TEXT` coverage. The P1-24 run showed that the builder runs as a background agent whose completion wakes the main session, which covers the small path's continuation for now.
