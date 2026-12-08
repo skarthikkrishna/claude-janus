@@ -189,6 +189,10 @@ VERBS = {
     "diff_review": ["set message: <text>", "scope: <text>", "stop"],
     "ship_prep": ["janus ship <feature>", "status", "stop"],
     "parked": ["status"],
+    "spec": ["status", "scope: <text>", "stop"],
+    "design": ["status", "scope: <text>", "stop"],
+    "slice_ready": ["status", "stop"],
+    "awaiting_external": ["status", "stop"],
     "done": ["janus clean <feature>", "/janus new <what to change>"],
     "abandoned": ["/janus new <what to change>"],
 }
@@ -197,7 +201,7 @@ VERBS = {
 def verbs_for(state):
     if state.get("feature") is None:
         return VERBS[None]
-    return VERBS["parked" if state.get("park") else state.get("stage")]
+    return VERBS.get("parked" if state.get("park") else state.get("stage"), ["status", "stop"])
 
 
 def status_line(state, next_text):

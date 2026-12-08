@@ -389,6 +389,7 @@ def apply(state, ev):
                 state["ship"].setdefault(r, "none")
         state["slices"] = sorted(int(k) for k in plan)
     elif name == "task_started":
+        state["converge_open"] = None
         state.update(task={"id": d["id"], "slice": d["slice"]}, attempt=0, judge_rejects=0, needs=0,
                      evaluated=None, change_note="", change_by="janus", awaiting_note=False,
                      awaiting_go=False)
@@ -401,9 +402,12 @@ def apply(state, ev):
         state["task_base_tree"] = (state.get("evaluated") or {}).get("tree") or state.get("task_base_tree")
     elif name == "converged":
         state.setdefault("converged", []).append(d["slice"])
+        state["converge_open"] = None
+        state["unresolved"] = d.get("unresolved")
     elif name == "converge_delta":
         state["converged"] = [x for x in state.get("converged") or [] if x != d["slice"]]
         state["task"] = None
+        state["converge_open"] = {"slice": d["slice"], "summary": d.get("summary") or ""}
     elif name == "awaiting_go":
         state["awaiting_go"] = True
     elif name == "workflow_started":
@@ -667,7 +671,8 @@ def _converged(state, data):
     out = [mark]
     if g:
         out.append(event("grant_ended", {"reason": "converge", "kind": g["kind"], "id": g.get("id")}))
-    moved = event("converge_delta", {"slice": state["slice"], "stage": "design"})
+    moved = event("converge_delta", {"slice": state["slice"], "stage": "design",
+                                     "summary": str(data.get("summary") or data.get("note") or "")[:600]})
     out.append(moved)
     for e in out[1:]:
         after = apply(_copy(after), e)
@@ -1654,6 +1659,15 @@ def _feature_next(state, kind, data):
                                       "depends": data.get("depends") or {},
                                       "reopens": data.get("reopens") or {}})
         state = apply(_copy(state), rec)
+        co = state.get("converge_open") or {}
+        undone = [t for t in (state.get("plan") or {}).get(str(state["slice"])) or []]
+        if kind == "design_delta" and co.get("slice") == state["slice"] and not undone:
+            # live P6-07: the redesign added no task for converge's findings, and every
+            # re-run of converge found them again (a paid loop). The slice card shows
+            # them; the operator approves or asks for changes.
+            mark = event("converged", {"slice": state["slice"], "remaining": 0,
+                                       "unresolved": co.get("summary") or "see the converge note"})
+            return [rec, mark] + _slice_end(apply(_copy(state), mark))
         return [rec] + _feature_next(state, kind, dict(data, plan=None))
     if kind == "design":
         out, after = [], state

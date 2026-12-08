@@ -270,6 +270,9 @@ def _slice_detail(environ, home, state):
         findings = "Compatibility: consumers still use changed names: %s. Note: %s" % (
             "; ".join("%s: %s" % (c, ", ".join(h[:3])) for c, h in sorted(hits.items())),
             state.get("migration_note") or "none")
+    if state.get("unresolved"):  # converge findings the redesign added no task for
+        findings = ("Converge left this open: %s" % state["unresolved"]) + \
+            ("\n" + findings if findings else "")
     return {"slice": state.get("slice"), "tasks": done[-12:], "branch": branch,
             "worktree": str(provision.workdir(home, state)), "findings": findings}
 

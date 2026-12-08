@@ -603,8 +603,12 @@ def stamp_design(home, st):
     from janus import planning, tasks as tasks_mod
     readers = {}
 
+    slice_repo, _ = slice_map(home, st)
+
     def blob_of(n, path):
-        repo = st.get("repo")
+        # each slice's pointers are stamped from its own repo (live P6-07: app1's
+        # pointers were looked up in lib and never stamped)
+        repo = slice_repo.get(str(n)) or st.get("repo")
         if repo not in readers:
             try:
                 checkout, commit = planning.base_commit(home, st, repo)

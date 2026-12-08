@@ -324,9 +324,20 @@ def read_status(home, tok):
 
 
 def _refuse(L, tok, why):
+    # the second refusal of one order parks (live P6-07: a workflow re-ran a refused
+    # build order every time it was asked to, and the main session looped on it)
+    again = any(e["ev"] == "order_refused" and e["data"].get("token") == tok for e in L.events())
+
+    def refused(st):
+        if st["feature"] is None:
+            return None
+        evs = [ledger.event("order_refused", {"token": tok, "reason": why})]
+        if again and st["park"] is None and st["stage"] not in machine.TERMINAL:
+            evs += machine.park(st, "needs_context", {"text": "janus refused order %s twice: %s"
+                                                      % (tok, why)})
+        return evs
     try:
-        L.transact(lambda st: ledger.event("order_refused", {"token": tok, "reason": why})
-                   if st["feature"] is not None else None)
+        L.transact(refused)
     except Exception:
         pass
     return Decision.deny("janus: order %s refused: %s. %s" % (tok, why, STOP))

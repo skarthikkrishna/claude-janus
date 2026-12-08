@@ -86,5 +86,14 @@ class DesignCoverage(unittest.TestCase):
         self.assertFalse(any("no task covers" in p for p in probs), probs)
 
 
+class StatusVerbs(unittest.TestCase):
+    """Live P6-07: `janus status` crashed in spec and design (no verbs entry)."""
+
+    def test_every_stage_has_verbs(self):
+        from janus import render
+        for stage in machine.S_STAGES + machine.F_STAGES + ("slice_ready", "awaiting_external"):
+            self.assertTrue(render.verbs_for({"feature": "f1", "stage": stage, "park": None}), stage)
+
+
 if __name__ == "__main__":
     unittest.main()

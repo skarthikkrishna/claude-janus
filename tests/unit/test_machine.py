@@ -653,6 +653,20 @@ class Grants(unittest.TestCase):
         self.conv(s)
         self.assertEqual(s.state["stage"], "slice_ready")
 
+    def test_converge_redesign_without_a_task_goes_to_the_slice_card(self):
+        """Live P6-07: a redesign that adds no task for converge's finding loops forever
+        through converge; it goes to the slice card with the finding instead."""
+        s = self.build()
+        self.done(s)
+        self.done(s)
+        self.conv(s, {"remaining": 1, "summary": "R10: tests still say greet"})
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done", data={"plan": {"1": ["t01", "t02"], "2": ["t03"]}})
+        self.assertEqual(s.state["stage"], "slice_ready")
+        self.assertEqual(s.state["unresolved"], "R10: tests still say greet")
+        self.assertEqual(machine.current_gate(s.state), "slice")
+
     def test_review_fixes(self):
         # a second `go` while the task it started runs is refused
         s = self.build(grant="Approve, stepwise")

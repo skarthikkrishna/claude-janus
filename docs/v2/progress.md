@@ -233,3 +233,19 @@ Carried forward from Phases 5 and 6:
 - `set` now raises its own confirm card (spec 7.5; the operator's call: accountability over the extra click); the confirm card is shown before the card it may change.
 - First live attempt (P5-09, 0.34 USD) found: (1) an agent that ends with `SubagentHandback` cannot be continued by a stop block and fires no second stop, so the order hung; the stop pipeline now gives up at once for a handed-back agent (wrong output, a park with Retry); (2) knowledge cards' markdown headings were rejected as uncited lines; (3) `janus recover` could not retry a planner/reviewer/cartographer order outside build. All fixed with tests; 578 green.
 - Observed, not changed: the Stop continuation's bound (5 per prompt) means a long run needs an occasional operator prompt.
+
+### 2026-12-08 ~17:00Z: P5-09 live, run 2 (12-task feature, two slice grants)
+
+Driven in tmux (Opus planner/reviewer, Haiku builder/judge, `tests/live/drive.py`): spec, challenge, knowledge, design, two slice grants, ship prep, committed; 1.56 USD (planner 0.87, reviewer 0.59, main 0.05, builder 0.03, judge 0.02). Found and fixed (`060c623`): the planner put commands in `checks` (design orders now list check ids; a `wrong_output` draft now retries once with its problems, 4.12); the judge read the slice's cumulative diff and outgrew the 8,750-character inline budget at t09, so the order was refused twice and the run stopped (it now reads the task's own change from the previous task's approved tree); the main session tried `Skill` before `Workflow` and the slice args (about 560 characters) were echoed three times per run (now a compact form, about 110, and the next-action text names the Workflow tool).
+
+Main-session context growth, measured from the transcript: slice 1 60.1k → 65.4k (+5.3k), slice 2 65.8k → 79.0k (+13.2k, including the two refusals and the operator's retry prompt). **The exit's under-2k-per-slice is not met.** Of the slice 1 growth, platform text janus does not control is about half (the Workflow launch result and the completion notification, with script and resume paths); the args, the Skill detour and the two cards are the rest. Forced rotation did not fire (the driver waited for an idle prompt, and a running workflow never looks idle); the driver now rotates mid-run. Run 3 (8 tasks, rotation after task 2) measures both again with the fixes.
+
+### 2026-12-08 ~19:40Z: live runs closed (P5-09 in part, P6-07 not met); time over budget
+
+| Task | Budget | Actual | Notes |
+|---|---|---|---|
+| P5-09 + P6-07 live | 60-90 min, 5-15 USD | about 195 min, 7.25 USD | Over time by about 2x; flagged to the operator at 18:55Z. The time went into 16 defects that 584 replay tests did not catch, each fixed with a test. Details: `tests/live/results/p5-09.md`, `p6-07.md` |
+
+- P5-09: two grants (run 2) and a forced rotation mid-workflow resumed from the ledger (run 3c): **met**. Main-session growth under 2k per slice: **not met** (+5.3k for slice 1 in run 2; about half is the platform's Workflow launch and notification text; a one-task grant after the fixes grew it 2.0k).
+- P6-07: obligation predicted, acknowledged, consumer hits on the slice card, provider committed first, release answered: shown. Both consumers built and shipped: **not met** (app1's order was refused for a cross-repo pointer stamping bug, now fixed). A rerun is the remaining step.
+- Main lesson: the replay suite drives janus with scripted roles, so it cannot surface model behaviour (planner shapes, judges following unseen rulings, main sessions refusing loops) or platform text. Each live run found something new; the defect rate per run was still not falling when the runs stopped.
