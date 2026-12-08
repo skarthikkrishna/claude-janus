@@ -1,0 +1,15 @@
+ROLE builder   TASK f3.s1.t04   ATTEMPT 2
+WORKTREE /w/wt/retry/app
+EVERY SHELL COMMAND STARTS: cd '/w/wt/retry/app' &&
+YOU MAY EDIT: src/app.py   NEW: tests/test_budget.py
+DO: Add a retry budget. Acceptance: R3 holds.
+PREVIOUS ATTEMPT: check unit failed: test_budget asserted 3 == 2
+RULES:
+- Tests live under tests/ [pyproject.toml@aaaaaaaaaaaa]
+RULES LEFT OUT (stale): setup.cfg@bbbbbbbbbbbb
+CONTEXT:
+--- src/app.py lines 1-2 (exemplar)
+    1  def greet():
+    2      return 'hi'
+DONE WHEN: these checks pass (the hook runs them when you stop): unit runs `python3 -m pytest tests/test_budget.py`
+FINISH: write /w/local/drafts/f3.s1.t04.b2/status.json as {"status": "done", "note": "..."}, then stop.

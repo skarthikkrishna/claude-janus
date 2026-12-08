@@ -7,20 +7,17 @@ the role, lease and never-on-default checks. A refusal appends `order_refused`
 is never reached. On release the order is written to local/orders/<token>.txt
 and handed to the CLI through the request-verb output.
 
-fresh() runs outside the lock and its stamp is re-checked inside (P1-16). Not
-yet here: approved-artifact hashes and the snapshot check (P1-17/18), knowledge
-rules and inlined code (P2-02).
+fresh() runs outside the lock and its stamp is re-checked inside (P1-16). The
+layout and budgets are compiler.py's (P2-03).
 """
 import re
 
-from janus import fresh, gitx, ledger, machine, paths, session, store
+from janus import checks, compiler, fresh, gitx, ledger, machine, paths, session, store
 from janus.hook.decision import Decision
 
 TOKEN = re.compile(r"^(f\d+)\.(s\d+)\.(t\d+)\.([prbjc])(\d+)$")
 ROLES = {"p": "planner", "r": "reviewer", "b": "builder", "j": "judge", "c": "cartographer"}
 WRITING_ROLES = {"builder"}
-CHARS_PER_TOKEN = 4.0          # until model profiles exist (P2-08)
-INSTRUCTION_BUDGET_TOKENS = 1500
 STOP = "Stop now."
 
 
@@ -56,30 +53,28 @@ def order_file(home, tok):
     return home.local("orders") / (tok + ".txt")
 
 
-def compile_order(home, state, tok, worktree):
+def compile_order(home, state, tok, worktree, *, model=None, profile=None):
+    """Gather the inputs for compiler.compile_order (8.3). The small path's task
+    is the synthesised one: whole repo under the S caps, no pointers."""
     t = parse_token(tok)
-    wt = str(worktree)
-    lines = [
-        "ROLE %s   TASK %s.%s.%s   ATTEMPT %d" % (t["role"], t["feature"], t["scope"], t["task"],
-                                               t["attempt"]),
-        "WORKTREE %s" % wt,
-        "EVERY SHELL COMMAND STARTS: cd '%s' &&" % wt,
-        "YOU MAY EDIT: . (this small change; at most 5 files, 150 changed lines)",
-        "DO: %s" % (state.get("text") or "(no task text)"),
-    ]
+    task = state.get("task") or {}
+    prev = None
     if t["attempt"] > 1 and state.get("change_note"):
-        lines.append("PREVIOUS ATTEMPT: the operator asked for changes: %s" % state["change_note"])
-    lines += [
-        "DONE WHEN: the repo's approved checks pass (the hook runs them when you stop)",
-        "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": \"...\"}, then stop."
-        % draft_dir(home, tok),
-    ]
-    text = "\n".join(lines) + "\n"
-    budget = int(INSTRUCTION_BUDGET_TOKENS * CHARS_PER_TOKEN)
-    if len(text) > budget:
-        raise OrderRefused("order is %d characters, over the %d budget; nothing is truncated"
-                           % (len(text), budget))
-    return text
+        prev = "the operator asked for changes: %s" % state["change_note"]
+    approved = {c["id"]: c for c in checks.approved(home, state["repo"])["checks"]} \
+        if state.get("repo") else {}
+    want = [approved[c] for c in task.get("checks", []) if c in approved and c != "setup"]
+    spec = {"role": t["role"], "feature": t["feature"], "scope": t["scope"], "task": t["task"],
+            "attempt": t["attempt"], "worktree": worktree, "draft": draft_dir(home, tok),
+            "owns": task.get("owns") or ["."], "new": task.get("new") or [],
+            "do": state.get("text"), "previous": prev,
+            "checks": [{"id": c["id"], "argv": checks.display_argv(c)} for c in want],
+            "code": [], "rules": [],
+            "cpt": compiler.chars_per_token(model or "haiku", profile)}
+    try:
+        return compiler.compile_order(spec)
+    except compiler.CompileError as e:
+        raise OrderRefused(str(e)) from None
 
 
 def branch_problem(worktree, default):

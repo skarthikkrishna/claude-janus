@@ -78,6 +78,26 @@ def fill(check, args):
     return out
 
 
+def display_argv(check, args=()):
+    """argv for showing to a person or a model: slots filled from `args`, unfilled
+    slots dropped (the literal placeholder confuses both)."""
+    argv = check["argv"] if isinstance(check, dict) else list(check)
+    out, it = [], iter(args or ())
+    for a in argv:
+        if a == SLOT:
+            nxt = next(it, None)
+            if nxt is not None:
+                out.append(nxt)
+        else:
+            out.append(a)
+    return out
+
+
+def takes_args(check):
+    argv = check["argv"] if isinstance(check, dict) else list(check)
+    return SLOT in argv
+
+
 # --- proposal from manifests (12) --------------------------------------------------
 
 def propose(repo, path):

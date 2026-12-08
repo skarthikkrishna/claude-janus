@@ -187,7 +187,8 @@ class SetupCardTest(unittest.TestCase):
 
     def test_card_shows_the_proposal_and_approve_approves_it(self):
         card = self.ask_and_answer("Approve")
-        self.assertIn("npm test {slot}", card["questions"][0]["question"])
+        self.assertIn("npm test   (a task may add test names)", card["questions"][0]["question"])
+        self.assertNotIn("{slot}", card["questions"][0]["question"])
         self.assertEqual(self.L.view().state["stage"], "prepare")
         rec = checks.approved(self.home, "app")
         self.assertEqual([c["argv"] for c in rec["checks"]], [["npm", "test", "{slot}"]])

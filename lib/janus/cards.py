@@ -16,6 +16,7 @@ import json
 import os
 
 from janus import ledger, machine, paths, render, store
+from janus import checks as checks_mod
 from janus.hook.decision import Decision
 
 # gate -> fn(environ, home, state) -> {name: hash}: what a card is about. A change
@@ -164,7 +165,9 @@ def build(rec, state):
                                       opts(["Here, on %s" % d["in_place_branch"], "New worktree"])))
     elif kind == "setup":
         checks = d.get("checks") or []
-        lines = ["  " + " ".join(c) for c in checks] or ["  (none found: stage one with `set check: <argv>`)"]
+        lines = ["  " + " ".join(checks_mod.display_argv(c))
+                 + ("   (a task may add test names)" if checks_mod.takes_args(c) else "")
+                 for c in checks] or ["  (none found: stage one with `set check: <argv>`)"]
         if d.get("copy"):
             lines.append("Copied into each work tree from your checkout: " + ", ".join(d["copy"]))
         text = "Checks janus will run for %s:\n%s\nApprove?" % (
