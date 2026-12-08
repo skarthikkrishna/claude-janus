@@ -69,6 +69,18 @@ class Base(unittest.TestCase):
         self.assertEqual(post.exit, 0, post.stderr)
         return card, post
 
+    def set_line(self, text):
+        """`set ...` raises a confirm card (7.5; operator's decision 2026-12-08); the
+        operator confirms. Returns what was said: the prompt's context and the answer's
+        status line."""
+        out = self.prompt(text)
+        said = self.context(out)
+        if "confirmation on a card" in said:
+            card, post = self.card("Yes, do it")
+            self.assertEqual(card["questions"][0]["header"], "Confirm")
+            said += " confirmed"
+        return said
+
     # --- the main session and the builder ---------------------------------------------
     def context(self, out):
         return out.output.get("hookSpecificOutput", {}).get("additionalContext", "")
@@ -217,8 +229,7 @@ class SetStagingTest(Base):
         self.prompt("/janus make greet say hello")
         self.card("Register these")
         self.card("Small fix", Preset="Standard", Delegation="Ask me")
-        out = self.prompt("set check: lint=node -e 0")
-        self.assertIn("staged the check on the setup card", self.context(out))
+        self.assertIn("confirmed", self.set_line("set check: lint=node -e 0"))
         card, _ = self.card("Approve")
         self.assertIn("node -e 0", card["questions"][0]["question"])
         self.assertEqual(sorted(c["id"] for c in checks.approved(self.home, "app")["checks"]),
@@ -226,8 +237,8 @@ class SetStagingTest(Base):
 
     def test_set_on_nothing_pending_is_refused_with_the_reason(self):
         self.prompt("/janus make greet say hello")
-        out = self.prompt("set check: npm test")
-        self.assertIn("not staged", self.context(out))
+        self.set_line("set check: npm test")  # confirmed, but nothing pending takes it
+        self.assertFalse(checks.has_approved(self.home, "app"))
 
     def test_two_repos_need_set_repo_on_the_intake_card(self):
         self.ws.close()
@@ -241,8 +252,7 @@ class SetStagingTest(Base):
         card, post = self.card("Small fix")
         self.assertIn("set repo:", card["questions"][0]["question"])
         self.assertIsNone(self.lease()["feature"])
-        out = self.prompt("set repo: web")
-        self.assertIn("staged repo web", self.context(out))
+        self.assertIn("confirmed", self.set_line("set repo: web"))
         card, _ = self.card("Small fix")
         self.assertEqual(self.st()["repo"], "web")
 

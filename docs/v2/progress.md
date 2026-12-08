@@ -225,3 +225,11 @@ Carried forward from Phases 5 and 6:
 - The ship card's compatibility notes are on the card, not in the drafted commit message.
 - `CronDelete`/`CronList` in a bound session; payload fixtures for the peer handback prompt; strong-tier count caps and `economy_only` routing; a harder builder calibration set with fences and the stop hook in the loop (all from Phase 3, still open).
 - Two commits each cover two tasks (P6-02/P6-03, P6-04/P6-05): shared module or shared machine changes.
+
+### 2026-12-08 ~16:10Z: operator's decisions applied; live-run fixes
+
+- Reviewer calibration, option A: any severity finds a gap, only P0/P1 count as noise; P3-08 run 1 rescored 17/20, 2 unseeded: **Phase 3 exit met**.
+- Judge: the operator accepts misses on unchanged lines and asked to revisit false results on changed lines; one existed (`toRoman(0)`). The judge's order now asks for boundary checks; 3 runs: 20, 19, 19 (the missing-check case now always caught; Haiku still misreads `n < 0` in 2 of 3). Left to the operator: accept, or a stronger judge model.
+- `set` now raises its own confirm card (spec 7.5; the operator's call: accountability over the extra click); the confirm card is shown before the card it may change.
+- First live attempt (P5-09, 0.34 USD) found: (1) an agent that ends with `SubagentHandback` cannot be continued by a stop block and fires no second stop, so the order hung; the stop pipeline now gives up at once for a handed-back agent (wrong output, a park with Retry); (2) knowledge cards' markdown headings were rejected as uncited lines; (3) `janus recover` could not retry a planner/reviewer/cartographer order outside build. All fixed with tests; 578 green.
+- Observed, not changed: the Stop continuation's bound (5 per prompt) means a long run needs an occasional operator prompt.

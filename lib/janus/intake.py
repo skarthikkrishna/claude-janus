@@ -273,8 +273,27 @@ def _set_lease(environ, sid, lease, **fields):
 # --- `set` routing (7.5) -------------------------------------------------------------
 
 def handle_set(environ, lease, sid, prompt):
-    """A `set <field>: <value>` prompt in a bound session. Returns the line to show
-    (staged, or why not), or None if the prompt is not a set line."""
+    """A `set <field>: <value>` prompt in a bound session raises a confirm card (7.5:
+    janus cannot tell a typed line from a scheduled one, so the operator commits it on a
+    card, operator's decision 2026-12-08); `apply_set` stages it once confirmed.
+    Returns the line to show, or None if the prompt is not a set line."""
+    parsed = workspace.parse_set(prompt)
+    if parsed is None:
+        return None
+    from janus import cards, verbs
+    home = session.home_of(lease, environ)
+    text = "Stage this value?\n%s" % prompt.strip()[:700]
+    try:
+        cards.issue_generic(home, verbs.CONFIRM_GATE, "confirm", verbs.CONFIRM_LABELS,
+                            {"verb": "set", "arg": prompt.strip()[:2000], "text": text},
+                            feature=lease.get("feature"), session=sid)
+    except machine.Refused as e:
+        return "not staged: %s" % e
+    return "`%s` needs your confirmation on a card; the session will show it" % prompt.strip()[:80]
+
+
+def apply_set(environ, lease, sid, prompt):
+    """Stage a confirmed `set <field>: <value>` (7.5). Returns the line to show."""
     parsed = workspace.parse_set(prompt)
     if parsed is None:
         return None

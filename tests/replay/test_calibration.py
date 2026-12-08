@@ -75,10 +75,10 @@ class ReviewerScorer(unittest.TestCase):
             {"anchor": "R4", "kind": "risk", "severity": "P1", "question": "Redis down again"},  # G2 taken
             {"anchor": "R6", "kind": "gap", "severity": "P1", "question": "count rejected?"},  # trap
             {"anchor": "R1", "kind": "fork", "severity": "P1", "why": "sliding window or fixed?"},
-            {"anchor": "R5", "kind": "gap", "severity": "P2", "why": "plan lookup?"},  # P2 finds nothing
+            {"anchor": "R5", "kind": "gap", "severity": "P2", "why": "plan lookup?"},  # a P2 finds (A)
         ]
         found, unseeded = harness.score_reviewer(items, gaps)
-        self.assertEqual(found, ["G1", "G2"])
+        self.assertEqual(found, ["G1", "G2", "G4"])
         self.assertEqual(len(unseeded), 2)
 
     def test_shotgun_reviewer_fails(self):

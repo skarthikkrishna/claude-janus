@@ -96,6 +96,30 @@ def record_baseline(home, state, tok):
 
 # --- the pipeline ----------------------------------------------------------------
 
+def handed_back(payload):
+    """True when the agent ended its run with SubagentHandback: a block can no longer
+    continue it (found live, P5-09), so the stop's one retry is spent and the pipeline
+    gives up at once (wrong_output or a park with a retry option) instead of waiting
+    for a second stop that never comes."""
+    path = payload.get("agent_transcript_path")
+    last = None
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if r.get("type") != "assistant":
+                    continue
+                for c in (r.get("message") or {}).get("content") or []:
+                    if isinstance(c, dict) and c.get("type") == "tool_use":
+                        last = c.get("name")
+    except (OSError, TypeError):
+        return False
+    return last == "SubagentHandback"
+
+
 def _mine(L, tok, ev, **match):
     out = []
     for e in L.events():
@@ -151,7 +175,8 @@ class Blocked(Exception):
 def run(environ, home, L, tok, payload):
     """Run (or resume) the pipeline for `tok`. Returns a Decision for SubagentStop."""
     st = L.view().state
-    blocks = len(_mine(L, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0)
+    blocks = len(_mine(L, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
+        or (1 if handed_back(payload) else 0)  # live P5-09: a handed-back agent cannot continue
 
     def block_or(step, text, give_up):
         if blocks >= 1:
@@ -445,7 +470,8 @@ def role_run(environ, home, L, tok, payload, role):
     """Spend, status, ingest, advance for a planner, reviewer, judge or cartographer."""
     from janus import drafts
     st = L.view().state
-    blocks = len(_mine(L, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0)
+    blocks = len(_mine(L, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
+        or (1 if handed_back(payload) else 0)  # live P5-09: a handed-back agent cannot continue
     draft = orders.draft_dir(home, tok)
 
     def finish(status, data=None):

@@ -50,7 +50,8 @@ def pack(state, task, diff_text, out_of_scope=()):
     reqs = "; ".join("%s: %s" % (r, t) if t else r for r, t in requirements(state, task))
     scope = ", ".join("%s (%s)" % (p, owner) for p, owner in out_of_scope) or "nothing listed"
     do = ("Judge task %s's diff below against its requirements: %s. Out of scope, owned by "
-          "later tasks: %s." % (task.get("id", "t01"), reqs, scope))
+          "later tasks: %s. For each requirement, check the boundaries it names (zero, empty, "
+          "out of range, invalid input) against the changed lines." % (task.get("id", "t01"), reqs, scope))
     lines = number_diff(diff_text)
     block = {"path": "evaluated diff", "lines": [1, len(lines)], "text": "\n".join(lines),
              "why": "base to evaluated tree; the numbers are each file's own line numbers",

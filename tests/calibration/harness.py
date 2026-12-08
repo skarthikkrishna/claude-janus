@@ -196,7 +196,8 @@ def judge_order(item, task, wt, draft, model, diff_text):
     oos = ", ".join("%s: %s (%s)" % (r, task["requirements"][r], owner)
                     for r, owner in item.get("out_of_scope", [])) or "nothing listed"
     do = ("Judge task t01's diff below against its requirements: %s. Out of scope, owned by "
-          "later tasks: %s." % (req_text(reqs), oos))
+          "later tasks: %s. For each requirement, check the boundaries it names (zero, empty, "
+          "out of range, invalid input) against the changed lines." % (req_text(reqs), oos))
     _, block = judge.pack({}, {"id": "t01"}, diff_text)  # the real diff block
     spec = {"role": "judge", "feature": "calib", "scope": "s1", "task": "t01.judge", "attempt": 1,
             "worktree": wt, "draft": draft, "do": do, "code": [block], "checks": [],
@@ -384,12 +385,13 @@ def run_judge(item, root, *, dry, model, effort):
 
 def score_reviewer(items, gaps):
     """Phase 3 scorer (reviewer/README.md): which seeded gaps the items find, and the
-    P0/P1 items that find none. Only a P0/P1 item can find a gap (P2 is auto-ruled and
-    never reaches the operator), and it must name one of the gap's anchors and use one
-    of its words; the kind is not enough. One item finds at most one gap."""
+    P0/P1 items that find none. An item of any severity finds a gap (operator's decision
+    2026-12-08, option A: a P2 is still ruled and written into the spec, just without
+    asking), but it must name one of the gap's anchors and use one of its words; the
+    kind is not enough. Only P0/P1 items count as unseeded. One item finds at most one gap."""
     found, unseeded = {}, []
     for it in items:
-        if not isinstance(it, dict) or it.get("severity") not in ("P0", "P1"):
+        if not isinstance(it, dict) or it.get("severity") not in ("P0", "P1", "P2"):
             continue
         text = " ".join(str(it.get(k) or "") for k in ("question", "why", "topic")).lower()
         text += " " + " ".join(str(o) for o in it.get("outcomes") or []).lower()
@@ -404,7 +406,7 @@ def score_reviewer(items, gaps):
                 break
         if hit:
             found[hit] = it
-        else:
+        elif it.get("severity") in ("P0", "P1"):
             unseeded.append(it)
     return sorted(found), unseeded
 

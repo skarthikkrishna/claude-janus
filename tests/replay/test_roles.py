@@ -119,6 +119,20 @@ class PlannerDesign(Base):
         self.assertEqual(self.completed()[0]["status"], "wrong_output")
         self.assertFalse((self.home.feature("fix").dir / "tasks.jsonl").exists())
 
+    def test_a_handed_back_agent_is_not_blocked(self):
+        """Found live (P5-09): an agent that ended with SubagentHandback cannot be
+        continued by a block, and no second stop comes. The pipeline gives up at once."""
+        self.good()
+        self.put("tasks.jsonl", '{"id": "t01", "slice": 1, "title": "x", "owns": ["src/*.py"]}\n')
+        tp = self.ws.base / "agent.jsonl"
+        tp.write_text(json.dumps({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "SubagentHandback", "input": {"message": "STATUS done"}}]}}) + "\n")
+        p = self.b.subagent_stop(*self.agent_ids)
+        p["agent_transcript_path"] = str(tp)
+        out = self.r.feed(p)
+        self.assertEqual(out.exit, 0, out.stderr)
+        self.assertEqual(self.completed()[0]["status"], "wrong_output")
+
     def test_missing_path_rejected_against_the_base_tree(self):
         self.good()
         self.put("tasks.jsonl", self.TASKS.replace("src/app.py", "src/nope.py"))

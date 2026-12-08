@@ -44,7 +44,7 @@ class TwoRepos(Base):
         for r in ("app", "lib"):
             checks.stage(self.home, r, [checks.make(r, "test", ["node", "-e", "process.exit(0)"])])
             checks.approve(self.home, r, checks.proposal_hash(self.home, r))
-        self.prompt("set repo: app")
+        self.set_line("set repo: app")
         self.card("Feature", Preset="Prototype", Delegation="Ask me")
         self.role("planner", {"spec.md": "# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n"})
         self.card("Approve")
@@ -100,7 +100,7 @@ class ProviderFirst(TwoRepos):
         for r in ("app", "lib"):
             checks.stage(self.home, r, [checks.make(r, "test", ["node", "-e", "process.exit(0)"])])
             checks.approve(self.home, r, checks.proposal_hash(self.home, r))
-        self.prompt("set repo: lib")
+        self.set_line("set repo: lib")
         self.card("Feature", Preset="Prototype", Delegation="Ask me")
         self.role("planner", {"spec.md": "# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n"})
         self.card("Approve")

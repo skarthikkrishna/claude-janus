@@ -1000,11 +1000,13 @@ def order_parked(state, tok, reason, detail=None):
 def orphan_retry(state, tok):
     """`Roll back and retry` on the recover card (8.2): the order is orphaned and
     attempt n+1 is authorised (the work tree was rolled back to the release baseline)."""
-    _require_stage(state, "build")
+    _require_stage(state, "build", *F_STAGES)
     o = state["orders"].get(tok)
     if not o or o["status"] != "released":
         raise Refused("order %s is not live" % tok)
     orphaned = event("order_orphaned", {"token": tok})
+    if o.get("kind") in FEATURE_KINDS or state["stage"] in F_STAGES:  # a planner, reviewer, ...
+        return [orphaned] + _role_order(apply(_copy(state), orphaned), o.get("kind") or "spec")
     if o.get("kind") == "decision":  # the question is still open: ask the reviewer again
         return [orphaned] + _decision_order(apply(_copy(state), orphaned),
                                             state.get("decision_note", ""))
@@ -1279,6 +1281,8 @@ def pending_gate(state):
     """The gate whose card the main session must show now, if any: the machine's
     current gate first, else the most recently issued generic card."""
     live = {g: c for g, c in state["cards"].items() if c.get("status") in ("issued", "shown")}
+    if "verb" in live:  # a typed verb's confirm card (7.5) comes before the card it may change
+        return "verb"
     cur = current_gate(state)
     if cur in live:
         return cur

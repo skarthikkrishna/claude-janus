@@ -36,7 +36,7 @@ class Obligations(TwoRepos):
         for r in ("app", "lib"):
             checks.stage(self.home, r, [checks.make(r, "test", ["node", "-e", "process.exit(0)"])])
             checks.approve(self.home, r, checks.proposal_hash(self.home, r))
-        self.prompt("set repo: lib")
+        self.set_line("set repo: lib")
         self.card("Feature", Preset=preset, Delegation="Ask me")
         self.role("planner", {"spec.md": "# Greeting\n\nLouder.\n\nR1: greet shouts.\n"})
         if preset == "Standard":
@@ -55,7 +55,7 @@ class Obligations(TwoRepos):
         self.assertEqual([(o["task"], o["files"], o["consumers"]) for o in st["obligations"]],
                          [("t01", ["src/lib.py"], ["app"])])
         if note:
-            self.prompt("set note: %s" % note)
+            self.set_line("set note: %s" % note)
         card, _ = self.card(grant)
         self.assertIn("Compatibility: t01 changes exported surface in lib", card["questions"][0]["question"])
         self.prepare()

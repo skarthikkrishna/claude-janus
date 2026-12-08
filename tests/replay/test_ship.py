@@ -143,8 +143,7 @@ class CommitForMeTest(ShipBase):
 
     def test_set_message_reissues_the_diff_card_and_is_used(self):
         self.to_diff()
-        out = self.prompt("set message: Say hello instead of hi")
-        self.assertIn("staged the commit message", self.context(out))
+        self.assertIn("confirmed", self.set_line("set message: Say hello instead of hi"))
         card, _ = self.card("Approve and commit")
         self.assertIn("Commit message: Say hello instead of hi", card["questions"][0]["question"])
         self.commit()

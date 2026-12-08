@@ -167,6 +167,9 @@ def on_confirm(environ, home, lease, option, answers, sid, rec):
     verb, arg = d.get("verb"), d.get("arg")
     if verb == "leave":
         return leave(environ, home, lease, sid)
+    if verb == "set":  # the confirmed `set` line (7.5)
+        from janus import intake
+        return intake.apply_set(environ, lease, sid, arg)
     L = _ledger(home, lease, sid)
     try:
         if verb == "go":

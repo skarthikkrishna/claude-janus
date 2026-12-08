@@ -165,7 +165,8 @@ def validate_knowledge(draft, ctx):
         text = _read(draft, kind + ".md")
         if text is None:
             continue
-        lines = [l for l in text.splitlines() if l.strip()]
+        # a markdown heading is a title, not a claim: it needs no citation (found live)
+        lines = [l for l in text.splitlines() if l.strip() and not l.lstrip().startswith("#")]
         if not lines:
             out.append("%s.md is empty" % kind)
         if len(lines) > KNOWLEDGE_MAX_LINES:
