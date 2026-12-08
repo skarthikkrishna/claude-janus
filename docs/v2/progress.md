@@ -114,3 +114,22 @@ Phase-end checks after the calibration thread (head `5c997b7`): the suite passes
 
 One decision for the operator: the judge's pass mark (16/20 is proposed; it scored 19/20). The Phase 3 thread starts at P3-01.
 
+
+## Phase 3 (thread started 2026-12-08 09:35Z, inline)
+
+Rules as in Phase 2. Reviewers (one small reviewer, diff plus spec section, about 8 minutes of fixes) proposed for P3-01, P3-05, P3-07; five plan questions put to the operator at 09:40Z (live reviewer spend, spec caps, typed approve off, which tasks get a reviewer, P3-09 terminal only); work that does not depend on them goes ahead on the recommended answers.
+
+| Task | Budget | Actual | Notes |
+|---|---|---|---|
+| P3-01 | 25 min + review 8 | 13 min + 3 min fixes | machine through `design`: feature intake, planner and reviewer orders, challenge, spec and plan cards, Request changes loop, M/L rule; spec/plan cards render and approving keeps the approved copy. Review: 7 findings; fixed resume (newest of card and order wins, result data kept on the order, redraft keeps the change text), approved copy only at the approved hash, first design must carry its task count. Left to P3-04/05 by design: rulings always go through a planner delta; open P0/P1 behind `Go through them` gate the spec card |
+| P3-02 | 20 min | | planner orders for spec and design; spec caps; `git grep` scouting |
+| P3-03 | 20 min | | reviewer challenge order, item schema, admission, irreversible forcing |
+| P3-04 | 25 min | | topics, delta-only round 2, challenge card, accept all / go through them |
+| P3-05 | 30 min + review 8 | | decision records, supersession, consumes_topics blocking, undo, delegation, needs_decision route, metrics |
+| P3-06 | 8 min | | doctor provenance self-test from recorded results |
+| P3-07 | 25 min + review 8 | | verb router with provenance gating, scope:, typed approve behind self-test, leave |
+| P3-08 | 15 min; live cap 5 USD (pending the operator) | | live reviewer calibration |
+| P3-09 | 25 min | | live background agent and scheduled prompt against a pending gate |
+| phase end | 20 min | | 3.11 suite, smoke, builder Write-tool fix re-run, close-out |
+
+Token discipline: inline only; single test modules between tasks, full suite before each commit.

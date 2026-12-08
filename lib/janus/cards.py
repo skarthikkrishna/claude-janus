@@ -183,7 +183,64 @@ def _hand_edit_answered(environ, home, lease, state, option, answers):
 
 
 ARTIFACTS["hand_edit"] = _hand_edit_artifacts
-AFTER_ANSWER = {"setup": _setup_answered, "hand_edit": _hand_edit_answered}
+# --- feature-path gates (6.2, 9.1; P3-01) ----------------------------------------
+# The spec card approves spec.md; the plan card the slice's design.md, slices.json and
+# tasks.jsonl. What they hash is what an approval keeps under local/approved/ (9.3),
+# so `Restore the approved version` has something to restore.
+
+GATE_FILES = {"spec": ("spec.md",), "plan": ("design.md", "slices.json", "tasks.jsonl")}
+
+
+def _gate_artifacts(gate):
+    def arts(environ, home, state):
+        fdir = home.feature(state["slug"]).dir
+        return {n: {"path": n, "hash": file_hash(fdir / n), "gate": gate}
+                for n in GATE_FILES[gate] if (fdir / n).exists()}
+    return arts
+
+
+def _spec_detail(environ, home, state):
+    from janus import drafts
+    path = home.feature(state["slug"]).spec
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    reqs = [m.group(1) for m in map(drafts.REQ_LINE.match, text.splitlines()) if m]
+    head = next((l.lstrip("# ").strip() for l in text.splitlines() if l.startswith("#")), "")
+    return {"path": str(path), "title": head, "requirements": len(reqs),
+            "lines": len(text.splitlines())}
+
+
+def _plan_detail(environ, home, state):
+    fdir = home.feature(state["slug"]).dir
+    try:
+        tasks = [l for l in (fdir / "tasks.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    except OSError:
+        tasks = []
+    return {"path": str(fdir / "design.md"), "tasks": len(tasks), "size": state.get("size"),
+            "slice": state.get("slice")}
+
+
+def _keep_approved(environ, home, lease, state, option, answers):
+    gate = "spec" if option == "Approve" and state["stage"] == "spec" else         "plan" if option in machine.GRANTS else None
+    if gate is None:
+        return
+    from janus import recover
+    fdir = home.feature(state["slug"]).dir
+    for name, a in (state["cards"][gate].get("artifacts") or {}).items():
+        # only the bytes that were approved: an edit since the answer is not kept
+        # (release then finds the file changed and parks artifact_edited)
+        if file_hash(fdir / a["path"]) == a.get("hash"):
+            recover.keep_approved(home, state["slug"], name, fdir / a["path"])
+
+
+ARTIFACTS["spec"] = _gate_artifacts("spec")
+ARTIFACTS["plan"] = _gate_artifacts("plan")
+DETAIL.update(spec=_spec_detail, plan=_plan_detail)
+
+AFTER_ANSWER = {"setup": _setup_answered, "hand_edit": _hand_edit_answered,
+                "spec": _keep_approved, "plan": _keep_approved}
 
 
 # --- construction (9.1) ---------------------------------------------------------
@@ -258,6 +315,31 @@ def build(rec, state):
             detail = (detail + "\n" if detail else "") + "Last good fetch: %s ago." % d["age"]
         text = render.digest_park(d.get("reason", "?"), d.get("stage", "?"), detail)
         qs = [render.question("Parked", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
+    elif kind == "spec":
+        text = "Spec%s: %d requirements, %d lines. Read it at %s.\nApprove it?" % (
+            (" for " + d["title"]) if d.get("title") else "", d.get("requirements", 0),
+            d.get("lines", 0), d.get("path", "spec.md"))
+        if d.get("note"):
+            text = d["note"] + "\n" + text
+        qs = [render.question("Spec", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
+    elif kind == "plan":
+        text = "Design for slice %s: %d tasks (feature size %s). Read it at %s.\nApprove, and how " \
+               "far should it run?" % (d.get("slice", "?"), d.get("tasks", 0), d.get("size") or "?",
+                                       d.get("path", "design.md"))
+        if d.get("note"):
+            text = d["note"] + "\n" + text
+        qs = [render.question("Plan", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
+            "Approve and run to ship prep": "Runs every slice; stops before any commit.",
+            "Approve and run this slice": "Runs this slice, then asks again.",
+            "Approve, stepwise": "One task at a time; type `go` for each."}))]
+    elif kind == "challenge":
+        # the reviewer's admitted items (P3-04 composes them); the first question's
+        # options are the card's labels
+        qs = [render.question(q.get("header", "Q%d" % (i + 1)),
+                              render.clip(q.get("question", ""), render.MAX_QUESTION_CHARS),
+                              opts(q["options"], q.get("descriptions")))
+              for i, q in enumerate(d.get("questions") or [])] or \
+            [render.question("Challenge", "The reviewer raised these points.", opts(labels))]
     elif kind == "confirm":
         qs = [render.question("Confirm", render.clip(d.get("text", "Confirm?"), render.MAX_QUESTION_CHARS),
                               opts(labels))]

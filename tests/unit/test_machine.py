@@ -323,12 +323,151 @@ class OrderTest(unittest.TestCase):
             self.assertEqual(v.seq, 4)
 
 
+class FeaturePath(unittest.TestCase):
+    """P3-01: table 6.2 through the plan card."""
+
+    def start(self, preset="standard"):
+        s = Sim()
+        s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app", preset=preset)
+        return s
+
+    def run_role(self, s, status="done", data=None):
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        return tok, s.do(machine.role_done, tok, status=status, data=data)
+
+    def test_spec_to_plan_to_grant(self):
+        s = self.start()
+        self.assertEqual(s.state["stage"], "spec")
+        self.assertEqual(s.state["authorised"], "f1.s0.t00.p1")
+        self.assertIn("spawn janus:planner", machine.next_action(s.state).text)
+        self.run_role(s)  # spec drafted: the reviewer challenges it
+        self.assertEqual(s.state["authorised"], "f1.s0.t00.r1")
+        self.run_role(s, data={"card": {"labels": ["Fail closed", "Fail open", "You decide"]}})
+        self.assertEqual(machine.current_gate(s.state), "challenge")
+        s.answer("Fail closed")  # rulings: the planner writes them in
+        self.assertEqual(s.state["authorised"], "f1.s0.t00.p2")
+        self.assertEqual(s.state["orders"]["f1.s0.t00.p2"]["kind"], "spec_delta")
+        self.run_role(s)
+        self.assertEqual(machine.current_gate(s.state), "spec")
+        s.answer("Approve", tid="tu2")
+        self.assertEqual((s.state["stage"], s.state["slice"]), ("design", 1))
+        self.assertEqual(s.state["authorised"], "f1.s1.t00.p1")
+        self.run_role(s, data={"tasks": 12, "repos": 1})
+        self.assertEqual(s.state["size"], "M")
+        self.assertEqual(s.state["authorised"], "f1.s1.t00.r1")  # challenge at slice 1
+        self.run_role(s, data={})  # nothing admitted: straight to the plan card
+        self.assertEqual(machine.current_gate(s.state), "plan")
+        self.assertIn("Approve and run to ship prep", s.state["cards"]["plan"]["labels"])
+        s.answer("Approve and run this slice", tid="tu3")
+        self.assertEqual(s.state["stage"], "build")
+        self.assertEqual(s.state["grant"], {"kind": "slice", "slice": 1})
+        self.assertEqual(machine.next_action(s.state).who, "operator")
+
+    def test_prototype_skips_the_challenge_and_large_has_no_one_shot(self):
+        s = self.start("prototype")
+        self.run_role(s)
+        self.assertEqual(machine.current_gate(s.state), "spec")
+        s.answer("Approve")
+        self.run_role(s, data={"tasks": 3, "repos": 2})
+        self.assertEqual(s.state["size"], "L")
+        self.assertNotIn("Approve and run to ship prep", s.state["cards"]["plan"]["labels"])
+        s.do(machine.show_card, "tu9")
+        evs = s.do(machine.answer_card, "tu9", "Approve and run to ship prep")
+        self.assertIn("changes_requested", s.names(evs))  # free text is Request changes
+
+    def test_request_changes_click_then_note_and_typed(self):
+        s = self.start("prototype")
+        self.run_role(s)
+        s.answer("Request changes")
+        self.assertTrue(s.state["awaiting_note"])
+        self.assertIn("planner", machine.next_action(s.state).text)
+        s.do(machine.stage_note, "name the retry limit")
+        self.assertEqual(s.state["orders"][s.state["authorised"]]["kind"], "spec_delta")
+        self.assertEqual(s.state["authorised"], "f1.s0.t00.p2")
+        self.run_role(s)
+        s.do(machine.show_card, "tu5")
+        s.do(machine.answer_card, "tu5", "Request changes",
+             answers={"Spec": "Request changes"})
+        self.assertTrue(s.state["awaiting_note"])
+        # typed text on the card goes to the planner at once
+        s.do(machine.stage_note, "x")
+        self.run_role(s)
+        s.do(machine.show_card, "tu6")
+        s.do(machine.answer_card, "tu6", "drop R4", answers={"Spec": "drop R4"})
+        self.assertEqual(s.state["authorised"], "f1.s0.t00.p4")
+        self.assertEqual(s.state["change_note"], "drop R4")
+
+    def test_needs_context_parks_and_resume_reauthorises(self):
+        s = self.start()
+        tok, _ = self.run_role(s, status="needs_context")
+        self.assertEqual(s.state["park"]["reason"], "needs_context")
+        s.answer("Resume")
+        self.assertEqual(s.state["stage"], "spec")
+        self.assertEqual(s.state["authorised"], "f1.s0.t00.p2")
+
+    def test_park_on_the_spec_card_resumes_to_the_card(self):
+        s = self.start("prototype")
+        self.run_role(s)
+        s.answer("Park")
+        self.assertEqual(s.state["park"]["reason"], "operator_stop")
+        s.answer("Resume", tid="tu2")
+        self.assertEqual(machine.current_gate(s.state), "spec")
+        self.assertEqual(s.state["cards"]["spec"]["status"], "issued")
+
+    def test_resume_after_a_challenge_goes_to_the_newest_step(self):
+        s = self.start()
+        self.run_role(s)
+        self.run_role(s, data={"card": {"labels": ["A", "B"]}})
+        s.answer("A")  # challenge passed; planner delta p2 authorised
+        self.run_role(s, status="needs_context")
+        s.answer("Resume", tid="tu2")
+        self.assertEqual(s.state["orders"][s.state["authorised"]]["kind"], "spec_delta")
+        self.run_role(s)
+        s.answer("Park", tid="tu3")  # on the spec card
+        s.answer("Resume", tid="tu4")
+        self.assertEqual(machine.current_gate(s.state), "spec")  # not the old challenge
+        self.assertEqual(s.state["cards"]["challenge"]["status"], "passed")
+
+    def test_a_redraft_resumed_keeps_the_change_text(self):
+        s = self.start("prototype")
+        self.run_role(s)
+        s.answer("Request changes")
+        s.do(machine.stage_note, "cap retries at 3")
+        self.run_role(s, status="needs_context")
+        s.answer("Resume", tid="tu2")
+        tok = s.state["authorised"]
+        self.assertEqual(s.state["orders"][tok]["kind"], "spec_delta")
+        self.assertEqual(s.state["change_note"], "cap retries at 3")
+
+    def test_a_challenge_finished_while_parked_still_shows_its_card(self):
+        s = self.start()
+        self.run_role(s)
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.park, "operator_stop")
+        s.do(machine.role_done, tok, status="done", data={"card": {"labels": ["A", "B"]}})
+        s.answer("Resume")
+        self.assertEqual(machine.current_gate(s.state), "challenge")
+
+    def test_the_first_design_needs_its_task_count(self):
+        s = self.start("prototype")
+        self.run_role(s)
+        s.answer("Approve")
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        with self.assertRaises(Refused):
+            s.do(machine.role_done, tok, status="done", data={})
+
+
 class PropertyTest(unittest.TestCase):
     OPTIONS = ["Approve", "Approve and commit", "Request changes", "Park", "Not now",
                "Resume", "Abandon", None, "[No preference]", "free text", "Try again",
                "I'll commit", "Re-run checks on it", "Restore the evaluated tree",
                "Accept as is", "Retry with a note", "Raise the time box", "I fixed it", "Retry",
-               "Re-run", "Roll back the task", "Acknowledge"]
+               "Re-run", "Roll back the task", "Acknowledge", "Approve and run to ship prep",
+               "Approve and run this slice", "Approve, stepwise", "Use the cache", "You decide"]
+    CHALLENGE = ["Use the cache", "Fail closed", "You decide", "Accept all recommendations"]
     STATUSES = ["done", "done", "done", "needs_context", "needs_decision", "test_defect",
                 "turn_cap", "bogus"]
 
@@ -374,8 +513,18 @@ class PropertyTest(unittest.TestCase):
             (2, ("commit_detected", machine.commit_detected, (), {"repo": "app",
                  "commit": "c%d" % rng.randrange(3), "tree": "t"})),
             (1, ("change_note", machine.stage_note, (rng.choice(["fix it", ""]),), {})),
+            (4, ("role_done", machine.role_done, ((live or [tok])[0],),
+                 {"status": rng.choice(["done", "done", "done", "needs_context", "turn_cap",
+                                        "wrong_output", "bogus"]),
+                  "data": rng.choice([{}, {"card": {"labels": self.CHALLENGE}},
+                                      {"tasks": rng.randrange(25), "repos": rng.choice([1, 1, 2])},
+                                      {"new_topic": True}])})),
             (.3, ("park", machine.park, (rng.choice(["operator_stop", "denials", "nope"]),), {})),
         ]
+        if st.get("size") in ("feature", "M", "L"):  # the feature path's own causes
+            mine = ("show", "answer", "reissue", "release", "role_done", "change_note", "park")
+            causes = [(w * (3 if c[0] in ("release", "role_done") else 1), c)
+                      for w, c in causes if c[0] in mine]
         return rng.choices([c for _, c in causes], weights=[w for w, _ in causes])[0]
 
     def where(self, st):
@@ -383,10 +532,16 @@ class PropertyTest(unittest.TestCase):
 
     def test_random_sequences_keep_the_invariants(self):
         seen_rows = set()
-        for seed in range(800):
+        for seed in range(1200):
             rng = random.Random(seed)
-            s = start(checks=rng.random() < .5, preset=rng.choice(["standard", "strict"]))
-            seen_rows.add((None, "intake"))
+            if rng.random() < .3:  # the feature path (6.2)
+                s = Sim()
+                s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app",
+                     preset=rng.choice(["standard", "strict", "prototype"]))
+                seen_rows.add((None, "intake_feature"))
+            else:
+                s = start(checks=rng.random() < .5, preset=rng.choice(["standard", "strict"]))
+                seen_rows.add((None, "intake"))
             for _ in range(150):
                 name, guard, a, kw = self.random_cause(rng, s.state)
                 before = copy.deepcopy(s.state)

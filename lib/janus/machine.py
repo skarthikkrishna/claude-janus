@@ -1,4 +1,5 @@
-"""The state machine (spec 6), small path (6.1) for Phase 1. Pure: no I/O.
+"""The state machine (spec 6): small path (6.1); feature path (6.2) through `design`
+(Phase 3; the slice driver after the plan card is Phase 5). Pure: no I/O.
 
 Three parts:
 - FOLD: ledger events -> state. Any event whose data carries "stage" moves the
@@ -24,7 +25,21 @@ LABELS = {
     "diff": ("Approve and commit", "Approve", "Request changes", "Park"),
     "park": ("Resume", "Abandon"),  # default; PARK_LABELS has reason-specific options
     "hand_edit": ("Adopt my edit", "Exclude it"),  # 11: an edit between orders
+    # feature path (6.2, 9.1); the challenge card's labels are its items' (P3-04)
+    "spec": ("Approve", "Request changes", "Park"),
+    "plan": ("Approve and run to ship prep", "Approve and run this slice", "Approve, stepwise",
+             "Request changes"),
 }
+F_STAGES = ("spec", "design")
+# the gates a feature stage can wait on, challenge first (it comes before approval)
+FEATURE_GATES = {"spec": ("challenge", "spec"), "design": ("challenge", "plan")}
+CARD_HEADER = {"spec": "Spec", "plan": "Plan", "diff": "Diff"}  # typed change text lives here
+GRANTS = {"Approve and run to ship prep": "ship_prep", "Approve and run this slice": "slice",
+          "Approve, stepwise": "stepwise"}
+LARGE = {"tasks": 15, "repos": 1}  # 6.2: more than 15 tasks, or more than one repo, is L
+# planner and reviewer order kinds, and the scope their tokens use (8.1): s0 for the
+# spec, s<n> for slice n's design
+SPEC_KINDS, DESIGN_KINDS = ("spec", "spec_delta"), ("design", "design_delta")
 # Reason-specific park options (6.3); Abandon is always last. "{age}" is filled from
 # the park's detail. Reasons not listed get the default pair.
 PARK_LABELS = {
@@ -98,7 +113,8 @@ TABLE = {
     ("ship_prep", "message_changed"): {"diff_review"},
     ("parked", "commit_seen"): {"done", "parked"},
     ("parked", "commit_detected"): {"ship_prep"},
-    ("parked", "card:Resume"): {"setup", "prepare", "build", "diff_review", "ship_prep"},
+    ("parked", "card:Resume"): {"setup", "prepare", "build", "diff_review", "ship_prep",
+                                "spec", "design"},
     ("parked", "card:Abandon"): {"abandoned"},
     ("parked", "card:Edit the recipe"): {"setup"},
     ("parked", "card:" + RAISE_CAP): {"diff_review"},
@@ -110,6 +126,27 @@ TABLE = {
     ("build", "card:Adopt my edit"): {"build"},
     ("build", "card:Exclude it"): {"build"},
     ("build", "change_note"): {"build"},
+    # feature path (6.2) through the plan card
+    (None, "intake_feature"): {"spec"},
+    # a role's result recorded while parked, or in build (the judge's goes through
+    # judge_done): nothing moves but a turn cap or wrong output parking
+    ("parked", "role_done"): {"parked"},
+    ("build", "role_done"): {"build", "parked"},
+    ("spec", "release"): {"spec"},
+    ("spec", "role_done"): {"spec", "parked"},
+    ("spec", "card:challenge"): {"spec"},
+    ("spec", "card:Approve"): {"design"},
+    ("spec", "card:Request changes"): {"spec"},
+    ("spec", "card:Park"): {"parked"},
+    ("spec", "change_note"): {"spec"},
+    ("design", "release"): {"design"},
+    ("design", "role_done"): {"design", "parked"},
+    ("design", "card:challenge"): {"design"},
+    ("design", "card:Approve and run to ship prep"): {"build"},
+    ("design", "card:Approve and run this slice"): {"build"},
+    ("design", "card:Approve, stepwise"): {"build"},
+    ("design", "card:Request changes"): {"design"},
+    ("design", "change_note"): {"design"},
 }
 
 PARK_REASONS = frozenset((
@@ -141,7 +178,9 @@ def initial():
             "verify_pending": None,
             "approved": {}, "last_tree": None,
             # judge and test lock (P2-05)
-            "test_lock": {}, "judge_rejects": 0, "judge": None}
+            "test_lock": {}, "judge_rejects": 0, "judge": None,
+            # feature path (Phase 3): the slice whose design is open, the grant
+            "slice": 0, "grant": None}
 
 
 def _card(state, gate):
@@ -156,7 +195,7 @@ def apply(state, ev):
                      text=d.get("text", ""), preset=d.get("preset", "standard"),
                      task=d.get("task"), mode=d.get("mode") or "worktree",
                      in_place_branch=d.get("in_place_branch"))
-        state["ship"] = {d["repo"]: "none"}
+        state["ship"] = {d["repo"]: "none"} if d.get("repo") else {}
     elif name == "card_issued":
         c = _card(state, d["gate"])
         c.update(epoch=d["epoch"], status="issued", kind=d["kind"], labels=list(d["labels"]),
@@ -183,12 +222,16 @@ def apply(state, ev):
             state["clean_choice"] = d.get("option") if d.get("option") == CLEAN_LABELS[0] else None
     elif name == "order_authorised":
         state["orders"][d["token"]] = {"status": "authorised", "agent": None,
-                                       "kind": d.get("kind"), "repo": d.get("repo")}
+                                       "kind": d.get("kind"), "repo": d.get("repo"),
+                                       "seq": ev.get("seq", state["seq"])}
         state["authorised"] = d["token"]
     elif name == "order_released":
         state["orders"][d["token"]].update(status="released", agent=d["agent_id"])
     elif name == "order_completed":
         state["orders"][d["token"]].update(status="completed", result=d["status"])
+        kept = {k: d[k] for k in RESULT_KEYS if k in d}  # what the stage needs on a resume
+        if kept:
+            state["orders"][d["token"]]["data"] = kept
         if state["authorised"] == d["token"]:
             state["authorised"] = None
         state["recover_choice"] = None
@@ -248,6 +291,12 @@ def apply(state, ev):
             if d.get("adopt"):  # `Re-run checks on it` went green: this tree is the evaluated one
                 state["evaluated"] = dict(state.get("evaluated") or {}, tree=d["tree"],
                                           **{k: d[k] for k in ("files", "lines", "diff") if k in d})
+    elif name == "slice_opened":
+        state["slice"] = d["slice"]
+    elif name == "size_set":
+        state["size"] = d["size"]
+    elif name == "grant_given":
+        state["grant"] = {k: d.get(k) for k in ("kind", "slice")}
     elif name == "checkout_acknowledged":
         state["checkout_changed"] = []
     elif name == "artifact_changed" and d.get("reopened"):
@@ -304,6 +353,7 @@ def apply(state, ev):
     return state
 
 
+RESULT_KEYS = ("card", "tasks", "repos", "new_topic")
 FOLD = Fold("machine/1", initial, apply)
 
 
@@ -410,7 +460,7 @@ def prepared(state, *, repo, ok, reason=None, detail=None, check_ids=None):
 
 def release_order(state, tok, agent_id):
     """`janus order <token>`: exactly one authorised order, released once."""
-    _require_stage(state, "build")
+    _require_stage(state, "build", *F_STAGES)
     if tok != state["authorised"]:
         raise Refused("token %s is not the authorised order" % tok)
     if pending_gate(state):
@@ -593,6 +643,12 @@ def role_done(state, tok, *, status, data=None):
     done = event("order_completed", dict(data or {}, token=tok, status=status))
     if status in ("turn_cap", "wrong_output") and state["park"] is None:
         return [done] + park(state, status)
+    if state["stage"] in F_STAGES and state["park"] is None and o.get("kind") in FEATURE_KINDS:
+        after = apply(_copy(state), done)
+        if status == "needs_context":
+            return [done] + park(after, "needs_context", {"kind": o["kind"]})
+        if status == "done":
+            return [done] + _feature_next(after, o["kind"], data or {})
     return [done]
 
 
@@ -631,13 +687,15 @@ def orphan_retry(state, tok):
 def stage_note(state, text):
     """`Request changes` was clicked: the operator's next prompt is the change text
     (7.2 staging); it goes into attempt n+1's order, which is authorised now."""
-    _require_stage(state, "build")
+    _require_stage(state, "build", *F_STAGES)
     if not state.get("awaiting_note"):
         raise Refused("no change text is being waited for")
     text = (text or "").strip()
     if not text:
         raise Refused("the change text is empty")
     ev = event("value_set", {"field": "change_note", "value": text[:2000]})
+    if state["stage"] in F_STAGES:  # the planner redrafts with the operator's text
+        return [ev] + _role_order(apply(_copy(state), ev), _redraft_kind(state), note=text[:2000])
     return [ev] + _enter(apply(_copy(state), ev), "build")
 
 
@@ -806,6 +864,12 @@ def current_gate(state):
         return None
     if state["park"]:
         return "park"
+    if state["stage"] in FEATURE_GATES:
+        for g in FEATURE_GATES[state["stage"]]:
+            if state["cards"].get(g, {}).get("status") in ("issued", "shown", "unanswered",
+                                                            "voided"):
+                return g
+        return None
     if state["stage"] == "build" and \
             state["cards"].get("hand_edit", {}).get("status") in ("issued", "shown", "unanswered"):
         return "hand_edit"
@@ -919,6 +983,8 @@ def answer_cause(gate, option):
     """The TABLE cause for a card answer: every park option but Abandon resumes."""
     if gate == "park" and option not in REDIRECTS:
         return "card:Resume"
+    if gate == "challenge":
+        return "card:challenge"
     return "card:%s" % option
 
 
@@ -1017,6 +1083,8 @@ def _on_park(state, option):
     # re-enter the stage: a fresh card for a gate stage; a fresh order in build
     if stage in GATE_OF_STAGE:
         out += _enter(after, stage)  # a fresh card for the stage's gate
+    elif stage in F_STAGES:
+        out += _feature_resume(after)
     elif stage == "build" and (option in REEVALUATE or option in RECOVER_ACTS) \
             and state["park"]["reason"] not in ("fresh_unverified", "repo_missing",
                                                 "default_branch"):
@@ -1055,7 +1123,164 @@ def hand_edit(state, *, tree):
                                    "(an edit between orders). Keep the edit, or roll it back?"})]
 
 
-ON_ANSWER = {"setup": _on_setup, "diff": _on_diff, "park": _on_park, "hand_edit": _on_hand_edit}
+ON_ANSWER = {"setup": _on_setup, "diff": _on_diff, "park": _on_park, "hand_edit": _on_hand_edit,
+             "challenge": None, "spec": None, "plan": None}  # filled in below
+
+# --- feature path (6.2) through the plan card -------------------------------------
+
+FEATURE_KINDS = SPEC_KINDS + DESIGN_KINDS + ("challenge",)
+
+
+def feature_token(state, letter):
+    """`<feature>.s0.t00.<p|r><n>` at the spec, `s<slice>` at a design (8.1). The
+    attempt is one more than the orders already issued with that prefix."""
+    scope = "s0" if state["stage"] == "spec" else "s%d" % state["slice"]
+    prefix = "%s.%s.t00.%s" % (state["feature"], scope, letter)
+    n = 1 + sum(1 for t in state["orders"] if t.startswith(prefix) and t[len(prefix):].isdigit())
+    return prefix + str(n)
+
+
+def _role_order(state, kind, note=None):
+    data = {"token": feature_token(state, "r" if kind == "challenge" else "p"), "kind": kind,
+            "repo": state.get("repo")}
+    if note:
+        data["note"] = note
+    return [event("order_authorised", data)]
+
+
+def _redraft_kind(state):
+    return "spec_delta" if state["stage"] == "spec" else "design_delta"
+
+
+def intake_feature(state, *, feature_id, slug, repo=None, text="", preset="standard",
+                   delegation="Ask me"):
+    """Intake card answered `Feature` (6.2): stage spec, the planner's order."""
+    if state["feature"] is not None:
+        raise Refused("feature already exists")
+    created = event("feature_created", {"id": feature_id, "slug": slug, "size": "feature",
+                                        "repo": repo, "text": text, "preset": preset,
+                                        "delegation": delegation, "task": None, "stage": "spec"})
+    return [created] + _role_order(apply(_copy(state), created), "spec")
+
+
+def _challenge_on(state):
+    return bool(preset(state).get("challenge", True))
+
+
+def _approval_card(state, detail=None):
+    gate = "spec" if state["stage"] == "spec" else "plan"
+    labels = list(LABELS[gate])
+    if gate == "plan" and state.get("size") == "L":  # U6: no one-shot grant for L
+        labels.remove("Approve and run to ship prep")
+    return [_issue(state, gate, labels=labels, detail=detail)]
+
+
+def _feature_next(state, kind, data):
+    """What follows a planner or reviewer draft that was ingested (`done`)."""
+    if kind == "spec":
+        return _role_order(state, "challenge") if _challenge_on(state) else _approval_card(state)
+    if kind == "challenge":
+        card = data.get("card") or {}
+        if card.get("labels"):  # admitted items to ask (P3-03, P3-04)
+            return [_issue(state, "challenge", kind="challenge", labels=card["labels"],
+                           detail=card.get("detail"))]
+        return _approval_card(state)  # nothing to ask: straight to approval
+    if kind == "design":
+        out, after = [], state
+        if state.get("size") not in ("M", "L"):  # the first design decides M or L
+            if not isinstance(data.get("tasks"), int):
+                raise Refused("the first design's task count is needed to size the feature")
+            large = int(data.get("tasks") or 0) > LARGE["tasks"] or \
+                int(data.get("repos") or 1) > LARGE["repos"]
+            out.append(event("size_set", {"size": "L" if large else "M",
+                                          "tasks": data.get("tasks"), "repos": data.get("repos")}))
+            after = apply(_copy(state), out[0])
+        if _challenge_on(state) and (state["slice"] == 1 or data.get("new_topic")):
+            return out + _role_order(after, "challenge")
+        return out + _approval_card(after)
+    return _approval_card(state)  # a delta: the redraft goes to approval
+
+
+def _feature_resume(state):
+    """A park in spec or design was resumed: whatever the stage was last doing, again.
+    The newest of the stage's unpassed card and its last role order wins: a card is
+    shown again; a role order that stopped short is authorised again (with the
+    operator's change text for a redraft); one that finished goes on as it would have."""
+    if state["authorised"] or live_orders(state) or state.get("awaiting_note"):
+        return []
+    card = None
+    for g in FEATURE_GATES[state["stage"]]:
+        c = state["cards"].get(g) or {}
+        if c.get("status") in ("issued", "shown"):
+            return []
+        if c.get("status") in ("answered", "unanswered", "voided") and \
+                (card is None or c.get("seq", 0) > card[1].get("seq", 0)):
+            card = (g, c)
+    scope = "s0" if state["stage"] == "spec" else "s%d" % state["slice"]
+    mine = [o for t, o in state["orders"].items() if o.get("kind") in FEATURE_KINDS
+            and t.split(".")[1] == scope]
+    last = mine[-1] if mine else None
+    if card and (last is None or card[1].get("seq", 0) > last.get("seq", 0)):
+        g, c = card
+        return [_issue(state, g, kind=c.get("kind"), labels=c["labels"], detail=c.get("detail"))]
+    if last and last.get("result") == "done":
+        return _feature_next(state, last["kind"], last.get("data") or {})
+    kind = last["kind"] if last else ("spec" if state["stage"] == "spec" else "design")
+    note = state.get("change_note") if kind in ("spec_delta", "design_delta") else None
+    return _role_order(state, kind, note=note)
+
+
+def _change_request(state, gate):
+    """`Request changes` on a spec or plan card: typed text goes to the planner at once;
+    a click waits for the next prompt (7.2 staging), then stage_note."""
+    c = state["cards"][gate]
+    typed = (c.get("answers") or {}).get(CARD_HEADER[gate])
+    passed = event("gate_passed", {"gate": gate, "option": "Request changes"})
+    if typed and typed not in c["labels"]:
+        note = event("value_set", {"field": "change_note", "value": typed[:2000]})
+        after = apply(apply(_copy(state), passed), note)
+        return [passed, note] + _role_order(after, _redraft_kind(state), note=typed[:2000])
+    return [passed, event("changes_requested", {"attempt": state["attempt"],
+                                                "awaiting_note": True})]
+
+
+def _on_challenge(state, option):
+    """Rulings recorded (decision records: P3-05); the planner writes them into the
+    artifact as a delta, which then goes to approval. Every ruling reaches the
+    artifact this way (6.2's "if rulings changed text" is decided by the planner
+    seeing them, not guessed here). Open P0/P1 items behind `Go through them` are
+    P3-04's follow-up cards; the spec card is issued only after them."""
+    c = state["cards"]["challenge"]
+    passed = event("gate_passed", {"gate": "challenge", "option": option,
+                                   "rulings": c.get("answers") or {}})
+    return [passed] + _role_order(apply(_copy(state), passed), _redraft_kind(state))
+
+
+def _on_spec(state, option):
+    if option == "Park":
+        return park(state, "operator_stop")
+    if option == "Request changes":
+        return _change_request(state, "spec")
+    approved = state["cards"]["spec"].get("artifacts") or {}
+    passed = event("gate_passed", {"gate": "spec", "option": option, "approved": approved,
+                                   "stage": "design"})
+    opened = event("slice_opened", {"slice": 1})
+    after = apply(apply(_copy(state), passed), opened)
+    return [passed, opened] + _role_order(after, "design")
+
+
+def _on_plan(state, option):
+    if option == "Request changes":
+        return _change_request(state, "plan")
+    if option not in GRANTS or (option == "Approve and run to ship prep" and state.get("size") == "L"):
+        raise Refused("%r is not a grant here" % option)
+    approved = state["cards"]["plan"].get("artifacts") or {}
+    return [event("gate_passed", {"gate": "plan", "option": option, "approved": approved,
+                                  "stage": "build"}),
+            event("grant_given", {"kind": GRANTS[option], "slice": state["slice"]})]
+
+
+ON_ANSWER.update(challenge=_on_challenge, spec=_on_spec, plan=_on_plan)
 
 
 # --- next action ----------------------------------------------------------------
@@ -1107,6 +1332,22 @@ def next_action(state, *, orphaned=False):
         return Action("operator", "send any prompt to see the %s card again" % gate)
     if stage == "prepare":
         return Action("main", "run `janus prepare %s`" % f, "janus prepare")
+    if stage in F_STAGES:
+        tok = state["authorised"]
+        if tok and state["orders"][tok]["status"] == "authorised":
+            return Action("main", "spawn janus:%s with prompt %s" % (_role_of(tok), tok), "Agent")
+        if live_orders(state):
+            if state.get("recover_choice") or orphaned:
+                return Action("main", "run `janus recover %s`" % f, "janus recover")
+            live = live_orders(state)[0]
+            return Action("agent", "wait for the %s (%s)" % (_role_of(live), live))
+        if state.get("awaiting_note"):
+            return Action("operator", "type what should change; your next prompt goes to "
+                          "the planner")
+        return Action("operator", "send any prompt to continue")
+    if stage == "build" and state.get("size") in ("M", "L"):
+        return Action("operator", "the plan is approved (%s grant); the slice driver arrives "
+                      "in Phase 5" % (state.get("grant") or {}).get("kind"))
     if stage == "build":
         tok = state["authorised"]
         if tok and state["orders"][tok]["status"] == "authorised":

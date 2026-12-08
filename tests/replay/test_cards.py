@@ -177,6 +177,15 @@ class KindTest(Base):
             {"kind": "park", "labels": machine.park_labels("fetch_stale", {"age": "3h"}),
              "detail": {"reason": "fetch_stale", "stage": "prepare", "age": "3h"}},
             {"kind": "confirm", "labels": ["Yes", "No"], "detail": {"text": "Leave janus?"}},
+            {"kind": "spec", "labels": list(machine.LABELS["spec"]),
+             "detail": {"title": "Retry budget", "requirements": 9, "lines": 80, "path": "/x/spec.md"}},
+            {"kind": "plan", "labels": list(machine.LABELS["plan"]),
+             "detail": {"slice": 1, "tasks": 12, "size": "M", "path": "/x/design.md"}},
+            {"kind": "challenge", "labels": ["Fail closed", "Fail open", "You decide"],
+             "detail": {"questions": [
+                 {"header": "Q1", "question": "Redis down?", "options": ["Fail closed", "Fail open", "You decide"]},
+                 {"header": "More", "question": "Six more items.", "options": [
+                     "Accept all recommendations", "Go through them"]}]}},
         ]
         for rec in recs:
             doc = cards.build(rec, machine.FOLD.initial())
@@ -215,3 +224,32 @@ class DoctorTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeatureGateTest(Base):
+    """P3-01: the spec card through the real hook; approving keeps the approved copy."""
+
+    def test_spec_card_round_trip_keeps_the_approved_copy(self):
+        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
+        workspace.commit(self.home)
+        L = ledger.Ledger(self.home.feature("feat"), fold=machine.FOLD)
+        L.transact(lambda st: machine.intake_feature(st, feature_id="f1", slug="feat", repo="app",
+                                                     preset="prototype"))
+        self.r.feed(self.b.user_prompt("/janus"))
+        fp = self.home.feature("feat")
+        store.write_text(fp.spec, "# Retry budget\n\nR1: retries stop at 3.\nR2: a budget per key.\n")
+        tok = L.view().state["authorised"]
+        L.transact(lambda st: machine.release_order(st, tok, "ag"))
+        L.transact(lambda st: machine.role_done(st, tok, status="done"))
+        self.assertEqual(machine.pending_gate(L.view().state), "spec")
+        out, tid = self.ask()
+        self.assertFalse(out.denied, out.stderr)
+        card = out.updated_input
+        self.assertEqual(card["questions"][0]["header"], "Spec")
+        self.assertIn("2 requirements", card["questions"][0]["question"])
+        self.answer(tid, card, "Approve")
+        st = L.view().state
+        self.assertEqual(st["stage"], "design")
+        self.assertIn("spec.md", st["approved"])
+        kept = self.home.local("approved", "feat") / "spec.md"
+        self.assertEqual(kept.read_text(), fp.spec.read_text())
