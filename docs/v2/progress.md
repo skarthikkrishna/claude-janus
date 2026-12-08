@@ -23,3 +23,12 @@ Per task: an implementer sub-agent builds it with its proof; a fresh reviewer su
 ## Resume here
 
 P1-24 next (live run on a locally isolated clone of a real repo).
+
+## Process notes (2026-12-08)
+
+The operator found P1-21/P1-22 slow (about 63 and 40 minutes) next to P1-01..P1-20 in one session. No limits were hit. Cost came from two review rounds on P1-21, cold-start re-reading by each new sub-agent, and dual-interpreter suite runs. From here: one long-lived implementer agent across tasks, at most one review round per task, Python 3.11 suite only at phase end.
+
+## PAUSED 2026-12-08 ~04:15 UTC at the operator's request (token use)
+
+P1-24 live run stopped mid-way (agent killed before the first `/janus`). Its uncommitted, UNREVIEWED edits are in the working tree: lib/janus/{cli,render,session}.py and tests/replay/{test_ship,test_small_path}.py (about 80 lines). Review or discard before resuming. Scratch for the run (clone, bare origin, JANUS_HOME, inventories) is under the session scratchpad `p1-24/`, which may not survive.
+Token record for this session: 60.6M total, about 97% cache reads; implementer agents 15.2M (P1-21) and 19.0M (P1-22), the P1-24 driver 13.6M, four reviewers about 2M each, coordinator thread 6.6M, nested claude runs 3.4M. The previous Phase 1 session (P1-01..P1-20 plus handoff) was 90.6M.
