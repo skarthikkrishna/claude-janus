@@ -391,7 +391,7 @@ class ConductorDrift(Base):
 
     def test_warns_once_and_does_not_refuse(self):
         out = self.stop_from("claude-sonnet-5-5")
-        self.assertEqual(out.exit, 0)
+        self.assertIn(out.exit, (0, 2))  # 2: the Stop continues the session (P5-04), not a refusal
         self.assertIn("sonnet", self.st()["conductor_drift"])
         self.assertIsNone(self.st()["park"])
         self.stop_from("claude-sonnet-5-5")

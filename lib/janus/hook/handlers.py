@@ -223,7 +223,7 @@ def stop(payload, ctx):
     home = session.home_of(lease, ctx.environ)
     import os
     if not payload.get("transcript_path") or not os.path.exists(payload["transcript_path"]):
-        return Decision()  # nothing to read yet (a first prompt); nothing is charged
+        return _continue(ctx, home, lease, payload) or Decision()  # nothing to meter yet
     try:  # for the doctor's transcript-schema check (machine-local)
         from janus import store as _store
         _store.write_text(ctx.plugin_data.path / "transcripts" / (payload["session_id"] + ".txt"),
@@ -236,11 +236,52 @@ def stop(payload, ctx):
                      session=payload.get("session_id"))
     except Exception:
         pass  # metering never blocks the operator's session; doctor reports a broken meter
+    cont = _continue(ctx, home, lease, payload)
+    if cont:
+        return cont
     if status:
         from janus import render
         where = render.surface(ctx.environ, payload.get("transcript_path"))
         return Decision(status=render.status_message(where, status))
     return Decision()
+
+
+MAX_CONTINUES = 5  # 7.2: per operator prompt
+
+
+def _continue(ctx, home, lease, payload):
+    """7.2, 4.4: keep the main session moving while `next` is its own job (not "wait
+    for the operator", not "wait for an agent"), at most five times per prompt."""
+    import json
+    from janus import hostos, intake
+    try:
+        act = intake.next_for(ctx.environ, lease)
+    except Exception:
+        return None
+    if act.who != "main" or lease.get("state") != "active":
+        return None
+    try:  # past the hard threshold spawns are denied: continuing would only collect denials
+        from janus import ledger, machine
+        st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
+        if st.get("rotation_required"):
+            return None
+    except Exception:
+        return None
+    path = ctx.plugin_data.path / "continue" / (paths.check_session(payload["session_id"]) + ".json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with hostos.lock(path.with_suffix(".lock"), timeout=5):
+        try:
+            doc = json.loads(path.read_text())
+        except (OSError, ValueError):
+            doc = {}
+        pid = payload.get("prompt_id") or ""
+        if doc.get("prompt") != pid:
+            doc = {"prompt": pid, "count": 0}
+        if doc["count"] >= MAX_CONTINUES:
+            return None
+        doc["count"] += 1
+        path.write_text(json.dumps(doc))
+    return Decision.block("janus: next: %s" % act.text)
 
 
 def _drift_once(ctx, home, lease, payload):
