@@ -383,7 +383,7 @@ def apply(state, ev):
         state["checkout_changed"] = []
     elif name == "artifact_changed" and d.get("reopened"):
         (state.get("approved") or {}).pop(d.get("name"), None)
-    elif name == "artifact_changed" and d.get("gate") == "diff":
+    elif name == "artifact_changed" and d.get("gate") in ("diff", "ship"):
         state["commit_requested"] = False
     elif name == "cleaned":
         state.update(cleaned=True, clean_choice=None)
@@ -1050,8 +1050,10 @@ def commit_check(state, repo):
         raise Refused("commit for me is withheld: %s" % state["commit_withheld"])
     if live_orders(state):
         raise Refused("an order is live")
-    if (state["cards"].get("diff") or {}).get("status") != "passed":
-        raise Refused("the diff card has not passed at its current epoch")
+    gate = "diff" if not is_feature(state) else (
+        "ship" if "ship" in state["cards"] else "slice")  # the card that asked for the commit
+    if (state["cards"].get(gate) or {}).get("status") != "passed":
+        raise Refused("the %s card has not passed at its current epoch" % gate)
     return []
 
 
@@ -1084,6 +1086,9 @@ def message_changed(state):
     _require_stage(state, "ship_prep")
     if not state["commit_requested"]:
         raise Refused("no commit was requested")
+    if is_feature(state):  # the ship card asks again, with the message as it now is
+        ev = event("artifact_changed", {"gate": "ship", "what": "message"})
+        return [ev, _issue(apply(_copy(state), ev), "ship", kind="ship", labels=LABELS["ship"])]
     ev = event("artifact_changed", {"gate": "diff", "what": "message", "stage": "diff_review"})
     return _move(state, ev, "diff_review")
 
@@ -1091,7 +1096,7 @@ def message_changed(state):
 def ship_prepped(state, *, repo, tree, message_hash, first_line):
     """Ship prep recorded (17.4): the drafted message for the evaluated tree."""
     _require_live(state)
-    if state["stage"] not in ("diff_review", "ship_prep"):
+    if state["stage"] not in ("diff_review", "ship_prep", "slice_ready"):
         raise Refused("stage is %s" % state["stage"])
     if state.get("prepped_tree") == tree and state.get("message_hash") == message_hash:
         return []
@@ -1443,7 +1448,7 @@ def feature_token(state, letter):
 
 
 def _role_order(state, kind, note=None):
-    letter = {"challenge": "r", "knowledge": "c"}.get(kind, "p")
+    letter = {"challenge": "r", "converge": "r", "knowledge": "c"}.get(kind, "p")
     data = {"token": feature_token(state, letter), "kind": kind,
             "repo": state.get("repo")}
     if note:

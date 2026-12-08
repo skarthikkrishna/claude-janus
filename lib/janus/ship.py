@@ -138,7 +138,8 @@ def prep(environ, home, L, remaining=None):
     (13.5; at most 10 s, within the handler's remaining time), then the message.
     Returns the state after it."""
     st = L.view().state
-    if st["feature"] is None or st["park"] or st["stage"] not in ("diff_review", "ship_prep") \
+    if st["feature"] is None or st["park"] or st["stage"] not in ("diff_review", "ship_prep",
+                                                                  "slice_ready") \
             or not (st.get("evaluated") or {}).get("tree"):
         return st
     tree = st["evaluated"]["tree"]
@@ -472,7 +473,8 @@ def _commit(environ, home, L, st, c, remaining):
                         st["slug"], c["repo"]))
     # the message must be the one the approved diff card showed (9.3)
     msg = message_path(home, st)
-    shown = ((st["cards"].get("diff") or {}).get("artifacts") or {}).get("message")
+    gate = "diff" if not machine.is_feature(st) else ("ship" if "ship" in st["cards"] else "slice")
+    shown = ((st["cards"].get(gate) or {}).get("artifacts") or {}).get("message")
     if shown is None or _file_hash(msg) != shown:
         L.transact(machine.message_changed)
         return _out(L, "janus: the commit message is not the one the diff card showed; the diff "

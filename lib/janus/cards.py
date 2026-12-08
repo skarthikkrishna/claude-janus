@@ -134,6 +134,8 @@ def _diff_before_show(environ, home, L, remaining=None):
 
 ARTIFACTS["setup"] = _setup_artifacts
 ARTIFACTS["diff"] = _diff_artifacts
+ARTIFACTS["ship"] = _diff_artifacts   # the feature path's commit is asked on the ship card
+ARTIFACTS["slice"] = _diff_artifacts  # or on the last slice card (Approve and commit)
 
 
 def _register_detail(environ, home, state):
@@ -155,7 +157,8 @@ ON_ANSWER.update(register=_on_register, intake=_on_intake)
 # gate -> fn(environ, home, state) -> dict merged into the issued detail at show time
 DETAIL = {"setup": _setup_detail, "diff": _diff_detail, "register": _register_detail}
 # gate -> fn(environ, home, Ledger): work due before the card is built (ship prep)
-BEFORE_SHOW = {"diff": _diff_before_show}
+BEFORE_SHOW = {"diff": _diff_before_show, "ship": _diff_before_show,  # 17.4: the message
+               "slice": _diff_before_show}
 # machine gate -> fn(environ, home, lease, state before the answer, option, answers):
 # side effects of an answer that the pure machine cannot do
 def _hand_edit_artifacts(environ, home, state):
@@ -259,7 +262,13 @@ def _slice_detail(environ, home, state):
             "worktree": str(provision.workdir(home, state))}
 
 
-DETAIL.update(spec=_spec_detail, plan=_plan_detail, slice=_slice_detail)
+def _ship_detail(environ, home, state):
+    d = _slice_detail(environ, home, state)
+    d["message"] = state.get("message_first_line") or ""
+    return d
+
+
+DETAIL.update(spec=_spec_detail, plan=_plan_detail, slice=_slice_detail, ship=_ship_detail)
 
 def _on_verb(*a):
     from janus import verbs
@@ -378,6 +387,13 @@ def build(rec, state):
         qs = [render.question("Slice", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
             "Approve and commit": "The last slice: janus commits the feature branch (never pushes).",
             "Approve": "The next slice's plan, or ship prep after the last."}))]
+    elif kind == "ship":
+        text = "Every slice is built (%s), on %s in %s. janus never pushes.%s\nCommit it?" % (
+            ", ".join(d.get("tasks") or []) or "no tasks", d.get("branch", "?"), d.get("worktree", "?"),
+            ("\nCommit message: " + d["message"]) if d.get("message") else "")
+        qs = [render.question("Ship", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
+            "Commit for me": "janus commits the work tree to the feature branch.",
+            "I'll commit": "You commit; janus sees the commit and checks it."}))]
     elif kind == "challenge":
         # the reviewer's admitted items (P3-04 composes them); the first question's
         # options are the card's labels
