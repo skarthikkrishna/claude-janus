@@ -1,0 +1,29 @@
+{
+ "events": [
+  "feature_created",
+  "card_issued",
+  "bound",
+  "card_shown",
+  "card_issued",
+  "value_set"
+ ],
+ "stage": "setup",
+ "setup_card": "issued",
+ "arrived_after_bind": {
+  "task-notification": 1,
+  "loop tick": 2
+ }
+}
+  row: '<command-message>loop</command-message>\n<command-name>/loop</command-n' None human
+  row: '# /loop — schedule a recurring or self-paced prompt\n\nParse the input b' None None
+  row: 'approve setup' system None
+  row: 'Use the Agent tool once with run_in_background set to true, subagent_t' typed human
+  row: '<system-reminder>\n<tools-used-before-summary>Monitor</tools-used-befor' None None
+  row: '<task-notification>\n<task-id>a55cf7bf0330986fd</task-id>\n<tool-use-id>' system task-notification
+  row: '<command-message>janus:janus</command-message>\n<command-name>/janus:ja' None human
+  row: 'Base directory for this skill: ~/Documents/Development/Git' None None
+  row: '[Request interrupted by user for tool use]' None None
+  row: 'Another Claude session sent a message:\n<agent-message from="a55cf7bf03' system peer
+  row: '<system-reminder>\n<tools-used-before-summary>SubagentHandback</tools-u' None None
+  row: '<task-notification>\n<task-id>a55cf7bf0330986fd</task-id>\n<output-file>' system task-notification
+PASS
