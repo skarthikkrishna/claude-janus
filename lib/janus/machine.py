@@ -140,7 +140,8 @@ def apply(state, ev):
         elif d["gate"] == "clean":
             state["clean_choice"] = d.get("option") if d.get("option") == CLEAN_LABELS[0] else None
     elif name == "order_authorised":
-        state["orders"][d["token"]] = {"status": "authorised", "agent": None}
+        state["orders"][d["token"]] = {"status": "authorised", "agent": None,
+                                       "kind": d.get("kind"), "repo": d.get("repo")}
         state["authorised"] = d["token"]
     elif name == "order_released":
         state["orders"][d["token"]].update(status="released", agent=d["agent_id"])
@@ -369,6 +370,26 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     if status in ("test_defect", "env_blocked", "turn_cap", "wrong_output"):
         return [done] + park(state, status)
     raise Refused("unknown status %r" % status)
+
+
+ROLE_STATUSES = {"approve", "reject", "concern", "done", "needs_context", "turn_cap",
+                 "wrong_output"}
+
+
+def role_done(state, tok, *, status, data=None):
+    """A non-builder role's stop pipeline finished (8.4 steps 1-3, 7). Records the
+    result; what the stage does with it is the stage's (judge: P2-05; planner,
+    reviewer: Phase 3). A turn cap or wrong output parks."""
+    _require_live(state)
+    o = state["orders"].get(tok)
+    if not o or o["status"] != "released":
+        raise Refused("order %s is not live" % tok)
+    if status not in ROLE_STATUSES:
+        raise Refused("unknown role status %r" % status)
+    done = event("order_completed", dict(data or {}, token=tok, status=status))
+    if status in ("turn_cap", "wrong_output") and state["park"] is None:
+        return [done] + park(state, status)
+    return [done]
 
 
 STOP_PARKS = ("check_failed", "check_hung", "outside_ownership", "test_edited", "head_moved",

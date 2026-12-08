@@ -21,7 +21,7 @@ the verdict's park (reconcile), or check_failed (checks).
 import json
 import os
 
-from janus import checks, fences, fresh, gitx, ledger, machine, orders, paths, reconcile, store
+from janus import checks, fences, fresh, gitx, ledger, machine, orders, paths, reconcile, slices, store
 from janus.hook.decision import Decision
 
 BLOCK_STEPS = ("status", "reconcile", "checks")
@@ -203,6 +203,99 @@ def run(environ, home, L, tok, payload):
         evidence={"tree": after, "diff": rows[:50], "note": note}))
 
 
+# --- other roles (8.4 steps 1-3 and 7; P2-04) ---------------------------------------
+
+def draft_context(home, state, order=None):
+    """What a draft is validated against: registered repos; per repo, the tree at
+    the feature's base for it (else the repo's base ref) and its approved checks;
+    for knowledge cards, citations checked against the order's repo."""
+    from janus import workspace
+    ws = store.read_json(home.workspace_json, "workspace") or {}
+    loc = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
+    recs = {r["id"]: r for r in ws.get("repos", [])}
+    readers, unreadable = {}, {}
+
+    def reader(repo):
+        if repo in readers or repo in unreadable:
+            return readers.get(repo)
+        try:
+            checkout = loc[repo]["path"]
+            base = (state.get("bases") or {}).get(repo, {}).get("commit") or \
+                gitx.rev(checkout, workspace.base_ref(recs[repo]))
+            if not base:
+                raise KeyError("base")
+            exists, blob = slices.tree_reader(checkout, base)
+            readers[repo] = (exists, blob, checkout, base)
+        except (KeyError, TypeError, gitx.GitError):
+            unreadable[repo] = "no base tree to check paths against"
+        return readers.get(repo)
+
+    for repo in recs:
+        reader(repo)
+
+    def exists_in(repo, path):
+        r = reader(repo)
+        return bool(r) and r[0](path)
+
+    def checks_of(repo):
+        return {c["id"] for c in checks.approved(home, repo)["checks"]} if repo in recs else set()
+
+    ctx = {"repo_ids": set(recs), "exists_in": exists_in, "checks_of": checks_of,
+           "unreadable": unreadable}
+    krepo = (order or {}).get("repo") or state.get("repo")
+    kr = reader(krepo) if krepo in recs else None
+    if kr:
+        ctx["citation_ok"] = lambda path, blob: (kr[1](path) or "").startswith(blob)
+    else:
+        ctx["citation_ok"] = lambda path, blob: False
+    return ctx
+
+
+def role_run(environ, home, L, tok, payload, role):
+    """Spend, status, ingest, advance for a planner, reviewer, judge or cartographer."""
+    from janus import drafts
+    st = L.view().state
+    blocks = len(_mine(L, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0)
+    draft = orders.draft_dir(home, tok)
+
+    def finish(status, data=None):
+        def guard(s):
+            o = s["orders"].get(tok)
+            return machine.role_done(s, tok, status=status, data=data) \
+                if o and o["status"] == "released" else None
+        L.transact(guard)
+        return Decision()
+
+    def block_or(step, text):
+        if blocks >= 1:
+            return finish("wrong_output", {"step": step})
+        L.transact(lambda s: ledger.event("stop_blocked", {"token": tok, "step": step}))
+        return Decision.block(text[:600])
+
+    if not _mine(L, tok, "usage_recorded"):
+        u = _spend(payload)
+        L.transact(lambda s: ledger.event("usage_recorded", dict(u, token=tok, role=role)))
+    if fences.turns(home, tok) > fences.TURN_CAPS[role]:
+        return finish("turn_cap")
+    doc, problem = drafts.read_status(role, draft)
+    if problem:
+        return block_or("status", "janus: before you stop, fix status.json: %s. Shape: %s"
+                        % (problem, drafts.shape_text(role, draft)))
+    kind = (st["orders"].get(tok) or {}).get("kind")
+    if doc["status"] == "done" and kind in drafts.VALIDATORS:
+        order = st["orders"].get(tok) or {}
+        files, problems = drafts.validate(kind, draft, draft_context(home, st, order))
+        if problems:
+            return block_or("ingest", "janus: your draft is not valid; fix it, then stop:\n- "
+                            + "\n- ".join(problems))
+        if not _mine(L, tok, "artifact_ingested"):
+            fp = home.feature(st["slug"])
+            kdir = home.knowledge(order.get("repo") or st["repo"]) if kind == "knowledge" else None
+            data = drafts.ingest(kind, files, feature_dir=fp.dir, knowledge_dir=kdir)
+            L.transact(lambda s: ledger.event("artifact_ingested", dict(data, token=tok)))
+    return finish(doc["status"], {k: doc[k] for k in ("note", "evidence") if k in doc})
+
+
 def subagent_stop(payload, ctx, lease):
     """SubagentStop entry for a bound session."""
     from janus import session
@@ -214,8 +307,9 @@ def subagent_stop(payload, ctx, lease):
     tok = fences.held_order(L.view().state, payload["agent_id"])
     if tok is None:
         return Decision()  # no held order (or a platform agent): allow, nothing to add
-    if orders.parse_token(tok)["role"] != "builder":
-        return Decision()  # other roles' pipelines arrive in Phase 2
+    role = orders.parse_token(tok)["role"]
+    if role != "builder":
+        return role_run(ctx.environ, home, L, tok, payload, role)
     from janus import ship
     ship.restore_pending(home, L)  # a killed check run on a committed tree is put back first
     return run(ctx.environ, home, L, tok, payload)
