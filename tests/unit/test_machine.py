@@ -565,9 +565,15 @@ class Grants(unittest.TestCase):
             s.do(machine.release_order, j, "ag")
             s.do(machine.judge_done, j, verdict="approve")
 
+    def conv(self, s, data=None):
+        tok = s.state["authorised"]
+        self.assertEqual(s.state["orders"][tok]["kind"], "converge")
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done", data=data or {})
+
     def test_args_from_the_ledger(self):
         s = self.build()
-        self.assertEqual(machine.grant_args(s.state), {"grant": "g1", "converge": None, "steps": [
+        self.assertEqual(machine.grant_args(s.state), {"grant": "g1", "converge": "f1.s1.t00.r2", "steps": [
             {"b": "f1.s1.t01.b1", "j": "f1.s1.t01.j1", "rb": "f1.s1.t01.b2", "rj": "f1.s1.t01.j2"},
             {"b": "f1.s1.t02.b1", "j": "f1.s1.t02.j1", "rb": "f1.s1.t02.b2", "rj": "f1.s1.t02.j2"}]})
         tok = s.state["authorised"]
@@ -605,8 +611,11 @@ class Grants(unittest.TestCase):
 
     def test_one_shot_m_feature_needs_no_slice_cards(self):
         s = self.build(grant="Approve and run to ship prep")
-        for _ in range(3):
-            self.done(s)
+        self.done(s)
+        self.done(s)
+        self.conv(s)
+        self.done(s)
+        self.conv(s)
         issued = [e["data"]["gate"] for e in s.log if e["ev"] == "card_issued"]
         self.assertNotIn("slice", issued)
         self.assertEqual(s.state["stage"], "ship_prep")
@@ -617,9 +626,29 @@ class Grants(unittest.TestCase):
         s = self.build()
         self.done(s)
         self.done(s)
+        self.conv(s)
         self.assertEqual((s.state["stage"], s.state["grant"]), ("slice_ready", None))
         ended = [e["data"]["reason"] for e in s.log if e["ev"] == "grant_ended"]
         self.assertEqual(ended, ["slice_ready"])
+
+    def test_converge_remaining_work_goes_to_a_delta_plan_card(self):
+        s = self.build()
+        self.done(s)
+        self.done(s)
+        self.conv(s, {"remaining": 1, "summary": "partial R2: bye is missing its punctuation"})
+        st = s.state
+        self.assertEqual((st["stage"], st["grant"]), ("design", None))
+        tok = st["authorised"]
+        self.assertEqual(st["orders"][tok]["kind"], "design_delta")
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done",
+             data={"plan": {"1": ["t01", "t02", "t04"], "2": ["t03"]}})
+        self.assertEqual(machine.current_gate(s.state), "plan")   # always a card
+        s.answer("Approve and run this slice", tid="tuD")
+        self.assertEqual(s.state["task"]["id"], "t04")            # the finding's task
+        self.done(s)
+        self.conv(s)
+        self.assertEqual(s.state["stage"], "slice_ready")
 
     def test_review_fixes(self):
         # a second `go` while the task it started runs is refused
@@ -641,10 +670,12 @@ class Grants(unittest.TestCase):
         # one-shot: a later slice with no tasks yet gets its slice card
         s = self.build(grant="Approve and run to ship prep", plan={"1": ["t01"], "2": []})
         self.done(s)
+        self.conv(s)
         self.assertEqual((s.state["stage"], s.state["grant"]), ("slice_ready", None))
         # the ship card comes back after Park and Resume
         s = self.build(grant="Approve and run to ship prep", plan={"1": ["t01"]})
         self.done(s)
+        self.conv(s)
         s.answer("Park", tid="tuP")
         s.answer("Resume", tid="tuQ")
         self.assertEqual(machine.current_gate(s.state), "ship")

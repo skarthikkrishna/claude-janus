@@ -467,6 +467,14 @@ def role_run(environ, home, L, tok, payload, role):
         if kind in ("design", "design_delta"):  # 6.2: the first design sizes the feature
             out.update(design_size(home.feature(st["slug"]).dir))
             out["plan"], out["consumes"] = stamp_design(home, st)
+        if kind == "converge":  # 4.10: what remains becomes delta tasks through the planner
+            try:
+                found = json.loads((home.feature(st["slug"]).dir / "findings.json").read_text())
+            except (OSError, ValueError):
+                found = []
+            out["remaining"] = len(found)
+            out["summary"] = "; ".join("%s %s: %s" % (f["class"], f.get("requirement") or f.get("where"),
+                                                      f["what"]) for f in found)[:1400]
         if kind in ("challenge", "decision"):  # 10 steps 3-6: one round, usually one card
             card, record = challenge_card(home, st, tok if kind == "decision" else None)
             out["card"] = card

@@ -181,6 +181,25 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
     builder's needs_decision note into one item."""
     from janus import pushback
     repo = state.get("repo") or "?"
+    if kind == "converge":
+        wt = None
+        try:
+            from janus import provision
+            wt = provision.workdir(home, state)
+        except Exception:
+            pass
+        done = ", ".join(state.get("tasks_done") or []) or "none"
+        do = ("Converge slice %d: compare what was built (the work tree %s, against its base) with the "
+              "approved spec at %s/spec.md and the slice's tasks in %s/tasks.jsonl (done: %s). Report "
+              "only what remains: `missing` (a requirement nothing implements), `partial` (implemented "
+              "in part), `contradicts` (built against the spec), `unrequested` (built but not asked "
+              "for). Write findings.json: a JSON list, [] when nothing remains, each "
+              "{\"class\": ..., \"requirement\": \"R3\" or \"where\": \"path:line\", \"what\": \"...\"}."
+              % (state.get("slice") or 1, wt, feature_dir, feature_dir, done))
+        return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
+                "done_when": "findings.json in your draft directory passes janus's validation",
+                "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": "
+                          "\"...\"}, then stop." % draft}
     if kind == "decision":
         do = ("A builder working on this change stopped because it needs a decision. The change: "
               "%s. The builder's note: %s. Turn it into exactly one item the operator can rule on: "

@@ -139,7 +139,7 @@ TABLE = {
     # a role's result recorded while parked, or in build (the judge's goes through
     # judge_done): nothing moves but a turn cap or wrong output parking
     ("parked", "role_done"): {"parked"},
-    ("build", "role_done"): {"build", "parked"},
+    ("build", "role_done"): {"build", "parked", "slice_ready", "design", "ship_prep"},  # converge
     ("spec", "release"): {"spec"},
     ("spec", "role_done"): {"spec", "parked"},
     ("spec", "card:challenge"): {"spec"},
@@ -348,6 +348,11 @@ def apply(state, ev):
     elif name == "task_finished":
         state.setdefault("tasks_done", []).append(d["id"])
         state["task"] = None
+    elif name == "converged":
+        state.setdefault("converged", []).append(d["slice"])
+    elif name == "converge_delta":
+        state["converged"] = [x for x in state.get("converged") or [] if x != d["slice"]]
+        state["task"] = None
     elif name == "awaiting_go":
         state["awaiting_go"] = True
     elif name == "workflow_started":
@@ -362,7 +367,8 @@ def apply(state, ev):
         state["awaiting_go"] = False
         state["workflow"] = None
     elif name in ("grant_ended", "scope_changed"):
-        if name == "grant_ended" and d.get("reason") not in ("slice_ready", "ship_prep", "stop"):
+        if name == "grant_ended" and d.get("reason") not in ("slice_ready", "ship_prep", "stop",
+                                                              "converge"):
             state["parked_grant"] = {"kind": d.get("kind")}  # a park ended it: Resume re-grants
         state["grant"] = None
         state["awaiting_go"] = False
@@ -432,7 +438,8 @@ def apply(state, ev):
     return state
 
 
-RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings", "existing", "plan", "consumes")
+RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings", "existing", "plan", "consumes",
+               "remaining", "summary")
 
 
 def _record_rulings(state, rulings, scope):
@@ -500,7 +507,10 @@ def grant_args(state):
                       "j": "%s.j%d" % (scope, n + 1) if judge and not judged else None,
                       "rb": "%s.b%d" % (scope, n + 2) if judge else None,
                       "rj": "%s.j%d" % (scope, n + 2) if judge else None})
-    return {"grant": g.get("id"), "steps": steps, "converge": None}
+    conv = None
+    if preset(state).get("converge") and state["slice"] not in (state.get("converged") or []):
+        conv = feature_token(state, "r")  # the next reviewer token in this slice's scope
+    return {"grant": g.get("id"), "steps": steps, "converge": conv}
 
 
 def live_orders(state):
@@ -564,7 +574,28 @@ def _next_task(state):
         after = apply(_copy(state), started)
         return [started, event("order_authorised", {"token": token(after), "kind": "build",
                                                     "repo": state.get("repo")})]
+    if preset(state).get("converge") and state["slice"] not in (state.get("converged") or []):
+        return _role_order(state, "converge")  # 4.10: missing, partial, contradicts, unrequested
     return _slice_end(state)
+
+
+def _converged(state, data):
+    """Converge's verdict: nothing remaining is the slice card; remaining work goes to the
+    planner as a delta, always behind a plan card (6.2)."""
+    mark = event("converged", {"slice": state["slice"], "remaining": int(data.get("remaining") or 0)})
+    after = apply(_copy(state), mark)
+    if not data.get("remaining"):
+        return [mark] + _slice_end(after)
+    g = after.get("grant") or {}
+    out = [mark]
+    if g:
+        out.append(event("grant_ended", {"reason": "converge", "kind": g["kind"], "id": g.get("id")}))
+    moved = event("converge_delta", {"slice": state["slice"], "stage": "design"})
+    out.append(moved)
+    for e in out[1:]:
+        after = apply(_copy(after), e)
+    return out + _role_order(after, "design_delta",
+                             note=("converge found remaining work: %s" % data.get("summary", ""))[:1500])
 
 
 def _slice_end(state):
@@ -887,6 +918,12 @@ def role_done(state, tok, *, status, data=None):
     if state["stage"] == "build" and state["park"] is None and o.get("kind") == "decision" \
             and status == "needs_context":
         return [done] + park(apply(_copy(state), done), "needs_decision")
+    if o.get("kind") == "converge" and state["stage"] == "build" and state["park"] is None:
+        after = apply(_copy(state), done)
+        if status == "needs_context":
+            return [done] + park(after, "needs_context", {"kind": "converge"})
+        if status == "done":
+            return [done] + _converged(after, data or {})
     if state["stage"] in F_STAGES and state["park"] is None and o.get("kind") in FEATURE_KINDS:
         after = apply(_copy(state), done)
         if status == "needs_context":
@@ -1389,7 +1426,7 @@ ON_ANSWER = {"setup": _on_setup, "diff": _on_diff, "park": _on_park, "hand_edit"
 
 # --- feature path (6.2) through the plan card -------------------------------------
 
-FEATURE_KINDS = SPEC_KINDS + DESIGN_KINDS + ("challenge", "knowledge")
+FEATURE_KINDS = SPEC_KINDS + DESIGN_KINDS + ("challenge", "knowledge", "converge")
 
 
 def feature_token(state, letter):

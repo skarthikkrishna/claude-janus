@@ -205,7 +205,40 @@ def validate_decision(draft, ctx):
     return files, problems
 
 
-VALIDATORS = {"challenge": validate_challenge, "decision": validate_decision, "spec": validate_spec, "design": validate_design, "knowledge": validate_knowledge,
+CONVERGE_CLASSES = ("missing", "partial", "contradicts", "unrequested")
+
+
+def validate_converge(draft, ctx):
+    """4.10: converge findings, each in one of four classes, anchored."""
+    raw = _read(draft, "findings.json")
+    if raw is None:
+        return {}, ["findings.json is missing (write [] when nothing remains)"]
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        return {}, ["findings.json is not JSON"]
+    if not isinstance(items, list):
+        return {}, ["findings.json must be a list"]
+    out = []
+    reqs = set(ctx.get("requirement_ids") or ())
+    for i, f in enumerate(items, 1):
+        if not isinstance(f, dict):
+            out.append("finding %d is not an object" % i)
+            continue
+        if f.get("class") not in CONVERGE_CLASSES:
+            out.append("finding %d: class must be one of %s" % (i, ", ".join(CONVERGE_CLASSES)))
+        if not isinstance(f.get("what"), str) or not f["what"].strip():
+            out.append("finding %d: what must say what is wrong" % i)
+        anchor = f.get("requirement") or f.get("where")
+        if not isinstance(anchor, str) or not anchor.strip():
+            out.append("finding %d: needs a requirement id or a where (path:line)" % i)
+        elif f.get("requirement") and reqs and f["requirement"] not in reqs:
+            out.append("finding %d names requirement %s, which the spec does not have" % (i, f["requirement"]))
+    return ({"findings.json": raw} if not out else {}), out
+
+
+VALIDATORS = {"challenge": validate_challenge, "decision": validate_decision,
+              "converge": validate_converge, "spec": validate_spec, "design": validate_design, "knowledge": validate_knowledge,
               "spec_delta": validate_spec, "design_delta": validate_design}
 
 
