@@ -144,3 +144,24 @@ Carried forward:
 - Phase 5: the slice driver behind the plan card's grant (`go` refuses until then); requirement text in the judge's pack; `blocked_by` and `stale_tasks` used at release; a scope change marks stale the tasks whose requirement ids its delta touches; decision tokens are small-path shaped (`s0.t01`); `CronDelete`/`CronList` in a bound session so a pre-bind `/loop` can be stopped; payload fixtures for the peer handback prompt; strong-tier count caps and `economy_only` routing once strong roles are spawned (the planner and reviewer are now, through the hook, but the caps are not counted yet).
 - Undo of a ruling that superseded an older one leaves the older one superseded (the topic simply re-opens).
 - P4-02 (edge expectation) is Phase 4's, with its own adversarial review.
+
+## Phase 4 (thread started 2026-12-08 11:03Z, inline; no model, no live run)
+
+Rules as in Phase 3. P4-02 gets one adversarial-agent review against plan and spec (stands in for sitting S3); a failed review stops the phase for the operator. Token discipline: one session, no implementer sub-agents; single modules between tasks, full suite before each commit, 3.11 at phase end.
+
+| Task | Budget | Actual | Notes |
+|---|---|---|---|
+| P4-01 | 25 min | 6 min | `tests/fixtures/workspace12/gen.py`: 12 repos (Maven parent and children, Gradle with catalog, a Kotlin-DSL build declared through code, npm with workspaces, PEP 621 and Poetry, requirements with `-r`, compose, OpenAPI, proto, Terraform modules and a consumer, a declared key); fixed dates, offline base refs |
+| P4-02 | 20 min + review 10 | 8 min + 2 min review + 2 min fixes | `expectation.json` (12 edges, 2 unparsed files, fan-out per repo, provides per repo) and README key rules. Adversarial review **PASS**; its should-fix items folded in as stated rules (Gradle root-only provides and referenced catalog entries, Poetry `python` excluded, HCL reads only `module`/`terraform` blocks, tsconfig paths give no edge, a known fan-out is a lower bound while anything is unparsed); refusals the fixture does not carry go to each reader's corpus test |
+| P4-03 | 20 min | | registry: operator list, editor workspace file, roles and flags, `test_roots` |
+| P4-04 | 25 min | | fact store, blob cache, edge join, fan-out tri-state |
+| P4-05 | 20 min | | readers: JSON, requirements |
+| P4-06 | 12 min | | reader: pyproject, version catalogs (tomllib) |
+| P4-07 | 25 min | | reader: Maven with in-workspace parents |
+| P4-08 | 20 min | | reader: Gradle forms |
+| P4-09 | 25 min | | reader: YAML subset (OpenAPI, compose) |
+| P4-10 | 25 min | | readers: HCL subset, proto, declared keys |
+| P4-11 | 10 min | | discovery adapters |
+| P4-12 | 35 min | | `fresh()` full body, time budgets |
+| P4-13 | 30 min | | knowledge cards, cartographer order, staleness |
+| phase end | 15 min | | 3.11 suite, close-out |
