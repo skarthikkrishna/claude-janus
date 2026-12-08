@@ -231,8 +231,10 @@ def _plan_detail(environ, home, state):
             branch = None
         if branch:
             where.append({"repo": repo, "branch": branch})
+    obl = [o for o in state.get("obligations") or [] if not o.get("acknowledged")]
     return {"path": str(fdir / "design.md"), "tasks": len(tasks), "size": state.get("size"),
-            "slice": state.get("slice"), "where": where[:3]}
+            "slice": state.get("slice"), "where": where[:3], "obligations": obl,
+            "migration_note": state.get("migration_note")}
 
 
 def _keep_approved(environ, home, lease, state, option, answers):
@@ -256,10 +258,18 @@ def _slice_detail(environ, home, state):
         branch, _ = provision.branch_for(home, state["repo"], state["slug"])
     except Exception:
         branch = "?"
-    sl = str(state.get("slice"))
     done = [t for t in (state.get("tasks_done") or [])]
+    hits = (state.get("discharges") or {}).get("%s/%s" % (state.get("repo"), state.get("slice")), {})
+    findings = None
+    if hits is None:  # 14: unknown fan-out or external consumers: never discharged by search
+        findings = "Compatibility: consumers unknown; acknowledged with the note: %s" % (
+            state.get("migration_note") or "none")
+    elif hits:
+        findings = "Compatibility: consumers still use changed names: %s. Note: %s" % (
+            "; ".join("%s: %s" % (c, ", ".join(h[:3])) for c, h in sorted(hits.items())),
+            state.get("migration_note") or "none")
     return {"slice": state.get("slice"), "tasks": done[-12:], "branch": branch,
-            "worktree": str(provision.workdir(home, state))}
+            "worktree": str(provision.workdir(home, state)), "findings": findings}
 
 
 def _ship_detail(environ, home, state):
@@ -365,6 +375,16 @@ def build(rec, state):
         text = "Design for slice %s: %d tasks (feature size %s). Read it at %s.\nApprove, and how " \
                "far should it run?" % (d.get("slice", "?"), d.get("tasks", 0), d.get("size") or "?",
                                        d.get("path", "design.md"))
+        if d.get("obligations"):  # 14: approving acknowledges them, with the migration note
+            lines = [o.get("error") or "%s changes exported surface in %s (%s%s; consumers: %s)" % (
+                o["task"], o["repo"], ", ".join(o["files"][:3]),
+                " +%d more" % (len(o["files"]) - 3) if len(o["files"]) > 3 else "",
+                ", ".join(o["consumers"]) or o["fanout"]) for o in d["obligations"][:6]]
+            if len(d["obligations"]) > 6:
+                lines.append("+%d more tasks (see design.md)" % (len(d["obligations"]) - 6))
+            text = "Compatibility: %s. Approving acknowledges them; migration note: %s.\n%s" % (
+                "; ".join(lines), d.get("migration_note") or "none (stage one with `set note: <text>`)",
+                text)
         if d.get("note"):
             text = d["note"] + "\n" + text
         qs = [render.question("Plan", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
@@ -394,6 +414,15 @@ def build(rec, state):
         qs = [render.question("Ship", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
             "Commit for me": "janus commits the work tree to the feature branch.",
             "I'll commit": "You commit; janus sees the commit and checks it."}))]
+    elif kind == "release":
+        text = ("%s is shipped (commit %s). The next slice builds on its release. Tell janus "
+                "when it is released (on %s's base), or janus will see it after a fetch.") % (
+            d.get("repo") or state.get("repo"), (d.get("commit") or ((state.get("awaiting") or {})
+                                                                    .get("commit")) or "?")[:12],
+            d.get("repo") or state.get("repo"))
+        qs = [render.question("Release", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
+            "Released": "Merged; the consumer's dependency pin must change.",
+            "Released, no pin change needed": "Merged; consumers pick it up as they are."}))]
     elif kind == "challenge":
         # the reviewer's admitted items (P3-04 composes them); the first question's
         # options are the card's labels

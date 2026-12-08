@@ -903,6 +903,33 @@ class PropertyTest(unittest.TestCase):
             self.assertEqual(s.state["stage"], "ship_prep")
             s.do(machine.show_card, "tuO")
             step("answer", machine.answer_card, "tuO", option)
+        # provider first (P6-05): lib ships, app waits for its release
+        def to_awaiting():
+            f = Sim()
+            f.do(machine.intake_feature, feature_id="f1", slug="feat", repo="lib", preset="prototype")
+            nonlocal s
+            s = f
+            role()
+            s.do(machine.show_card, "tuP1")
+            step("answer", machine.answer_card, "tuP1", "Approve")
+            role({"tasks": 2, "repos": 2, "plan": {"1": ["t01"], "2": ["t02"]},
+                  "slice_repo": {"1": "lib", "2": "app"}, "depends": {"2": [1]}})
+            s.do(lambda st: [ledger.event("base_taken", {"repo": "lib", "commit": "c0", "mode": "worktree"})])
+            s.do(machine.show_card, "tuP2")
+            step("answer", machine.answer_card, "tuP2", "Approve and run this slice")
+            task()
+            s.do(machine.show_card, "tuP3")
+            step("answer", machine.answer_card, "tuP3", "Approve")
+            self.assertEqual((s.state["stage"], s.state["repo"]), ("ship_prep", "lib"))
+            step("commit_seen", machine.commit_seen, repo="lib", commit="c1", tree_matches=True)
+            self.assertEqual(s.state["stage"], "awaiting_external")
+        for option in ("Released", "Released, no pin change needed", "Park"):
+            to_awaiting()
+            s.do(machine.show_card, "tuP4")
+            step("answer", machine.answer_card, "tuP4", option)
+        to_awaiting()
+        step("release_seen", machine.release_seen, how="ancestry")
+        self.assertEqual((s.state["stage"], s.state["repo"]), ("design", "app"))
         to_build("Approve, stepwise", {"1": ["t01", "t02"]})
         task()
         self.assertTrue(s.state["awaiting_go"])

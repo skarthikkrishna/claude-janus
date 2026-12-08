@@ -307,6 +307,12 @@ def handle_set(environ, lease, sid, prompt):
             from janus import ship
             line = ship.set_message(home, L, value)
             return "staged the commit message on the diff card: %s" % line
+        if field == "note" and st["stage"] == "design" and st["park"] is None:  # 14: migration note
+            L.transact(lambda s: [ledger.event("value_set", {"field": "migration_note",
+                                                             "value": value[:1500]})] +
+                       (machine.bump_card(s, "plan") if (s["cards"].get("plan") or {}).get("status")
+                        in ("issued", "shown", "unanswered") else []))
+            return "staged the migration note on the plan card"
         if field == "check" and st["stage"] == "setup" and st["park"] is None:
             from janus import cards
             checks.ensure_staged(home, st["repo"], cards._repo_path(home, st["repo"]))

@@ -234,6 +234,23 @@ def run(environ, home, L, tok, payload):
     if status != "done":
         return finish(lambda s: machine.order_done(s, tok, status=status, note=note or ""))
 
+    # 14: the task's real exported-surface change, against what the plan card acknowledged
+    if machine.is_feature(st) and not _mine(L, tok, "obligation_checked", tree=rec_tree):
+        from janus import compat  # once per reconciled tree: a later stop re-checks its edits
+        changed = [p for _, p in diff]
+        try:
+            beyond, inside = compat.arm(home, st, ctx, base["tree"], changed)
+        except Exception as e:  # fail closed: a check that could not run is not a pass
+            beyond, inside = {"(surface check failed)": [type(e).__name__]}, {}
+        L.transact(lambda s: ledger.event("obligation_checked", {
+            "token": tok, "repo": ctx["repo"], "tree": rec_tree, "beyond": beyond,
+            "inside": inside}))
+        if beyond:
+            text = "; ".join("%s: %s" % (p, ", ".join(n[:6])) for p, n in sorted(beyond.items()))
+            return finish(lambda s: machine.order_parked(s, tok, "obligation_armed", {
+                "text": ("exported surface changed beyond what was acknowledged: %s" % text)[:600],
+                "paths": sorted(beyond)}))
+
     # 4. checks, on the reconciled tree
     rec = checks.approved(home, ctx["repo"])
     for c in [c for c in rec["checks"] if c["id"] != "setup"]:
@@ -473,6 +490,29 @@ def role_run(environ, home, L, tok, payload, role):
             out.update(design_size(home.feature(st["slug"]).dir))
             out["plan"], out["consumes"] = stamp_design(home, st)
             out["slice_repo"], out["depends"] = slice_map(home, st)
+            try:  # 14: predicted obligations, for the plan card
+                from janus import compat, tasks as tasks_mod
+                out["obligations"] = compat.predict(home, st, tasks_mod._rows(home, st),
+                                                    out["slice_repo"])
+            except Exception as e:  # unknown is listed, never silently nothing
+                out["obligations"] = [{"task": None, "repo": st.get("repo"), "files": [],
+                                       "fanout": "unknown", "consumers": [],
+                                       "error": "compatibility could not be predicted: %s"
+                                                % type(e).__name__}]
+        if kind == "converge":  # 14: discharge this slice's armed obligations by consumer search
+            prefix = "%s.s%s." % (st["feature"], st.get("slice"))  # this slice's tasks only
+            names = sorted({n for e in L.events() if e["ev"] == "obligation_checked"
+                            and e["data"].get("repo") == st["repo"]
+                            and (e["data"].get("token") or "").startswith(prefix)
+                            for ns in (e["data"].get("inside") or {}).values() for n in ns})
+            if names:
+                from janus import compat
+                try:
+                    hits = compat.discharge(home, st, st["repo"], names)
+                except Exception:
+                    hits = None
+                L.transact(lambda s: ledger.event("obligations_discharged", {
+                    "repo": st["repo"], "slice": st.get("slice"), "names": names, "hits": hits}))
         if kind == "converge":  # 4.10: what remains becomes delta tasks through the planner
             try:
                 found = json.loads((home.feature(st["slug"]).dir / "findings.json").read_text())

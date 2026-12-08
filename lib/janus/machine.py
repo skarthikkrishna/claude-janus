@@ -32,6 +32,7 @@ LABELS = {
              "Request changes"),
     "slice": ("Approve", "Request changes", "Park"),  # the repo's last slice adds Approve and commit
     "ship": ("Commit for me", "I'll commit", "Park"),  # 6.2: after a one-shot grant
+    "release": ("Released", "Released, no pin change needed", "Park"),  # 6.2: awaiting_external
 }
 F_STAGES = ("spec", "design")
 # the gates a feature stage can wait on, challenge first (it comes before approval)
@@ -90,7 +91,8 @@ SHIP_PARKS = ("commit_failed", "changed_since_evaluation")  # a commit seen reso
 RAISE_CAP = "Raise the cap for this change"
 # park options that leave the wrapped stage for another (not a plain resume)
 REDIRECTS = ("Abandon", "Edit the recipe", RAISE_CAP, "Accept as is", "Raise the time box")
-GATE_OF_STAGE = {"setup": "setup", "diff_review": "diff", "slice_ready": "slice"}
+GATE_OF_STAGE = {"setup": "setup", "diff_review": "diff", "slice_ready": "slice",
+                 "awaiting_external": "release"}
 
 # Table 6.1 as data: (stage, cause) -> stages it may lead to. "parked" means a
 # park wrapping the stage; a park's Resume returns to the stage it wrapped.
@@ -113,15 +115,20 @@ TABLE = {
     ("diff_review", "card:Approve and commit"): {"ship_prep", "diff_review"},
     ("diff_review", "card:Request changes"): {"build"},
     ("diff_review", "card:Park"): {"parked"},
-    ("ship_prep", "commit_seen"): {"done", "parked"},
+    ("ship_prep", "commit_seen"): {"done", "parked", "design", "awaiting_external"},
+    # provider first (6.2, P6-05)
+    ("awaiting_external", "card:Released"): {"design"},
+    ("awaiting_external", "card:Released, no pin change needed"): {"design"},
+    ("awaiting_external", "card:Park"): {"parked"},
+    ("awaiting_external", "release_seen"): {"design"},
     ("ship_prep", "commit_failed"): {"parked"},
     ("ship_prep", "commit_blocked"): {"parked"},
     ("ship_prep", "commit_detected"): {"ship_prep"},
     ("ship_prep", "message_changed"): {"diff_review"},
-    ("parked", "commit_seen"): {"done", "parked"},
+    ("parked", "commit_seen"): {"done", "parked", "design", "awaiting_external"},
     ("parked", "commit_detected"): {"ship_prep"},
     ("parked", "card:Resume"): {"setup", "prepare", "build", "diff_review", "ship_prep",
-                                "spec", "design", "slice_ready"},
+                                "spec", "design", "slice_ready", "awaiting_external"},
     ("parked", "card:Abandon"): {"abandoned"},
     ("parked", "card:Edit the recipe"): {"setup"},
     ("parked", "card:" + RAISE_CAP): {"diff_review"},
@@ -333,6 +340,20 @@ def apply(state, ev):
             if d.get("adopt"):  # `Re-run checks on it` went green: this tree is the evaluated one
                 state["evaluated"] = dict(state.get("evaluated") or {}, tree=d["tree"],
                                           **{k: d[k] for k in ("files", "lines", "diff") if k in d})
+    elif name == "awaiting":
+        state["awaiting"] = {"repo": d.get("repo"), "commit": d.get("commit")}
+    elif name == "release_confirmed":
+        state.setdefault("released", {})[d["repo"]] = {"how": d.get("how"), "at": ev.get("ts"),
+                                                      "pin": d.get("pin")}
+        state["awaiting"] = None
+    elif name == "obligations_acknowledged":
+        for o in state.get("obligations") or []:
+            o["acknowledged"] = True
+        state["migration_note"] = d.get("note")
+    elif name == "obligations_discharged":
+        state.setdefault("discharges", {})["%s/%s" % (d["repo"], d["slice"])] = d.get("hits")
+    elif name == "value_set" and d.get("field") == "migration_note":
+        state["migration_note"] = d.get("value")
     elif name == "mode_set":
         state.update(mode=d["mode"], in_place_branch=d.get("in_place_branch"))
         state.setdefault("repo_modes", {})[d.get("repo")] = d["mode"]
@@ -350,6 +371,9 @@ def apply(state, ev):
         plan = {str(k): [t for t in v if t not in done] for k, v in d["plan"].items()}
         state["plan"] = plan
         state["consumes"] = dict(d.get("consumes") or {})
+        if "obligations" in d:  # 14: predicted at design ingest, acknowledged on the plan card
+            state["obligations"] = [dict(o, acknowledged=False) for o in d["obligations"]]
+            state["migration_note"] = None  # each design's acknowledgement takes its own note
         if d.get("slice_repo"):  # P6-01: each slice has its repo
             state["slice_repo"] = {str(k): v for k, v in d["slice_repo"].items()}
             state["depends"] = {str(k): list(v) for k, v in (d.get("depends") or {}).items()}
@@ -458,7 +482,7 @@ def apply(state, ev):
 
 
 RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings", "existing", "plan", "consumes",
-               "slice_repo", "depends",
+               "slice_repo", "depends", "obligations",
                "remaining", "summary")
 
 
@@ -623,8 +647,10 @@ def _slice_end(state):
     gate itself (16.2) unless a main-checkout change waits to be acknowledged."""
     g = state.get("grant") or {}
     nxt_tasks = (state.get("plan") or {}).get(str(state["slice"] + 1))
-    if g.get("kind") == "ship_prep" and not state.get("checkout_changed") and \
+    dis = (state.get("discharges") or {}).get("%s/%s" % (state.get("repo"), state["slice"]), {})
+    if g.get("kind") == "ship_prep" and not state.get("checkout_changed") and dis == {} and \
             (repo_last(state) or nxt_tasks):  # a slice still to be designed gets its card
+        # (an obligation with consumer hits, or one search cannot discharge, stops it: 4.12)
         auto = event("slice_auto_passed", {"slice": state["slice"], "grant": g.get("id")})
         if repo_last(state):
             ended = event("grant_ended", {"reason": "ship_prep", "kind": g["kind"], "id": g.get("id")})
@@ -954,6 +980,7 @@ def role_done(state, tok, *, status, data=None):
 
 
 STOP_PARKS = ("check_failed", "check_hung", "outside_ownership", "test_edited", "head_moved",
+              "obligation_armed",
               "in_place_moved",
               "default_branch", "foreign_change", "irreversible", "worktree_missing")
 
@@ -1031,12 +1058,48 @@ def repo_last(state):
 
 
 def _after_repo_ship(state):
-    """A repo shipped and slices remain: the next slice's plan card (P6-01); a slice
-    that waits for a provider's release goes to awaiting_external first (P6-05)."""
+    """A repo shipped and slices remain: the next slice's plan card (P6-01); when a
+    later slice waits for this repo's release, awaiting_external and the release card
+    first (P6-05)."""
+    mine = {k for k, v in (state.get("slice_repo") or {}).items() if v == state.get("repo")}
+    waits = any(set(str(x) for x in deps) & mine for k, deps in (state.get("depends") or {}).items()
+                if int(k) > state["slice"])
+    if waits:
+        moved = event("awaiting", {"repo": state["repo"], "commit": (state.get("shipped") or {}).get("commit"),
+                                   "stage": "awaiting_external"})
+        return [moved] + _enter(apply(_copy(state), moved), "awaiting_external")
+    return _open_next_slice(state)
+
+
+def _open_next_slice(state):
     nxt = state["slice"] + 1
     opened = event("slice_opened", {"slice": nxt, "stage": "design"})
     after = apply(_copy(state), opened)
     return [opened] + _approval_card(after)
+
+
+def release_seen(state, *, how):
+    """6.2: a fetch shows the release landed (ancestry, patch-id or tree): the pending
+    release card is answered for the operator as Released."""
+    _require_stage(state, "awaiting_external")
+    out = []
+    if (state["cards"].get("release") or {}).get("status") in ("issued", "shown"):
+        out.append(event("card_voided", {"gate": "release", "why": "release seen: %s" % how}))
+    out.append(event("release_confirmed", {"repo": state["repo"], "how": how, "by": "fetch"}))
+    after = state
+    for e in out:
+        after = apply(_copy(after), e)
+    return out + _open_next_slice(after)
+
+
+def _on_release(state, option):
+    if option == "Park":
+        return park(state, "operator_stop")
+    passed = event("gate_passed", {"gate": "release", "option": option})
+    conf = event("release_confirmed", {"repo": state["repo"], "how": "operator",
+                                       "pin": option == "Released"})
+    after = apply(apply(_copy(state), passed), conf)
+    return [passed, conf] + _open_next_slice(after)
 
 
 def _ship_unpark(state):
@@ -1537,6 +1600,7 @@ def _feature_next(state, kind, data):
         return _approval_card(state)  # nothing to ask: straight to approval
     if kind in DESIGN_KINDS and data.get("plan"):  # the tasks per slice, from tasks.jsonl
         rec = event("plan_recorded", {"plan": data["plan"], "consumes": data.get("consumes") or {},
+                                      "obligations": data.get("obligations") or [],
                                       "slice_repo": data.get("slice_repo") or {},
                                       "depends": data.get("depends") or {}})
         state = apply(_copy(state), rec)
@@ -1765,8 +1829,11 @@ def _on_plan(state, option):
     if ans.startswith("Here, on ") and stage == "prepare":
         here.append(event("mode_set", {"repo": state.get("repo"), "mode": "in_place",
                                        "in_place_branch": ans[len("Here, on "):].strip()}))
-    out = here + [event("gate_passed", {"gate": "plan", "option": option, "approved": approved,
-                                        "stage": stage}),
+    acks = [event("obligations_acknowledged", {"note": state.get("migration_note"),
+                                               "count": len(state.get("obligations") or [])})] \
+        if any(not o.get("acknowledged") for o in state.get("obligations") or []) else []
+    out = here + acks + [event("gate_passed", {"gate": "plan", "option": option, "approved": approved,
+                                               "stage": stage}),
            event("grant_given", {"kind": GRANTS[option], "slice": state["slice"],
                                  "id": "g%d" % (state.get("grants", 0) + 1)})]
     after = state
@@ -1813,7 +1880,7 @@ def _on_ship(state, option):
 
 
 ON_ANSWER.update(challenge=_on_challenge, spec=_on_spec, plan=_on_plan, slice=_on_slice,
-                 ship=_on_ship)
+                 ship=_on_ship, release=_on_release)
 
 
 # --- next action ----------------------------------------------------------------

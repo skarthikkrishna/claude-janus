@@ -1,0 +1,106 @@
+"""P6-04: obligations. Predicted at design ingest for a provider with a consumer; the
+plan card acknowledges them with the migration note; an acknowledged change does not
+stop the grant; a change beyond it parks; converge discharges by consumer search,
+listing hits; unknown fan-out is never discharged by search."""
+import json
+
+from janus import checks, compat, graph, machine
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git
+from tests.replay.test_multirepo import TwoRepos
+
+LIB = {"README.md": "# lib\n", "pyproject.toml": '[project]\nname = "acme-lib"\n',
+       "src/lib.py": "def greet(name):\n    return 'hi ' + name\n", ".gitignore": "x\n",
+       "package.json": json.dumps({"name": "lib", "private": True})}
+APP = {"README.md": "# app\n", "requirements.txt": "acme-lib\n",
+       "src/app.py": "from lib import greet\nprint(greet('x'))\n", ".gitignore": "x\n",
+       "package.json": json.dumps({"name": "app", "private": True})}
+
+
+class Obligations(TwoRepos):
+    def setUp(self):
+        super().setUp()
+        for name, files in (("lib", LIB), ("app", APP)):
+            co = self.ws.repos[name].checkout
+            for p, t in files.items():
+                (co / p).parent.mkdir(parents=True, exist_ok=True)
+                (co / p).write_text(t)
+            git(self.ws.env_git, co, "add", "-A")
+            git(self.ws.env_git, co, "commit", "-qm", "fixture")
+            git(self.ws.env_git, co, "push", "-q", "origin", "main")
+            git(self.ws.env_git, co, "fetch", "-q", "origin")
+        self.before = self.ws.inventory()
+
+    def to_build(self, preset="Prototype", grant="Approve and run this slice", note=None):
+        self.prompt("/janus change lib's greeting")
+        self.card("Register these")
+        for r in ("app", "lib"):
+            checks.stage(self.home, r, [checks.make(r, "test", ["node", "-e", "process.exit(0)"])])
+            checks.approve(self.home, r, checks.proposal_hash(self.home, r))
+        self.prompt("set repo: lib")
+        self.card("Feature", Preset=preset, Delegation="Ask me")
+        self.role("planner", {"spec.md": "# Greeting\n\nLouder.\n\nR1: greet shouts.\n"})
+        if preset == "Standard":
+            self.role("reviewer", {"items.json": "[]"})
+        self.card("Approve")
+        blob = git(self.ws.env_git, self.ws.repos["lib"].checkout, "rev-parse", "origin/main:src/lib.py").strip()
+        self.role("cartographer", {"style.md": "- plain functions [src/lib.py@%s]\n" % blob[:12]})
+        tasks = [{"id": "t01", "slice": 1, "title": "shout", "requirement_ids": ["R1"],
+                  "owns": ["src/lib.py"], "checks": ["test"]}]
+        self.role("planner", {"design.md": "One task.\n",
+                              "slices.json": json.dumps([{"n": 1, "repo": "lib", "title": "lib"}]),
+                              "tasks.jsonl": "".join(json.dumps(t) + "\n" for t in tasks)})
+        if preset == "Standard":
+            self.role("reviewer", {"items.json": "[]"})
+        st = self.st()
+        self.assertEqual([(o["task"], o["files"], o["consumers"]) for o in st["obligations"]],
+                         [("t01", ["src/lib.py"], ["app"])])
+        if note:
+            self.prompt("set note: %s" % note)
+        card, _ = self.card(grant)
+        self.assertIn("Compatibility: t01 changes exported surface in lib", card["questions"][0]["question"])
+        self.prepare()
+        return self.home.worktree(self.st()["slug"], "lib")
+
+    def build(self, wt, text):
+        b = self.agent("builder")
+        b.take()
+        b.edit(wt / "src" / "lib.py", text)
+        b.done()
+
+    def test_acknowledged_change_passes_and_converge_lists_consumer_hits(self):
+        wt = self.to_build(preset="Standard", note="app must pass loud=True")
+        self.assertTrue(all(o["acknowledged"] for o in self.st()["obligations"]))
+        self.assertEqual(self.st()["migration_note"], "app must pass loud=True")
+        self.build(wt, "def greet(name, loud):\n    return 'HI ' + name\n")
+        st = self.st()
+        self.assertIsNone(st["park"])                                       # the grant goes on
+        checked = [e["data"] for e in self.L().events() if e["ev"] == "obligation_checked"]
+        self.assertEqual(checked[-1]["inside"], {"src/lib.py": ["greet"]})
+        j = self.agent("judge")
+        j.take()
+        j.put("status.json", json.dumps({"status": "approve", "note": "ok"}))
+        self.r.feed(self.b.subagent_stop(*j.ids))
+        self.role("reviewer", {"findings.json": "[]"})                       # converge
+        st = self.st()
+        self.assertEqual(st["discharges"]["lib/1"], {"app": ["src/app.py:1:from lib import greet",
+                                                             "src/app.py:2:print(greet('x'))"]})
+        card, _ = self.card("Park")
+        self.assertIn("consumers still use changed names", card["questions"][0]["question"])
+
+    def test_a_change_beyond_the_acknowledged_parks(self):
+        wt = self.to_build()
+        # what a later design delta would bring: obligations not yet acknowledged
+        from janus import ledger
+        self.L().transact(lambda s: [ledger.event("plan_recorded", {
+            "plan": s["plan"], "obligations": [dict(o, acknowledged=False) for o in s["obligations"]]})])
+        self.build(wt, "def welcome(name):\n    return name\n")
+        self.assertEqual(self.st()["park"]["reason"], "obligation_armed")
+
+    def test_unknown_fanout_is_never_discharged_by_search(self):
+        self.to_build()
+        st = self.st()
+        from janus import store
+        ws = store.read_json(self.home.workspace_json, "workspace")
+        ws["repos"] = [dict(r, external_consumers=True) if r["id"] == "lib" else r for r in ws["repos"]]
+        store.write_json(self.home.workspace_json, "workspace", ws)
+        self.assertIsNone(compat.discharge(self.home, st, "lib", ["greet"]))

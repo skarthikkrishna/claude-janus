@@ -888,3 +888,49 @@ def _archive(environ, home, st, lease, sid, lines):
 def _unbind(environ, sid, lease):
     from janus import intake
     intake._set_lease(environ, sid, lease, feature=None)
+
+
+def release_check(environ, lease, sid):
+    """6.2, P6-05: in awaiting_external, has the shipped provider commit reached the
+    provider's base ref? By ancestry (a merge or fast-forward), by patch-id (a rebase
+    merge, `git cherry`), or by tree (a squash merge of exactly that change). Starts a
+    background fetch of the provider first (never waits). Returns a line, or None."""
+    if not lease.get("feature"):
+        return None
+    home = session.home_of(lease, environ)
+    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid, actor="main")
+    st = L.view().state
+    if st.get("stage") != "awaiting_external" or st.get("park") or not st.get("awaiting"):
+        return None
+    try:
+        fetch.start_all(home, lease.get("workspace"), [st["repo"]], environ=environ)
+    except Exception:
+        pass
+    try:
+        from janus import workspace
+        c = stop.repo_context(home, st)
+        ws = store.read_json(home.workspace_json, "workspace") or {}
+        rec = next(r for r in ws["repos"] if r["id"] == st["repo"])
+        base = gitx.rev(c["checkout"], workspace.base_ref(rec))
+        commit = st["awaiting"].get("commit")
+        if not base or not commit:
+            return None
+        how = None
+        if gitx.ok(["merge-base", "--is-ancestor", commit, base], c["checkout"]):
+            how = "ancestry"
+        else:
+            cherry = gitx.run(["cherry", base, commit], c["checkout"], check=False)
+            if cherry.strip() and all(l.startswith("-") for l in cherry.splitlines() if l.strip()):
+                how = "patch-id"
+            else:
+                tree = gitx.rev(c["checkout"], commit + "^{tree}")
+                recent = gitx.run(["log", "-n", "50", "--format=%T", base], c["checkout"], check=False)
+                if tree and tree in recent.split():
+                    how = "tree"
+        if how is None:
+            return None
+        L.transact(lambda s: machine.release_seen(s, how=how) if s.get("stage") == "awaiting_external"
+                   else None)
+        return "the provider release of %s is on its base (%s)" % (st["repo"], how)
+    except (gitx.GitError, StopIteration, KeyError, machine.Refused):
+        return None

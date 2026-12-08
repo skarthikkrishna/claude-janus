@@ -79,7 +79,8 @@ def _bound_prompt(payload, ctx):
             return routed
     if not prompt.startswith("<"):  # platform-wrapped prompts stage and re-ask nothing
         from janus import ship
-        seen = ship.detect(ctx.environ, lease, sid)  # 17.4: a commit on the feature branch
+        seen = ship.detect(ctx.environ, lease, sid) or \
+            ship.release_check(ctx.environ, lease, sid)  # 17.4; 6.2 provider released
         said = intake.handle_set(ctx.environ, lease, sid, prompt) or \
             intake.handle_note(ctx.environ, lease, sid, prompt)
         if said is None and seen is None:

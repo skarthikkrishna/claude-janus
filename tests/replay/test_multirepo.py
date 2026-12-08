@@ -4,7 +4,7 @@ builder that changes the feature's other work tree is caught by reconciliation."
 import json
 import os
 
-from janus import checks
+from janus import checks, machine
 from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git
 from tests.replay.test_slices import Agent
 from tests.replay.test_small_path import Base, FILES
@@ -89,3 +89,98 @@ class TwoRepos(Base):
         b.put("status.json", json.dumps({"status": "done", "note": "ok"}))
         self.r.feed(self.b.subagent_stop(*b.ids))
         self.assertEqual(self.st()["park"]["reason"], "foreign_change")
+
+
+class ProviderFirst(TwoRepos):
+    """P6-05: a consumer slice waits in awaiting_external for the provider's release."""
+
+    def to_awaiting(self):
+        self.prompt("/janus make lib and app say bye")
+        self.card("Register these")
+        for r in ("app", "lib"):
+            checks.stage(self.home, r, [checks.make(r, "test", ["node", "-e", "process.exit(0)"])])
+            checks.approve(self.home, r, checks.proposal_hash(self.home, r))
+        self.prompt("set repo: lib")
+        self.card("Feature", Preset="Prototype", Delegation="Ask me")
+        self.role("planner", {"spec.md": "# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n"})
+        self.card("Approve")
+        blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
+        self.role("cartographer", {"style.md": "- strings [src/app.py@%s]\n" % blob[:12]})
+        tasks = [{"id": "t01", "slice": 1, "title": "lib bye", "requirement_ids": ["R1"],
+                  "owns": ["src/app.py"], "checks": ["test"]},
+                 {"id": "t02", "slice": 2, "title": "app bye", "requirement_ids": ["R2"],
+                  "owns": ["src/app.py"], "checks": ["test"]}]
+        self.role("planner", {"design.md": "Lib first.\n",
+                              "slices.json": json.dumps([{"n": 1, "repo": "lib", "title": "lib"},
+                                                         {"n": 2, "repo": "app", "title": "app",
+                                                          "depends_on_release_of": [1]}]),
+                              "tasks.jsonl": "".join(json.dumps(t) + "\n" for t in tasks)})
+        self.card("Approve and run this slice")
+        self.prepare()
+        self.lib_wt = self.home.worktree(self.st()["slug"], "lib")
+        b = self.agent("builder")
+        b.take()
+        b.edit(self.lib_wt / "src" / "app.py", "def greet():\n    return 'bye'\n")
+        b.done()
+        self.card("Approve")
+        git(self.ws.env_git, self.lib_wt, "add", "-A")
+        git(self.ws.env_git, self.lib_wt, "commit", "-qm", "lib says bye")
+        self.shipped = git(self.ws.env_git, self.lib_wt, "rev-parse", "HEAD").strip()
+        card_out = self.prompt("committed")
+        st = self.st()
+        self.assertEqual(st["stage"], "awaiting_external")
+        self.assertEqual(machine.current_gate(st), "release")                # issued at once
+        self.assertEqual(st["cards"]["release"]["status"], "issued")
+        self.lib = self.ws.repos["lib"].checkout
+        return st
+
+    def land(self, how):
+        """What a merge on the provider's remote looks like after janus's fetch."""
+        base = git(self.ws.env_git, self.lib, "rev-parse", "origin/main").strip()
+        if how == "merge":
+            target = self.shipped
+        else:
+            git(self.ws.env_git, self.lib, "checkout", "-q", "--detach", base)
+            if how == "rebase":
+                (self.lib / "NOTES").write_text("someone else's change\n")
+                git(self.ws.env_git, self.lib, "add", "NOTES")
+                git(self.ws.env_git, self.lib, "commit", "-qm", "unrelated")
+                git(self.ws.env_git, self.lib, "cherry-pick", self.shipped)
+            else:  # squash: one commit with exactly the change's tree
+                git(self.ws.env_git, self.lib, "read-tree", "-u", "--reset", self.shipped + "^{tree}")
+                git(self.ws.env_git, self.lib, "commit", "-qm", "squashed")
+            target = git(self.ws.env_git, self.lib, "rev-parse", "HEAD").strip()
+            git(self.ws.env_git, self.lib, "checkout", "-q", "main")
+        git(self.ws.env_git, self.lib, "push", "-q", "origin", "%s:refs/heads/main" % target)
+
+    def test_consumer_waits_and_each_merge_kind_confirms_without_a_click(self):
+        for how in ("merge", "squash", "rebase"):
+            with self.subTest(how=how):
+                self.setUp()
+                st = self.to_awaiting()
+                self.assertIsNone(st["authorised"])                            # nothing builds yet
+                # the operator pushes the shipped provider branch: no park (ship record is set)
+                git(self.ws.env_git, self.lib_wt, "push", "-q", "origin", "HEAD:refs/heads/feature/x")
+                self.land(how)
+                git(self.ws.env_git, self.lib, "fetch", "-q", "origin")       # janus's fetch
+                self.prompt("anything new?")
+                st = self.st()
+                self.assertIsNone(st["park"])
+                self.assertEqual((st["stage"], st["slice"], st["repo"]), ("design", 2, "app"))
+                self.assertIn(st["released"]["lib"]["how"],
+                              {"merge": ("ancestry",), "squash": ("tree", "patch-id"),  # one commit
+                               "rebase": ("patch-id",)}[how])
+
+    def test_released_answer_then_the_consumer_base_from_a_later_fetch(self):
+        self.to_awaiting()
+        self.card("Released")
+        st = self.st()
+        self.assertEqual((st["stage"], st["repo"]), ("design", "app"))
+        released_at = st["released"]["lib"]["at"]
+        self.card("Approve and run this slice")
+        self.prepare()                                                         # the wait point
+        from janus import fetch
+        res = fetch.read_result(self.home, "app")
+        import datetime
+        at = datetime.datetime.fromisoformat(released_at.replace("Z", "+00:00")).timestamp()
+        self.assertGreaterEqual(res.get("finished") or 0, at - 1)  # ledger stamps are to the second
