@@ -182,10 +182,6 @@ def next_feature_id(home):
 def on_intake(environ, home, lease, option, answers, sid, rec):
     d = rec.get("detail") or {}
     text, repo = d.get("text", ""), d.get("repo")
-    if option == "Feature":
-        issue_intake(environ, home, text, sid, repo=repo,
-                     note="The feature path arrives in a later version; choose Small fix.")
-        return "the feature path is not available yet; the intake card is re-issued"
     if repo is None or repo not in registered(home):
         issue_intake(environ, home, text, sid)
         return "no repo named; the intake card is re-issued"
@@ -193,6 +189,8 @@ def on_intake(environ, home, lease, option, answers, sid, rec):
         issue_intake(environ, home, text, sid, repo=repo,
                      note="%s is missing on this machine; set path: first." % repo)
         return "%s is missing" % repo
+    if option == "Feature":
+        return _start_feature(environ, home, lease, answers, sid, text, repo)
     from janus import provision
     slug = slug_for(home, text)
     branch, r = provision.branch_for(home, repo, slug)
@@ -226,6 +224,30 @@ def on_intake(environ, home, lease, option, answers, sid, rec):
     from janus import fetch
     fetch.start_all(home, lease.get("workspace"), [repo], environ=environ)
     return "feature %s created" % slug
+
+
+def _start_feature(environ, home, lease, answers, sid, text, repo):
+    """`Feature` (6.2): the feature is created at `spec` and the planner's order is
+    authorised. Its repos enter build only after the plan card (17.3), so nothing is
+    prepared here; the base is read from the repo's base ref until then."""
+    slug = slug_for(home, text)
+    fid = next_feature_id(home)
+    preset = (answers.get("Preset") or "Standard").lower()
+    if preset not in ("standard", "prototype", "strict"):
+        preset = "standard"
+    delegation = answers.get("Delegation") or "Ask me"
+    fp = home.feature(slug)
+    L = ledger.Ledger(fp, fold=machine.FOLD, session=sid, actor="main")
+    L.transact(lambda s: machine.intake_feature(s, feature_id=fid, slug=slug, repo=repo,
+                                                text=text, preset=preset, delegation=delegation))
+    store.write_json(fp.dir / "feature.json", "feature", {
+        "id": fid, "slug": slug, "size": "feature", "preset": preset, "repos": {},
+        "delegation": {"standing": [] if delegation == "Ask me" else ["reversible"]}})
+    L.transact(lambda s: ledger.event("bound", {"by": "intake"}))
+    _set_lease(environ, sid, lease, feature=slug, intake=None)
+    from janus import fetch
+    fetch.start_all(home, lease.get("workspace"), [repo], environ=environ)
+    return "feature %s created; the planner writes the spec" % slug
 
 
 def record_repo(home, slug, repo, **fields):

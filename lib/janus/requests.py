@@ -8,7 +8,8 @@ import time
 
 from janus import paths, store
 
-VERBS = ("order", "prepare", "commit", "ship", "clean", "leave", "recover", "restore")
+VERBS = ("order", "prepare", "commit", "ship", "clean", "leave", "recover", "restore",
+         "grep", "show")
 ARG = re.compile(r"^[A-Za-z0-9_.:/=-]+$")
 # One `janus` command line and nothing else: literal spaces only (no tab, CR or
 # newline, which a shell treats as a separator), words from a charset with no shell
@@ -31,10 +32,11 @@ HANDLERS = {}
 
 
 def _builtin():
-    from janus import orders, prepare, recover, ship
+    from janus import orders, planning, prepare, recover, ship
     return {"order": orders.request, "recover": recover.request, "prepare": prepare.request,
             "commit": ship.commit_request, "ship": ship.ship_request, "clean": ship.clean_request,
-            "restore": recover.restore_request}
+            "restore": recover.restore_request, "grep": planning.grep_request,
+            "show": planning.show_request}
 
 
 def handler_for(verb):

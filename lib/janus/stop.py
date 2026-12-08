@@ -384,6 +384,12 @@ def draft_context(home, state, order=None):
 
     ctx = {"repo_ids": set(recs), "exists_in": exists_in, "checks_of": checks_of,
            "unreadable": unreadable}
+    try:  # a design's tasks name requirements the approved spec has
+        from janus import drafts
+        text = home.feature(state["slug"]).spec.read_text(encoding="utf-8")
+        ctx["requirement_ids"] = [m.group(1) for m in map(drafts.REQ_LINE.match, text.splitlines()) if m]
+    except (OSError, KeyError, TypeError):
+        pass
     krepo = (order or {}).get("repo") or state.get("repo")
     kr = reader(krepo) if krepo in recs else None
     if kr:
@@ -437,7 +443,22 @@ def role_run(environ, home, L, tok, payload, role):
             kdir = home.knowledge(order.get("repo") or st["repo"]) if kind == "knowledge" else None
             data = drafts.ingest(kind, files, feature_dir=fp.dir, knowledge_dir=kdir)
             L.transact(lambda s: ledger.event("artifact_ingested", dict(data, token=tok)))
+        out = {k: doc[k] for k in ("note", "evidence") if k in doc}
+        if kind in ("design", "design_delta"):  # 6.2: the first design sizes the feature
+            out.update(design_size(home.feature(st["slug"]).dir))
+        return finish(doc["status"], out)
     return finish(doc["status"], {k: doc[k] for k in ("note", "evidence") if k in doc})
+
+
+def design_size(fdir):
+    """{"tasks": n, "repos": m} from the ingested design."""
+    from janus import slices as slices_mod
+    try:
+        tasks, _ = slices_mod.parse_tasks((fdir / "tasks.jsonl").read_text(encoding="utf-8"))
+        sl = json.loads((fdir / "slices.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {"tasks": len(tasks), "repos": len({s.get("repo") for s in sl if isinstance(s, dict)})}
 
 
 def judge_verdict(environ, home, L, tok, doc):

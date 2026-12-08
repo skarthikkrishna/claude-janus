@@ -79,6 +79,14 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
         spec["cpt"] = compiler.chars_per_token(prof["model"], prof)
     if t["role"] == "judge":
         spec.update(_judge_spec(home, state, tok, task))
+    elif t["role"] == "planner":
+        from janus import planning
+        kind = (state["orders"].get(tok) or {}).get("kind") or "spec"
+        spec.update(planning.planner_spec(home, state, tok, kind, draft_dir(home, tok),
+                                          home.feature(state["slug"]).dir),
+                    previous=None, owns=[], new=[])
+        if state.get("stage") in machine.F_STAGES:  # no work tree before the plan card
+            spec["worktree"] = "none yet; read code at the base with janus show / janus grep"
     try:
         return compiler.compile_order(spec)
     except compiler.CompileError as e:
@@ -110,7 +118,9 @@ def release_parks(home, state, worktree):
     from janus import cards, workspace
     if workspace.repo_status(home).get(state["repo"]) != "ok":
         return "repo_missing", {"text": "repo %s is missing from its recorded path" % state["repo"]}
-    if not (worktree / ".git").exists():
+    # before the plan card a feature has no work tree: its planner and reviewer read
+    # code at the base through `janus show` / `janus grep` (P3-02)
+    if state.get("stage") not in machine.F_STAGES and not (worktree / ".git").exists():
         return "worktree_missing", {"text": "work tree %s does not exist" % worktree}
     from janus import meter
     g = meter.gate(home)

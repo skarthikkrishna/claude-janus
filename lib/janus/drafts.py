@@ -88,12 +88,21 @@ def _read(draft, name):
         raise NotText("%s is not UTF-8 text" % name)
 
 
+SPEC_CAPS = {"lines": 250, "requirements": 40}  # [assumed] P3-02; one cap for M and L
+
+
 def validate_spec(draft, ctx):
     text = _read(draft, "spec.md")
     if text is None or not text.strip():
         return {}, ["spec.md is missing or empty"]
     ids = [m.group(1) for m in map(REQ_LINE.match, text.splitlines()) if m]
     out = []
+    n = len(text.splitlines())
+    if n > SPEC_CAPS["lines"]:
+        out.append("spec.md has %d lines, over the cap of %d: cut it down" % (n, SPEC_CAPS["lines"]))
+    if len(set(ids)) > SPEC_CAPS["requirements"]:
+        out.append("spec.md has %d requirements, over the cap of %d: merge or move some out of "
+                   "scope" % (len(set(ids)), SPEC_CAPS["requirements"]))
     if not ids:
         out.append("spec.md has no requirement lines (`R1: ...`)")
     dup = sorted({i for i in ids if ids.count(i) > 1})
@@ -176,7 +185,8 @@ def validate_knowledge(draft, ctx):
     return files, out
 
 
-VALIDATORS = {"spec": validate_spec, "design": validate_design, "knowledge": validate_knowledge}
+VALIDATORS = {"spec": validate_spec, "design": validate_design, "knowledge": validate_knowledge,
+              "spec_delta": validate_spec, "design_delta": validate_design}
 
 
 def validate(kind, draft, ctx=None):
