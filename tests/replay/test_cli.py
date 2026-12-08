@@ -141,7 +141,7 @@ class RequestVerbTest(Base):
         out = self.r.feed(self.b.pre_tool("Bash", {"command": "janus restore fix p1",
                                                    "description": "x"}))
         self.assertTrue(out.denied)
-        self.assertIn("not available", out.stderr)  # restore arrives with in-place mode
+        self.assertIn("no rollback point", out.stderr)  # restore exists since P2-12
         out = self.r.feed(self.b.pre_tool("Bash", {"command": "janus commit fix app",
                                                    "description": "x"}))
         self.assertTrue(out.denied)

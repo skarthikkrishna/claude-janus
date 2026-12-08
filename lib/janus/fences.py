@@ -15,7 +15,7 @@ Not yet: the hook-counted turn cap (P1-19), in-place extras (P2-12).
 import os
 import re
 
-from janus import hostos, ledger, machine, orders, paths, requests, session, store
+from janus import hostos, ledger, machine, orders, paths, provision, requests, session, store
 from janus.hook.decision import Decision
 
 D13_WORDS = ("push", "commit", "gh", "remote", "fetch", "pull")
@@ -101,7 +101,7 @@ def check(payload, ctx, lease):
 
     role = orders.parse_token(tok)["role"]
     draft = orders.draft_dir(home, tok)
-    worktree = home.worktree(lease["feature"], st["repo"])
+    worktree = provision.workdir(home, st)
     if count_turn(home, tok) > TURN_CAPS[role]:
         p = _target(payload, WRITE_TOOLS.get(tool, "file_path")) if tool in WRITE_TOOLS else None
         if p and paths.same_path(p, draft / "status.json"):
@@ -114,9 +114,18 @@ def check(payload, ctx, lease):
 
 def _builder(payload, tool, ti, home, lease, st, worktree, draft):
     owns, new = ["."], []  # S task: owns "." (6.1); planned tasks bring their own (P2)
+    here = provision.in_place(st)
     if tool in WRITE_TOOLS:
         p = _target(payload, WRITE_TOOLS[tool])
-        if p and (paths.is_within(p, draft) or _within_scope(p, worktree, owns, new)):
+        if p and paths.is_within(p, draft):
+            return Decision.allow()
+        if p and _within_scope(p, worktree, owns, new):
+            if here:  # 11: ownership in place is what the builder wrote
+                from janus import inplace
+                rel = os.path.relpath(paths.real(p), paths.real(worktree)).replace(os.sep, "/")
+                if rel in inplace.excluded(home, st):
+                    return Decision.deny("janus: %s is the operator's (excluded); leave it." % rel)
+                inplace.record(home, st, [rel])
             return Decision.allow()
         return Decision.deny("janus: %s is outside this task. You may edit under %s, and write "
                              "status.json under %s." % (p, worktree, draft))
@@ -130,6 +139,13 @@ def _builder(payload, tool, ti, home, lease, st, worktree, draft):
         if m:
             return Decision.deny("janus: `%s` is not allowed for a builder: janus commits and "
                                  "talks to remotes, never an agent." % m.group(1))
+        if here:
+            from janus import inplace
+            m = inplace.DENY.search(cmd[len(prefix):])
+            if m:
+                return Decision.deny("janus: `%s` is not allowed here: this is the operator's "
+                                     "checkout, and only janus may undo or move files in it."
+                                     % m.group(1))
         return Decision.allow()
     if tool in READ_TOOLS:
         p = _target(payload, READ_TOOLS[tool])

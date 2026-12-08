@@ -60,7 +60,9 @@ def _prepare(environ, home, L, st, lease):
         L.transact(lambda s: machine.prepared(s, repo=repo_id, ok=False, reason="env_blocked",
                                               detail={"text": str(e)}))
         return _out(L, "janus: %s" % e)
-    if repo_id not in st.get("bases", {}):
+    if provision.in_place(st):
+        base = None  # 17.2: the operator's branch HEAD, taken by provision
+    elif repo_id not in st.get("bases", {}):
         spec = fetch.repo_specs(home).get(repo_id)
         if spec is not None and spec.enabled:
             res = fetch.wait(home, lease.get("workspace"), [spec], environ=environ)[repo_id]
@@ -89,12 +91,19 @@ def _prepare(environ, home, L, st, lease):
     if after["stage"] == "build":
         branch, _ = provision.branch_for(home, repo_id, after["slug"])
         b = after["bases"].get(repo_id, {})
-        intake.record_repo(home, after["slug"], repo_id, mode="worktree",
-                           worktree=str(home.worktree(after["slug"], repo_id)), branch=branch,
-                           base_commit=b.get("commit"), base_fetched_at=b.get("fetched_at"),
-                           excluded=[])
-        lines.append("work tree %s on %s at %s" % (home.worktree(after["slug"], repo_id), branch,
-                                                   (b.get("commit") or "")[:12]))
+        if provision.in_place(after):
+            branch = after.get("in_place_branch")
+            intake.record_repo(home, after["slug"], repo_id, mode="in_place", branch=branch,
+                               base_commit=b.get("commit"), excluded=[])
+            lines.append("in place in %s on %s at %s" % (checkout, branch,
+                                                         (b.get("commit") or "")[:12]))
+        else:
+            intake.record_repo(home, after["slug"], repo_id, mode="worktree",
+                               worktree=str(home.worktree(after["slug"], repo_id)), branch=branch,
+                               base_commit=b.get("commit"), base_fetched_at=b.get("fetched_at"),
+                               excluded=[])
+            lines.append("work tree %s on %s at %s" % (home.worktree(after["slug"], repo_id),
+                                                       branch, (b.get("commit") or "")[:12]))
     return _out(L, "janus: prepared %s: %s" % (repo_id, "; ".join(lines) or "done"))
 
 

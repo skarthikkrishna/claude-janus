@@ -21,6 +21,7 @@ from janus import gitx
 PARK = {
     "worktree_missing": "worktree_missing",
     "default_branch": "default_branch",
+    "in_place_moved": "in_place_moved",
     "head_moved": "head_moved",
     "outside_ownership": "outside_ownership",
     "test_edited": "test_edited",
@@ -83,6 +84,9 @@ def judge(base, now, *, base_commit, branch, default_branch, remotes, diff,
         return [Verdict("worktree_missing")]
     if now["branch"] is None or now["branch"] == default_branch:
         out.append(Verdict("default_branch", {"branch": now["branch"]}))  # takes precedence (17.1)
+    elif mode == "in_place" and (now["branch"] != branch or now["head"] != base_commit):
+        out.append(Verdict("in_place_moved", {"branch": now["branch"], "head": now["head"],
+                                              "base": base_commit}))
     elif now["head"] != base_commit:
         out.append(Verdict("head_moved", {"head": now["head"], "base": base_commit}))
 
@@ -103,11 +107,12 @@ def judge(base, now, *, base_commit, branch, default_branch, remotes, diff,
     foreign = []
     own_ref = "refs/heads/%s" % branch
     for name in set(br["refs"]) | set(rr["refs"]):
-        if name in tracking or (name == own_ref and any(v.kind == "head_moved" for v in out)):
+        if name in tracking or (name == own_ref and (mode == "in_place" or any(
+                v.kind == "head_moved" for v in out))):
             continue
         if br["refs"].get(name) != rr["refs"].get(name):
             foreign.append(name)
-    if br["config"] != rr["config"] and not (watch_push and upstream):
+    if br["config"] != rr["config"] and not (watch_push and upstream) and mode != "in_place":
         foreign.append("config: branch.%s.* or remote.*" % branch)
     for p, t in now["others"].items():
         if base["others"].get(p) != t:

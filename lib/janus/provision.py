@@ -40,6 +40,58 @@ def checkout_of(home, repo):
     return p
 
 
+def in_place(state):
+    return (state or {}).get("mode") == "in_place"
+
+
+def workdir(home, state, repo=None):
+    """The work tree janus writes in: the main checkout in place (17.2), else the
+    feature's worktree under the state home."""
+    repo = repo or state["repo"]
+    if in_place(state):
+        from pathlib import Path
+        return Path(checkout_of(home, repo))
+    return home.worktree(state["slug"], repo)
+
+
+def in_place_eligible(home, repo):
+    """17.2: (branch, None) when in place may be offered for `repo`, else (None, why).
+    The checkout passes 17.1, its branch is not checked out by a janus worktree, it
+    is clean (ignored files aside), no other open feature is in place there, and the
+    base ref is known."""
+    from janus import workspace
+    try:
+        checkout = checkout_of(home, repo)
+    except ProvisionError as e:
+        return None, str(e)
+    ws = store.read_json(home.workspace_json, "workspace") or {}
+    r = next((x for x in ws.get("repos", []) if x["id"] == repo), None)
+    if r is None:
+        return None, "not registered"
+    branch = gitx.head_branch(checkout)
+    if branch is None or branch == r.get("default_branch"):
+        return None, "the checkout is on the default branch or detached"
+    wt_root = os.fspath(home.path / "wt")
+    listed = gitx.run(["worktree", "list", "--porcelain"], checkout).split("\n\n")
+    for block in listed:
+        if block.startswith("worktree " + wt_root) and ("branch refs/heads/" + branch) in block:
+            return None, "a janus worktree has %s checked out" % branch
+    if gitx.run(["status", "--porcelain"], checkout).strip():
+        return None, "uncommitted"
+    if not gitx.rev(checkout, workspace.base_ref(r)):
+        return None, "the base ref is not known"
+    fdir = home.path / "features"
+    for f in (fdir.glob("*/feature.json") if fdir.is_dir() else ()):
+        doc = store.read_json(f) or {}
+        rec = (doc.get("repos") or {}).get(repo) or {}
+        if rec.get("mode") == "in_place" and not doc.get("closed"):
+            from janus import ledger, machine
+            st = ledger.Ledger(home.feature(f.parent.name), fold=machine.FOLD).view().state
+            if st["stage"] not in machine.TERMINAL:
+                return None, "feature %s is already in place there" % f.parent.name
+    return branch, None
+
+
 def _copy_files(checkout, wt, names):
     copied = []
     for rel in names:
@@ -76,6 +128,8 @@ def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
     events appended by the final transition (prepared, or a park)."""
     st = L.view().state
     slug = st["slug"]
+    if in_place(st):
+        return _provision_in_place(environ, home, L, repo, st)
     try:
         branch, _ = branch_for(home, repo, slug)
         checkout = checkout_of(home, repo)
@@ -118,6 +172,40 @@ def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
                 return L.transact(lambda s: machine.prepared(
                     s, repo=repo, ok=False, reason="env_blocked",
                     detail={"text": "%s failed in the new work tree:\n%s" % (cid, excerpt)}))
+    except (ProvisionError, checks.CheckError, gitx.GitError) as e:
+        msg = str(e)
+        return L.transact(lambda s: machine.prepared(s, repo=repo, ok=False, reason="env_blocked",
+                                                     detail={"text": msg}))
+    ids = [c["id"] for c in checks.approved(home, repo)["checks"] if c["id"] != "setup"]
+    return L.transact(lambda s: machine.prepared(s, repo=repo, ok=True, check_ids=ids))
+
+
+def _provision_in_place(environ, home, L, repo, st):
+    """17.2: no worktree and no recipe. The base is the operator's branch HEAD now;
+    the checks run in the checkout. The first check proves the environment."""
+    try:
+        checkout = checkout_of(home, repo)
+        branch = gitx.head_branch(checkout)
+        if branch is None or branch != st.get("in_place_branch"):
+            raise ProvisionError("the checkout is on %s, not %s" % (branch, st.get("in_place_branch")))
+        head = gitx.rev(checkout, "HEAD")
+        if repo not in st.get("bases", {}):
+            L.transact(lambda s: ledger.event("base_taken", {"repo": repo, "mode": "in_place",
+                                                             "commit": head, "branch": branch}))
+        rec = checks.approved(home, repo)
+        cid = (checks.first_check(rec) or {}).get("id")
+        if cid:
+            tree = gitx.rev(checkout, "HEAD^{tree}")
+            ev = checks.run(home, repo, cid, checkout, tree=tree, environ=environ)
+            data = {k: ev[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree",
+                                       "log_hash")}
+            data["phase"] = "first"
+            L.transact(lambda s, data=data: ledger.event("check_run", data))
+            if ev["exit"] != 0 or ev["timed_out"]:
+                excerpt = checks.excerpt(ev)
+                return L.transact(lambda s: machine.prepared(
+                    s, repo=repo, ok=False, reason="env_blocked",
+                    detail={"text": "%s failed in your checkout:\n%s" % (cid, excerpt)}))
     except (ProvisionError, checks.CheckError, gitx.GitError) as e:
         msg = str(e)
         return L.transact(lambda s: machine.prepared(s, repo=repo, ok=False, reason="env_blocked",

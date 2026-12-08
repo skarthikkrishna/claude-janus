@@ -31,6 +31,11 @@ def _sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _workdir(home, state):
+    from janus import provision
+    return provision.workdir(home, state)
+
+
 def file_hash(path):
     try:
         with open(path, "rb") as f:
@@ -106,7 +111,7 @@ def _diff_artifacts(environ, home, state):
     """The work tree and the commit message as they are at show time: an edit to
     either before the answer voids the card."""
     from janus import fresh, gitx
-    wt = home.worktree(state["slug"], state["repo"])
+    wt = _workdir(home, state)
     msg = file_hash(home.ship_message(state["slug"], state["repo"]))
     try:
         return {"tree": fresh.snapshot_tree(home, state["slug"], state["repo"], wt), "message": msg}
@@ -150,7 +155,7 @@ def _hand_edit_artifacts(environ, home, state):
     from janus import fresh, gitx
     try:
         return {"tree": fresh.snapshot_tree(home, state["slug"], state["repo"],
-                                            home.worktree(state["slug"], state["repo"]))}
+                                            _workdir(home, state))}
     except (gitx.GitError, OSError):
         return {"tree": None}
 

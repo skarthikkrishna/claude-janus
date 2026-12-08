@@ -190,6 +190,22 @@ def park_option(environ, home, L, st):
             shutil.copyfile(src, home.feature(st["slug"]).dir / a["path"])
             L.transact(lambda s: ledger.event("artifact_restored", {"name": name, "path": a["path"]}))
         L.transact(lambda s: machine.recovered(s, choice))
+    elif choice in ("They are mine: leave them out", "Roll back those paths"):
+        from janus import inplace, provision
+        named = list((st["cards"]["park"].get("detail") or {}).get("paths") or st.get("foreign") or [])
+        if choice == "They are mine: leave them out":
+            inplace.exclude(home, st, named)
+        else:
+            point = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
+            L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx["repo"], "tree": point,
+                                                                 "why": choice}))
+            base = json.loads(stop.baseline_path(home, tok).read_text())
+            gitx.restore_paths(ctx["worktree"], ctx["objdir"], ctx["index"], base["tree"], named)
+        L.transact(lambda s: ledger.event("reconciled", {"phase": "foreign", "foreign": []}))
+        if st["authorised"]:
+            L.transact(lambda s: machine.recovered(s, choice))
+        else:
+            L.transact(lambda s: machine.retry_builder(s, note="foreign paths settled"))
     else:
         accept = _accepted_paths(L, tok) if choice == "Accept the paths into this task" else ()
         if accept:
@@ -217,3 +233,55 @@ def keep_approved(home, slug, name, src):
 
 def provision_wt(home, st, ctx):
     gitx.worktree_readd(ctx["checkout"], ctx["worktree"], ctx["branch"])
+
+
+# --- `janus restore <feature> <point>` (11; P2-12) -----------------------------------
+
+RESTORE_GATE, RESTORE_LABELS = "restore", ("Restore", "Not now")
+
+
+def restore_request(payload, ctx, args):
+    """Raises a confirm card naming the paths that differ between rollback point
+    `<point>` (a tree id or its prefix) and the work tree now; once `Restore` is
+    answered, the next `janus restore` puts those paths back as they were."""
+    lease = session.read_lease(ctx.plugin_data, payload.get("session_id"))
+    if payload.get("agent_id"):
+        return Decision.deny("janus: only the main session runs `janus restore`."), ""
+    if not lease or not lease.get("feature") or len(args) != 2 or args[0] != lease["feature"]:
+        return Decision.deny("janus: usage `janus restore <bound feature> <rollback point>`."), ""
+    home = session.home_of(lease, ctx.environ)
+    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+                      session=payload.get("session_id"))
+    st = L.view().state
+    if machine.live_orders(st):
+        return Decision.deny("janus: an order is live; wait for the agent."), ""
+    points = [e["data"] for e in L.events() if e["ev"] == "rollback_point"
+              and (e["data"].get("tree") or "").startswith(args[1]) and len(args[1]) >= 7]
+    if not points:
+        return Decision.deny("janus: no rollback point %s in this feature." % args[1]), ""
+    tree = points[-1]["tree"]
+    ctx_ = stop.repo_context(home, st)
+    from janus import fresh
+    c = st["cards"].get(RESTORE_GATE) or {}
+    d = c.get("detail") or {}
+    done = any(e["ev"] == "artifact_restored" and e["data"].get("tree") == tree and
+               e["seq"] > c.get("seq", 0) for e in L.events())
+    if c.get("status") == "passed" and c.get("option") == RESTORE_LABELS[0] and d.get("tree") == tree \
+            and not done:
+        now = fresh.snapshot_tree(home, st["slug"], ctx_["repo"], ctx_["worktree"])
+        L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx_["repo"], "tree": now,
+                                                             "why": "restore"}))
+        gitx.restore_paths(ctx_["worktree"], ctx_["objdir"], ctx_["index"], tree, d["paths"])
+        L.transact(lambda s: ledger.event("artifact_restored", {"tree": tree, "paths": d["paths"]}))
+        return Decision(), ("janus: restored %s from %s (rollback point %s kept)\n"
+                            % (", ".join(d["paths"]), tree[:12], now[:12]))
+    now = fresh.snapshot_tree(home, st["slug"], ctx_["repo"], ctx_["worktree"])
+    changed = [p for _, p in gitx.diff_names(ctx_["worktree"], ctx_["objdir"], ctx_["index"],
+                                             tree, now)]
+    if not changed:
+        return Decision(), "janus: the work tree already matches %s.\n" % tree[:12]
+    text = "Put these paths back as they were at rollback point %s? %s" % (
+        tree[:12], ", ".join(changed[:12]) + (" …" if len(changed) > 12 else ""))
+    L.transact(lambda s: machine.issue_card(s, RESTORE_GATE, kind="confirm", labels=RESTORE_LABELS,
+                                            detail={"text": text, "tree": tree, "paths": changed}))
+    return Decision(), "janus: a restore card is pending: call AskUserQuestion.\n"

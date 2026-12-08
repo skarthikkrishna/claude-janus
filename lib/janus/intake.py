@@ -127,6 +127,14 @@ def issue_intake(environ, home, text, sid=None, *, repo=None, note=None):
     detail = {"text": text, "repo": repo}
     if note:
         detail["note"] = note
+    if repo is not None:
+        from janus import provision
+        branch, why = provision.in_place_eligible(home, repo)
+        if branch:
+            detail["in_place_branch"] = branch
+        elif why == "uncommitted":
+            detail["note"] = ((detail.get("note") or "") + " %s has uncommitted changes, so a "
+                              "worktree will be used." % repo).strip()
     if repo is None:
         detail["note"] = ((note + " ") if note else "") + \
             "Name the repo: set repo: <id> (one of %s)." % ", ".join(registered(home))
@@ -200,9 +208,15 @@ def on_intake(environ, home, lease, option, answers, sid, rec):
     approved = checks.approved(home, repo) if checks.has_approved(home, repo) else None
     fp = home.feature(slug)
     L = ledger.Ledger(fp, fold=machine.FOLD, session=sid, actor="main")
+    here = d.get("in_place_branch") and (answers.get("Where") or "").startswith("Here")
+    if here:
+        branch_ok, _ = provision.in_place_eligible(home, repo)
+        here = branch_ok == d.get("in_place_branch")  # still eligible at the answer
+    mode = "in_place" if here else "worktree"
     L.transact(lambda s: machine.intake_small(
         s, feature_id=fid, slug=slug, repo=repo, checks_approved=approved is not None, text=text,
-        preset=preset, delegation=delegation,
+        preset=preset, delegation=delegation, mode=mode,
+        in_place_branch=d.get("in_place_branch") if here else None,
         check_ids=[c["id"] for c in (approved or {}).get("checks", []) if c["id"] != "setup"]))
     store.write_json(fp.dir / "feature.json", "feature", {
         "id": fid, "slug": slug, "size": "S", "preset": preset, "repos": {},

@@ -38,7 +38,7 @@ import shlex
 import shutil
 import textwrap
 
-from janus import checks, fetch, fresh, gitx, ledger, machine, render, session, stop, store
+from janus import checks, fetch, fresh, gitx, ledger, machine, provision, render, session, stop, store
 from janus.hook.decision import Decision
 
 COMMIT_TIMEOUT_S = 300   # 17.4: a first pre-commit run installs its environments
@@ -293,6 +293,13 @@ def _need(remaining, seconds, what):
 
 
 def _snapshot(home, st, c):
+    if provision.in_place(st):
+        from janus import inplace
+        return inplace.snapshot(home, st, c)
+    return _snapshot_full(home, st, c)
+
+
+def _snapshot_full(home, st, c):
     return fresh.snapshot_tree(home, st["slug"], c["repo"], c["worktree"])
 
 
@@ -475,7 +482,11 @@ def _commit(environ, home, L, st, c, remaining):
         point = _snapshot(home, st, c)
         L.transact(lambda s: ledger.event("rollback_point", {"repo": c["repo"], "tree": point,
                                                              "why": "restore the evaluated tree"}))
-        gitx.rollback(wt, c["objdir"], c["index"], ev_tree)
+        if provision.in_place(st):  # only the builder's paths go back (11)
+            from janus import inplace
+            gitx.restore_paths(wt, c["objdir"], c["index"], ev_tree, inplace.mine(home, st))
+        else:
+            gitx.rollback(wt, c["objdir"], c["index"], ev_tree)
         L.transact(lambda s: ledger.event("reconciled", {"phase": "ship", "tree": ev_tree,
                                                          "how": "restored"}))
         lines.append("restored the evaluated tree (rollback point %s kept)" % point[:12])
@@ -516,8 +527,23 @@ def _commit(environ, home, L, st, c, remaining):
         return _out(L, "janus: the work tree is not the evaluated tree; nothing committed", lines)
     floor = min(MIN_COMMIT_S, commit_timeout(home, c["repo"]))
     _need(remaining, 60 + floor + KILL_GRACE_S, "staging and the commit")
-    # 3. stage, in the work tree's own index
-    gitx.run(["add", "-A", "--", "."], wt, timeout=60)
+    # 3. stage, in the work tree's own index. In place: nothing but the change (17.2):
+    # the operator's own staged work is never committed with it
+    if provision.in_place(st):
+        from janus import inplace
+        staged = gitx.staged_changes(wt)
+        if staged:
+            text = ("your checkout has staged changes (%s); janus commits nothing but the "
+                    "change. Unstage them or commit them yourself, then choose Try again."
+                    % ", ".join(staged[:8]))
+            L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=_sha(text),
+                                                       detail={"text": text}))
+            return _out(L, "janus: staged changes in your checkout; nothing committed", [text])
+        mine = inplace.mine(home, st)
+        if mine:
+            gitx.run(["add", "-A", "--"] + mine, wt, timeout=60)
+    else:
+        gitx.run(["add", "-A", "--", "."], wt, timeout=60)
     # the commit's time box is what is left after staging (add + commit + grace fit, 7.1)
     timeout = min(commit_timeout(home, c["repo"]), remaining() - KILL_GRACE_S - MARGIN_S)
     if timeout < floor:
@@ -679,8 +705,21 @@ def clean_request(payload, ctx, args):
     if st["stage"] == "abandoned":
         if st["cleaned"]:  # killed after the cleaned event: archive and unbind remain
             return Decision(), _archive(ctx.environ, home, st, lease, sid, [])
+        if provision.in_place(st) and st.get("bases"):  # 17.2: keep or roll back, asked
+            c = st["cards"].get(IN_PLACE_GATE) or {}
+            if c.get("status") != "passed":
+                if machine.pending_gate(st) != IN_PLACE_GATE:
+                    from janus import inplace
+                    mine = inplace.mine(home, st)
+                    text = ("Abandoned in place in your checkout. The builder's changes: %s. Keep "
+                            "them, or roll them back (a rollback point is taken first)? Your "
+                            "branch is not touched." % (", ".join(mine[:10]) or "none"))
+                    L.transact(lambda s: machine.issue_card(s, IN_PLACE_GATE, kind="confirm",
+                                                            labels=IN_PLACE_LABELS,
+                                                            detail={"text": text}))
+                return Decision(), "janus: a card is pending: call AskUserQuestion.\n"
         return Decision(), _clean(ctx.environ, home, L, st, lease, sid)
-    if st["cleaned"] or not st.get("bases") or not st.get("repo"):
+    if st["cleaned"] or not st.get("bases") or not st.get("repo") or provision.in_place(st):
         return Decision.deny("janus: nothing to clean for %s." % slug), ""
     if st["clean_choice"] != machine.CLEAN_LABELS[0]:
         if machine.pending_gate(st) != "clean":
@@ -734,8 +773,34 @@ def _clean(environ, home, L, st, lease, sid):
     return _archive(environ, home, st, lease, sid, lines)
 
 
+IN_PLACE_GATE = "abandon_in_place"
+IN_PLACE_LABELS = ("Keep the changes", "Roll back the change")
+
+
+def _clean_in_place(home, L, st, lines):
+    """17.2 in-place abandon: the branch is the operator's and is never touched."""
+    from janus import inplace
+    c = stop.repo_context(home, st)
+    choice = (st["cards"].get(IN_PLACE_GATE) or {}).get("option")
+    if choice == IN_PLACE_LABELS[1]:
+        mine = inplace.mine(home, st)
+        point = fresh.snapshot_tree(home, st["slug"], c["repo"], c["worktree"])
+        L.transact(lambda s: ledger.event("rollback_point", {"repo": c["repo"], "tree": point,
+                                                             "why": "abandon"}))
+        base = (st["bases"].get(c["repo"]) or {}).get("commit")
+        if mine:
+            gitx.restore_paths(c["worktree"], c["objdir"], c["index"], base, mine)
+        lines.append("rolled back %s (rollback point %s kept)" % (", ".join(mine) or "nothing",
+                                                                  point[:12]))
+    else:
+        lines.append("kept the changes in your checkout")
+    return None, None
+
+
 def _clean_repo(home, L, st, abandon, lines):
     """The git side of clean, each step idempotent. Returns (branch kept, failure text)."""
+    if provision.in_place(st):
+        return _clean_in_place(home, L, st, lines) if abandon else (None, None)
     c = stop.repo_context(home, st)
     wt, kept = c["worktree"], None
     # 1. the work tree (idempotent: absent is done)

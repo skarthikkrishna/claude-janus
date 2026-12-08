@@ -251,6 +251,47 @@ def rollback(worktree, objdir, index, tree):
     run(["update-index", "-q", "--refresh"], worktree, check=False)
 
 
+def owned_snapshot(worktree, objdir, index, base, paths):
+    """In place (17.2, 11): the base tree with only `paths` taken from the work tree
+    (deleted ones removed). Operator edits elsewhere are not in it. Own index file."""
+    index = os.fspath(index) + ".owned"
+    os.makedirs(os.path.dirname(index), exist_ok=True)
+    env = _object_env(worktree, objdir, index)
+    run(["read-tree", base], worktree, extra_env=env)
+    present = [p for p in paths if os.path.lexists(os.path.join(os.fspath(worktree), p))]
+    gone = [p for p in paths if p not in present]
+    if present:
+        run(["add", "-f", "--"] + present, worktree, extra_env=env, timeout=120)
+    if gone:
+        run(["rm", "-q", "--cached", "--ignore-unmatch", "--"] + gone, worktree, extra_env=env)
+    return run(["write-tree"], worktree, extra_env=env).strip()
+
+
+def restore_paths(worktree, objdir, index, tree, paths):
+    """Put `paths` back as they are in `tree`: written if there, deleted if not.
+    Nothing else in the work tree is touched (in-place rollback, 11)."""
+    index = os.fspath(index) + ".restore"
+    os.makedirs(os.path.dirname(index), exist_ok=True)
+    env = _object_env(worktree, objdir, index)
+    run(["read-tree", tree], worktree, extra_env=env)
+    have = set(p for p in run(["ls-files", "-z", "--"] + list(paths), worktree,
+                              extra_env=env).split("\0") if p)
+    if have:
+        run(["checkout-index", "-f", "--"] + sorted(have), worktree, extra_env=env)
+    top = os.fspath(worktree)
+    for rel in paths:
+        if rel not in have:
+            p = os.path.join(top, rel)
+            if os.path.islink(p) or os.path.isfile(p):
+                os.unlink(p)
+    run(["update-index", "-q", "--refresh"], worktree, check=False)
+
+
+def staged_changes(worktree):
+    """Paths staged in the work tree's own index (the operator's), against HEAD."""
+    return [p for p in run(["diff", "--cached", "--name-only", "-z"], worktree).split("\0") if p]
+
+
 # --- commit (spec 17.4) -----------------------------------------------------------
 
 def commit(worktree, message_file, *, timeout, grace=30.0, base_env=None):

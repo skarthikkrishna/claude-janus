@@ -12,7 +12,7 @@ layout and budgets are compiler.py's (P2-03).
 """
 import re
 
-from janus import checks, compiler, fresh, gitx, ledger, machine, paths, session, store
+from janus import checks, compiler, fresh, gitx, ledger, machine, paths, provision, session, store
 from janus.hook.decision import Decision
 
 TOKEN = re.compile(r"^(f\d+)\.(s\d+)\.(t\d+)\.([prbjc])(\d+)$")
@@ -117,6 +117,14 @@ def release_parks(home, state, worktree):
     if g == "budget_100" or (g == "budget_80" and state.get("budget_ack") != meter.month_of()):
         return g, {"text": "this month's spend is %.2f USD of %.2f" % (
             meter.month_total(home), meter.budget(home)), "month": meter.month_of()}
+    if provision.in_place(state) and state.get("foreign"):
+        from janus import inplace
+        ex = set(inplace.excluded(home, state))
+        still = [p for p in state["foreign"] if p not in ex and
+                 gitx.run(["status", "--porcelain", "--", p], worktree).strip()]
+        if still:
+            return "in_place_foreign", {"text": "changed in your checkout, not by the builder: %s"
+                                        % ", ".join(still[:10]), "paths": still}
     fdir = home.feature(state["slug"]).dir
     for name, a in sorted((state.get("approved") or {}).items()):
         if cards.file_hash(fdir / a["path"]) != a["hash"]:
@@ -160,11 +168,22 @@ def request(payload, ctx, args):
     stop_park, tree_now = None, None
     try:
         repo = repo_record(home, st["repo"])
-        wt = home.worktree(lease["feature"], st["repo"])
+        wt = provision.workdir(home, st)
         stop_park = release_parks(home, st, wt)
         if stop_park is None and t["role"] in WRITING_ROLES:
             problem = branch_problem(wt, repo["default_branch"])
-            tree_now = fresh.snapshot_tree(home, st["slug"], st["repo"], wt)
+            if provision.in_place(st):
+                from janus import inplace, stop
+                head = gitx.rev(wt, "HEAD")
+                if not problem and (gitx.head_branch(wt) != st.get("in_place_branch") or
+                                    head != (st["bases"].get(st["repo"]) or {}).get("commit")):
+                    stop_park = ("in_place_moved", {"text": "your checkout is on %s at %s, not %s "
+                                 "at the recorded head" % (gitx.head_branch(wt), (head or "?")[:12],
+                                                          st.get("in_place_branch"))})
+                tree_now = inplace.snapshot(home, st, stop.repo_context(home, st)) \
+                    if not stop_park else None
+            else:
+                tree_now = fresh.snapshot_tree(home, st["slug"], st["repo"], wt)
         text = compile_order(home, st, tok, wt) if stop_park is None else ""
     except (OrderRefused, gitx.GitError) as e:
         return _refuse(L, tok, str(e)), ""
@@ -233,7 +252,10 @@ def request(payload, ctx, args):
     store.write_text(order_file(home, tok), text)
     if t["role"] in WRITING_ROLES:
         from janus import stop
-        stop.record_baseline(home, L.view().state, tok)
+        base = stop.record_baseline(home, L.view().state, tok)
+        if provision.in_place(st):  # 11: a rollback point at every in-place release
+            L.transact(lambda s: ledger.event("rollback_point", {
+                "repo": st["repo"], "tree": base["tree"], "why": "release", "token": tok}))
     return Decision(), text
 
 

@@ -41,6 +41,11 @@ def snapshot_tree(home, slug, repo, worktree):
     return gitx.snapshot(worktree, home.objects(repo), home.local("snap") / ("%s-%s.index" % (slug, repo)))
 
 
+def _workdir(home, state, repo):
+    from janus import provision
+    return provision.workdir(home, state, repo)
+
+
 def scope_of(state):
     return [state["repo"]] if state.get("repo") else []
 
@@ -61,7 +66,7 @@ def fresh(home, state):
         if base is None:
             return Verdict(UNVERIFIED, stamp, "%s: base ref %s does not resolve" % (repo, ref))
         tree = None
-        wt = home.worktree(state["slug"], repo)
+        wt = _workdir(home, state, repo)
         if (wt / ".git").exists():
             try:
                 tree = snapshot_tree(home, state["slug"], repo, wt)
@@ -77,7 +82,7 @@ def recheck(home, state, stamp):
     for repo, s in stamp.items():
         if s.get("tree") is None:
             continue
-        wt = home.worktree(state["slug"], repo)
+        wt = _workdir(home, state, repo)
         try:
             now = snapshot_tree(home, state["slug"], repo, wt)
         except gitx.GitError as e:

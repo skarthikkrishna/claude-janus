@@ -55,6 +55,8 @@ PARK_LABELS = {
     "test_edited": ("Retry with a note", "Accept the paths into this task", "Abandon"),
     "foreign_change": ("Re-check", "Adopt it", "Abandon"),
     "artifact_edited": ("Re-open the gate with my edit", "Restore the approved version", "Abandon"),
+    "in_place_moved": ("Adopt the new HEAD", "Re-check", "Abandon"),
+    "in_place_foreign": ("They are mine: leave them out", "Roll back those paths", "Abandon"),
     "budget_80": ("Continue", "Switch strong roles to economy", "Abandon"),
     "budget_100": ("Re-check", "Abandon"),
 }
@@ -151,7 +153,8 @@ def apply(state, ev):
     if name == "feature_created":
         state.update(feature=d["id"], slug=d["slug"], size=d["size"], repo=d["repo"],
                      text=d.get("text", ""), preset=d.get("preset", "standard"),
-                     task=d.get("task"))
+                     task=d.get("task"), mode=d.get("mode") or "worktree",
+                     in_place_branch=d.get("in_place_branch"))
         state["ship"] = {d["repo"]: "none"}
     elif name == "card_issued":
         c = _card(state, d["gate"])
@@ -229,6 +232,8 @@ def apply(state, ev):
     elif name == "reconciled":
         if d.get("tree"):
             state["last_tree"] = d["tree"]  # 11: a release compares the work tree with it
+        if "foreign" in d:  # in place: changes that are neither the builder's nor excluded
+            state["foreign"] = list(d.get("foreign") or [])
         changed = [v for v in d.get("verdicts") or [] if v.get("kind") == "main_checkout_changed"]
         for v in changed:
             state["checkout_changed"] = sorted(set(state.get("checkout_changed") or []) |
@@ -318,7 +323,8 @@ def _issue(state, gate, *, kind=None, labels=None, detail=None):
 
 BUILD_PARKS = ("check_failed", "check_hung", "test_defect", "needs_decision", "needs_context",
                "turn_cap", "wrong_output", "irreversible", "worktree_missing", "head_moved",
-               "outside_ownership", "test_edited", "foreign_change")
+               "outside_ownership", "test_edited", "foreign_change", "in_place_moved",
+               "in_place_foreign")
 
 
 def park_labels(reason, detail=None):
@@ -335,7 +341,9 @@ def _enter(state, stage, attempt=None):
     if stage in GATE_OF_STAGE:
         gate = GATE_OF_STAGE[stage]
         labels = LABELS[gate]
-        if gate == "diff" and state.get("commit_withheld"):  # 17.3: core.hooksPath missing
+        if gate == "diff" and (state.get("commit_withheld") or (
+                state.get("mode") == "in_place" and state.get("foreign"))):
+            # 17.3: core.hooksPath missing; 17.2: an operator edit is present in place
             labels = [l for l in labels if l != "Approve and commit"]
         return [_issue(state, gate, labels=labels)]
     if stage == "build":
@@ -368,7 +376,7 @@ def synthesise_task(check_ids):
 
 
 def intake_small(state, *, feature_id, slug, repo, checks_approved, text="", preset="standard",
-                 delegation="Ask me", check_ids=()):
+                 delegation="Ask me", check_ids=(), mode="worktree", in_place_branch=None):
     """Intake card answered `Small fix` (6.1). The caller has resolved the repo and
     checked that its branch pattern cannot name the default branch (17.1)."""
     if state["feature"] is not None:
@@ -377,7 +385,8 @@ def intake_small(state, *, feature_id, slug, repo, checks_approved, text="", pre
     created = event("feature_created", {"id": feature_id, "slug": slug, "size": "S",
                                         "repo": repo, "text": text, "preset": preset,
                                         "delegation": delegation,
-                                        "task": synthesise_task(check_ids), "stage": stage})
+                                        "task": synthesise_task(check_ids), "stage": stage,
+                                        "mode": mode, "in_place_branch": in_place_branch})
     after = apply(_copy(state), created)
     return [created] + _enter(after, stage)
 
@@ -474,7 +483,8 @@ def _task_done(state, before, data):
 
 
 RECOVER_ACTS = ("Roll back the task", "Roll back to the base", "Re-create at the last snapshot",
-                "Unlock the named tests for this task", "Restore the approved version")
+                "Unlock the named tests for this task", "Restore the approved version",
+                "They are mine: leave them out", "Roll back those paths")
 REEVALUATE = ("I fixed it", "Re-run", "Accept the paths into this task", "Adopt it",
               "Acknowledge", "Adopt the new HEAD", "Re-check")
 
@@ -584,6 +594,7 @@ def role_done(state, tok, *, status, data=None):
 
 
 STOP_PARKS = ("check_failed", "check_hung", "outside_ownership", "test_edited", "head_moved",
+              "in_place_moved",
               "default_branch", "foreign_change", "irreversible", "worktree_missing")
 
 
