@@ -22,6 +22,7 @@ from janus.ledger import Fold, Ledger, event
 TERMINAL = ("done", "abandoned")
 S_CAPS = {"repos": 1, "files": 5, "lines": 150}  # [assumed] spec 6.1; tuned in the beta
 MAX_NEEDS = 2  # needs_decision / needs_context twice on S parks resize
+MAX_CONVERGE_ROUNDS = 2  # 15: converge passes per slice that may send work back to design
 
 # Card kinds and their fixed labels (spec 9.1).
 LABELS = {
@@ -358,6 +359,8 @@ def apply(state, ev):
         state["converged"] = [x for x in state.get("converged") or [] if x != d["slice"]]
         state["task"] = None
         state["converge_open"] = {"slice": d["slice"], "summary": d.get("summary") or ""}
+        r = state.setdefault("converge_rounds", {}).setdefault(str(d["slice"]), {"n": 0})
+        r.update(n=r["n"] + 1, summary=d.get("summary") or "")
     elif name == "awaiting_go":
         state["awaiting_go"] = True
     elif name == "workflow_started":
@@ -607,6 +610,13 @@ def _next_task(state):
         return [started, event("order_authorised", {"token": token(after), "kind": "build",
                                                     "repo": state.get("repo")})]
     if preset(state).get("converge") and state["slice"] not in (state.get("converged") or []):
+        rounds = (state.get("converge_rounds") or {}).get(str(state["slice"])) or {}
+        if rounds.get("n", 0) >= MAX_CONVERGE_ROUNDS:
+            # 15: the reviewer found work twice and the redesigns did not settle it; a
+            # third paid pass is the operator's call, on the slice card
+            mark = event("converged", {"slice": state["slice"], "remaining": 0, "capped": True,
+                                       "unresolved": rounds.get("summary") or "see the converge note"})
+            return [mark] + _slice_end(_after(state, mark))
         return _role_order(state, "converge")  # 4.10: missing, partial, contradicts, unrequested
     return _slice_end(state)
 

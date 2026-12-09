@@ -779,6 +779,25 @@ class Grants(unittest.TestCase):
         self.assertEqual(s.state["unresolved"], "R10: tests still say greet")
         self.assertEqual(machine.current_gate(s.state), "slice")
 
+    def test_converge_runs_at_most_twice_per_slice(self):
+        """15: two converge passes may send work back to design; after the second
+        redesign is built the slice card shows what is still open instead of a third."""
+        s = self.build()
+        self.done(s)
+        self.done(s)
+        for n, new in ((1, "t04"), (2, "t05")):
+            self.conv(s, {"remaining": 1, "summary": "round %d" % n})
+            tok = s.state["authorised"]
+            s.do(machine.release_order, tok, "ag")
+            plan = ["t01", "t02", "t04"] + (["t05"] if n == 2 else [])
+            s.do(machine.role_done, tok, status="done", data={"plan": {"1": plan, "2": ["t03"]}})
+            s.answer("Approve and run this slice", tid="tuR%d" % n)
+            self.assertEqual(s.state["task"]["id"], new)
+            self.done(s)
+        self.assertEqual(s.state["stage"], "slice_ready")              # no third converge
+        self.assertEqual(s.state["unresolved"], "round 2")
+        self.assertEqual(sum(1 for o in s.state["orders"].values() if o.get("kind") == "converge"), 2)
+
     def test_a_listed_slice_without_tasks_is_designed_when_it_opens(self):
         """Live P6-07: slices.json listed slices 2 and 3 with no tasks yet, and the
         feature went to done after slice 1."""
