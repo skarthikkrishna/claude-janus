@@ -425,7 +425,7 @@ def _commit(environ, home, L, st, c, remaining):
         except OSError:
             age = 0
         if age > commit_timeout(home, c["repo"]) + KILL_GRACE_S + MARGIN_S:  # nothing alive holds it
-            text = (f"git's index lock {lock} is {age} s old, older than any commit janus runs: a "
+            text = (f"git's index lock {lock} is {int(age)} s old, older than any commit janus runs: a "
                     f"git process was killed and left it. If no git command is running in that "
                     f"work tree, delete the file, then choose Try again.")[:EXCERPT]
             _commit_failed(L, c, text)
@@ -536,7 +536,7 @@ def _commit(environ, home, L, st, c, remaining):
     # 5. read the result
     parent = gitx.rev(wt, "HEAD^") if new and new != old else None
     if new == old or parent != old:
-        excerpt = (f"timed out after {timeout} s\n" if timed_out else "") + output.strip()
+        excerpt = (f"timed out after {int(timeout)} s\n" if timed_out else "") + output.strip()
         excerpt = (excerpt or f"git commit exited {code}")[:EXCERPT]
         _commit_failed(L, c, excerpt)
         return requests.outcome(L, "janus: the commit did not go through", [excerpt.splitlines()[0]])

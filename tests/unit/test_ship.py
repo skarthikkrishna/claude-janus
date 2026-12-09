@@ -41,7 +41,7 @@ class SubjectPerRepoTest(unittest.TestCase):
         self.addCleanup(__import__("shutil").rmtree, d, True)
         if slices is not None:
             (d / "slices.json").write_text(json.dumps(slices), encoding="utf-8")
-        return SimpleNamespace(feature=lambda slug: SimpleNamespace(dir=d))
+        return SimpleNamespace(feature=lambda slug: SimpleNamespace(dir=d, slices=d / "slices.json"))
 
     SLICES = [{"n": 1, "repo": "lib", "title": "Rename greet to greeting in acme-lib"},
               {"n": 2, "repo": "app1", "title": "Call greeting in app1"},

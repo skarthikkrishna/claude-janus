@@ -224,8 +224,8 @@ def human_age(seconds):
         return "never"
     for unit, n in (("d", 86400), ("h", 3600), ("m", 60)):
         if seconds >= n:
-            return f"{seconds // n}{unit}"
-    return f"{seconds}s"
+            return f"{int(seconds // n)}{unit}"
+    return f"{int(seconds)}s"
 
 
 def main(argv_=None):

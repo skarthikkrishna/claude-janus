@@ -120,5 +120,5 @@ def read_out(environ, verb, args, *, now=None):
     except ValueError:
         raise NotFresh("the output file is damaged") from None
     if not (0 <= now - ts <= FRESH_S):
-        raise NotFresh(f"the only output for this request is {now - ts} s old")
+        raise NotFresh(f"the only output for this request is {int(now - ts)} s old")
     return code, body
