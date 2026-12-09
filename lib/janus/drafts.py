@@ -12,7 +12,7 @@ import json
 import os
 import re
 
-from janus import owners, pushback, slices, store
+from janus import checks, owners, pushback, slices, store
 
 STATUS = {
     "builder": ("done", "needs_decision", "needs_context", "test_defect", "env_blocked"),
@@ -27,6 +27,9 @@ DELTA_FILE = "delta.json"  # a design's first file: what it changes in the map (
 KNOWLEDGE_MAX_LINES = 40
 CITATION = re.compile(r"\[([^\[\]@\s]+)@([0-9a-f]{7,64})\]\s*$")
 REQ_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**(R\d+)\**[:.)\s]")
+EXAMPLE = re.compile(r"^\s*(?:[-*]\s*)?(Observe|By eye):\s*(\S.*)$", re.I)
+SCOPE_HEAD = re.compile(r"^##+\s+out of scope\b", re.I | re.M)
+ACCEPTANCE_FILE = "acceptance.json"  # a design's last file: the spec's examples as checks (23.5)
 NOTE_MAX = 2000
 EVIDENCE_MAX = 10
 
@@ -41,15 +44,41 @@ JUDGE_SHAPE = ('{"status": "approve | reject | concern", "evidence": [{"command"
 def requirements(text):
     """[(id, the whole line, the text after the id)] for a spec's requirement lines."""
     out = []
-    for line in (text or "").splitlines():
+    for line in _in_scope(text):
         m = REQ_LINE.match(line)
         if m:
             out.append((m.group(1), line.strip(), line[m.end():].strip(" :.)*")))
     return out
 
 
+def _in_scope(text):
+    """A spec's lines up to its `## Out of scope` heading: what is listed there is not a
+    requirement, whatever it is numbered."""
+    lines = (text or "").splitlines()
+    cut = next((i for i, line in enumerate(lines) if SCOPE_HEAD.match(line)), len(lines))
+    return lines[:cut]
+
+
 def requirement_ids(text):
     return [r for r, _, _ in requirements(text)]
+
+
+def examples(text):
+    """[(requirement id, n, kind, text)]: the acceptance examples under each requirement
+    of a spec (23.5). kind is `observe` (a command or the running app can show it) or
+    `eye` (a person looks); n counts a requirement's examples from 1."""
+    out, req, n = [], None, 0
+    for line in _in_scope(text):
+        m = REQ_LINE.match(line)
+        if m:
+            req, n = m.group(1), 0
+        elif line.lstrip().startswith("#"):
+            req = None  # a heading ends the requirement above it
+        elif req and EXAMPLE.match(line):
+            e = EXAMPLE.match(line)
+            n += 1
+            out.append((req, n, "observe" if e.group(1).lower() == "observe" else "eye", e.group(2).strip()))
+    return out
 
 
 def shape_text(role, draft):
@@ -137,6 +166,13 @@ def validate_spec(draft, ctx):
     dup = sorted({i for i in ids if ids.count(i) > 1})
     if dup:
         out.append("requirement ids repeat: {}".format(", ".join(dup)))
+    bare = sorted(set(ids) - {r for r, _, _, _ in examples(text)}, key=lambda r: (len(r), r))
+    if bare:  # 23.5: what "done" looks like is written before any code is
+        out.append("no acceptance example under {}: add a line `Observe: <a command, or a step "
+                   "in the running app, and what it shows>`, or `By eye: <what to look at>` "
+                   "where no command can show it".format(", ".join(bare)))
+    if ids and not SCOPE_HEAD.search(text):
+        out.append("spec.md has no `## Out of scope` section (write `- none` under it)")
     return {"spec.md": text}, out
 
 
@@ -178,6 +214,7 @@ def validate_design(draft, ctx):
         check_ids=(lambda n: ck(repo_of.get(n))) if ck else None)
     out += _coverage(tasks, sl, set(ctx.get("requirement_ids") or ()))
     out += _ownership(draft, files, tasks, repo_of, ctx)
+    out += _acceptance(draft, files, {r for r in repo_of.values() if isinstance(r, str)}, ctx)
     files["tasks.jsonl"] = traw
     return files, out
 
@@ -231,6 +268,37 @@ def _ownership(draft, files, tasks, repo_of, ctx):
         problems += over(tasks, repo_of, applied) if over and not problems else []
     files[DELTA_FILE] = raw
     return problems
+
+
+def _acceptance(draft, files, repos, ctx):
+    """23.5: every `Observe:` example of the spec is translated: one entry each in
+    acceptance.json, a check (`argv`, `expect`) or `prose` saying why none can be."""
+    want = [(r, n) for r, n, kind, _ in ctx.get("examples") or () if kind == "observe"]
+    raw = _read(draft, ACCEPTANCE_FILE)
+    if raw is None:
+        return [f"{ACCEPTANCE_FILE} is missing: one entry for each `Observe:` example of the "
+                f"spec ({', '.join(f'{r} example {n}' for r, n in want[:6])})"] if want else []
+    try:
+        entries = json.loads(raw)
+    except ValueError:
+        return [f"{ACCEPTANCE_FILE} is not JSON"]
+    if not isinstance(entries, list):
+        return [f"{ACCEPTANCE_FILE} is not a list"]
+    out, seen = [], set()
+    for i, e in enumerate(entries, 1):
+        key = (e.get("requirement"), e.get("example")) if isinstance(e, dict) else None
+        if key not in want:
+            out.append(f"{ACCEPTANCE_FILE} entry {i}: no `Observe:` example {key} in the spec")
+        elif key in seen:
+            out.append("{} example {} is translated twice".format(*key))
+        else:
+            seen.add(key)
+            why = checks.acceptance_problem(e, repos)
+            out += ["{} example {}: {}".format(key[0], key[1], why)] if why else []
+    out += ["{} example {} has no entry in {}: translate it into a check, or say in `prose` why "
+            "no command can show it".format(r, n, ACCEPTANCE_FILE) for r, n in want if (r, n) not in seen]
+    files[ACCEPTANCE_FILE] = raw
+    return out
 
 
 def validate_knowledge(draft, ctx):
@@ -291,11 +359,13 @@ def validate_decision(draft, ctx):
     return files, problems
 
 
-CONVERGE_CLASSES = ("missing", "partial", "contradicts", "unrequested")
+# 23.6: the first three classes of plan 4.10 are checked in code now (closing.py); the
+# reviewer's pass reports only what was built that nothing asked for
+CONVERGE_CLASSES = ("unrequested",)
 
 
 def validate_converge(draft, ctx):
-    """4.10: converge findings, each in one of four classes, anchored."""
+    """23.6: the end-of-feature pass's findings, each anchored."""
     raw = _read(draft, "findings.json")
     if raw is None:
         return {}, ["findings.json is missing (write [] when nothing remains)"]
@@ -312,7 +382,7 @@ def validate_converge(draft, ctx):
             out.append(f"finding {i} is not an object")
             continue
         if f.get("class") not in CONVERGE_CLASSES:
-            out.append("finding %d: class must be one of %s" % (i, ", ".join(CONVERGE_CLASSES)))
+            out.append("finding %d: class must be %s" % (i, ", ".join(CONVERGE_CLASSES)))
         if not isinstance(f.get("what"), str) or not f["what"].strip():
             out.append(f"finding {i}: what must say what is wrong")
         anchor = f.get("requirement") or f.get("where")

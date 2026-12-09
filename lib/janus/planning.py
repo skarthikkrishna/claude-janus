@@ -31,8 +31,11 @@ MAP_SHAPE = ('owners.json: a JSON list of rows, at most %d, [] when there is no 
              'group the files that do one job' % owners.ROWS_PER_ORDER)
 
 SPEC_SHAPE = ("spec.md: a `# <title>` line, two or three sentences on why, then one "
-              "requirement per line as `R<n>: <one testable statement>`, numbered from R1, "
-              "nothing after the requirements but optional `## Out of scope` lines")
+              "requirement per line as `R<n>: <one testable statement>`, numbered from R1. Under "
+              "each requirement, at least one example of it being met, on its own line: `Observe: "
+              "<a command, or a step in the running app, and what it shows>`, or `By eye: <what "
+              "to look at>` where no command can show it. Last, `## Out of scope` with what is "
+              "left out, one per line (`- none` if nothing)")
 DESIGN_SHAPE = (
     "design.md: the approach in prose, citing existing code as path:line ranges. "
     "delta.json, written FIRST: what this feature changes in the ownership map shown below, a "
@@ -52,7 +55,14 @@ DESIGN_SHAPE = (
     "[\"new/path\"], \"pointers\": [{\"path\": \"existing/path\", \"lines\": [a, b], \"why\": \"...\"}], "
     "\"checks\": [\"<approved check id>\"], \"consumes_topics\": [], \"depends_on\": []}. A task "
     "edits its owner's paths and its own test files, nothing else; add \"owns\": [...] only to "
-    "narrow that. Tasks are small: one builder session each, a few files")
+    "narrow that. Tasks are small: one builder session each, a few files. "
+    "acceptance.json: a JSON list with one entry for each `Observe:` line of the spec, counted "
+    "per requirement from 1: {\"requirement\": \"R1\", \"example\": 1, \"repo\": \"<repo id>\", "
+    "\"argv\": [\"program\", \"arg\"], \"expect\": {\"exit\": 0, \"stdout_contains\": \"text\"}}, "
+    "run without a shell in the repo; add \"start\": [argv] for an app that must be running "
+    "while it is checked. It must fail today and pass once the feature is built (a test a "
+    "task writes is a good argv). Where no command can show the example: {\"requirement\": "
+    "\"R1\", \"example\": 1, \"prose\": \"why\"}")
 MAP_ROWS, OTHER_REPO_ROWS = 20, 8
 
 
@@ -247,12 +257,12 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
               "design that meets its requirements, starting in repo %s. Write %s. Every "
               "requirement id must be covered by a task; cite existing code with pointers. %s" % (
                   feature_dir, repo, DESIGN_SHAPE, reads))
-        files = "design.md, delta.json, slices.json, tasks.jsonl"
+        files = "design.md, delta.json, slices.json, tasks.jsonl, acceptance.json"
     else:  # design_delta
-        do = (f"Revise the design at {feature_dir} (design.md, delta.json, slices.json, tasks.jsonl). "
-              f"{_why(state, note)} Write all four files again to your draft directory, keeping "
-              f"every finished task as it is ({DESIGN_SHAPE}). {reads}")
-        files = "design.md, delta.json, slices.json, tasks.jsonl"
+        do = (f"Revise the design at {feature_dir} (design.md, delta.json, slices.json, tasks.jsonl, "
+              f"acceptance.json). {_why(state, note)} Write every file again to your draft "
+              f"directory, keeping every finished task as it is ({DESIGN_SHAPE}). {reads}")
+        files = "design.md, delta.json, slices.json, tasks.jsonl, acceptance.json"
     code = []
     if kind in ("spec", "design"):
         text = scouting(home, state, repo, (state.get("text") or "") + " " + _spec_words(feature_dir))
@@ -283,13 +293,13 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
         except (provision.ProvisionError, KeyError):
             pass
         done = ", ".join(state.get("tasks_done") or []) or "none"
-        do = ("Converge slice %d: compare what was built (the work tree %s, against its base) with the "
-              "approved spec at %s/spec.md and the slice's tasks in %s/tasks.jsonl (done: %s). Report "
-              "only what remains: `missing` (a requirement nothing implements), `partial` (implemented "
-              "in part), `contradicts` (built against the spec), `unrequested` (built but not asked "
-              "for). Write findings.json: a JSON list, [] when nothing remains, each "
-              "{\"class\": ..., \"requirement\": \"R3\" or \"where\": \"path:line\", \"what\": \"...\"}."
-              % (state.get("slice") or 1, wt, feature_dir, feature_dir, done))
+        do = ("The feature is built (work tree %s, against its base; tasks done: %s). Janus has "
+              "checked in code that every requirement of %s/spec.md is met. One question is left "
+              "for a reader: what was built that no requirement asked for? Read the diff against "
+              "the spec and the tasks in %s/tasks.jsonl. Write findings.json: a JSON list, [] when "
+              "there is nothing, each {\"class\": \"unrequested\", \"where\": \"path:line\", "
+              "\"what\": \"...\"}. A helper a task needs, a test, an import are not findings; a "
+              "feature, an option or an endpoint nobody asked for is." % (wt, done, feature_dir, feature_dir))
         return _reader_order(do, "findings.json in your draft directory passes janus's validation",
                              draft)
     if kind == "decision":

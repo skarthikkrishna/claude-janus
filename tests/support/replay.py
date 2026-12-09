@@ -12,6 +12,7 @@
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -120,6 +121,18 @@ def hook_answer(r, b, option, **by_header):
 
 # what a replay's cartographer maps: the fixture repos keep their code under src/ (23.1)
 APP_MAP = '[{"concept": "App", "paths": ["src/"], "does": "the application\'s code"}]'
+
+
+def with_examples(spec):
+    """A spec in the shape of 23.5 from one written as bare requirement lines: an example
+    under each requirement (left to the eye, so nothing needs translating) and the
+    out-of-scope section."""
+    out = []
+    for line in spec.splitlines():
+        out.append(line)
+        if re.match(r"R\d+: ", line):
+            out.append("  By eye: read it.")
+    return "\n".join(out) + "\n\n## Out of scope\n- none\n"
 
 
 class Workspace:

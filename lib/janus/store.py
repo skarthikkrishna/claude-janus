@@ -21,6 +21,7 @@ SCHEMAS = {
     "rounds": 1,      # P3-04: anchors per challenge scope (delta-only later rounds)
     "challenge": 1,   # P3-04: what a round dropped, auto-ruled, delegated, asked
     "owners": 1,      # 23.1: the ownership map of one repo
+    "trace": 1,       # 23.6: a feature's traceability table
 }
 
 class StoreError(Exception):

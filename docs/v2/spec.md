@@ -715,6 +715,8 @@ Ship prep also waits up to 10 s, but never parks: the fetch only feeds the note 
 
 ## 14. Compatibility
 
+> Revision 4: discharge runs in `janus close` at the end of each slice, not at converge; see 23.6.
+
 - **Exported surface** per ecosystem: JVM public and protected signatures by line-level scan (declared low reliability); JS/TS `exports` and exported declarations of entry points; Python `__all__` and top-level names of public modules; OpenAPI paths and schemas; proto messages, fields, services; Terraform variables and outputs; declared keys.
 - **Prediction, at design ingest.** A task whose `owns` covers files that carry exported surface, in a repo whose fan-out is known and above zero or unknown, or which is a provider or has external consumers, records `obligation_predicted`. The plan card lists them with the consumers found; approving the card acknowledges them and takes the migration note (`set note:`).
 - **Arming, at build.** The task's actual surface diff is computed in the stop pipeline. Removals and signature changes inside what was acknowledged pass. Anything beyond it parks `obligation_armed`.
@@ -770,6 +772,8 @@ The main session, held to 7.6. The skill is at most 4,000 characters: do what `j
 - Another session holds the lease: if it is `transferable`, or has no heartbeat for 15 minutes and no live agent, the lease moves without a card. Otherwise a `takeover` card; on yes the old lease becomes `detached`, and its session denies everything.
 
 ### 16.2 Grant driver
+
+> Revision 4: the grant's args carry no `converge` token; the slice is closed by `janus close`, and the reviewer's one pass is spawned by the main session after it. See 23.6.
 
 `workflows/slice.js`, run as `janus:slice`. Its `args` are produced by the hook when the grant starts or resumes and printed by `janus next`: the remaining work as issued tokens.
 
@@ -1010,7 +1014,7 @@ Folded in from [docs/design/gates.md](../design/gates.md) on 2026-12-09; that fi
 | 1. What | `spec.md`: requirements with ids, at least one acceptance example each, an out-of-scope list | 23.5 | the reviewer's challenge (10) | spec |
 | 2. How | `delta.json` (the map delta), then `tasks.jsonl`, each task bound to one owner; `acceptance.json` (the examples as checks) | 23.3 | the reviewer's challenge, on the delta only | plan, with the delta digest |
 | 3a. Built, per task | the task's verdict | checks, reconciliation, ownership conformance, diff ratchets (23.4) | the judge, two questions | none unless it parks |
-| 3b. Built, per feature | the traceability table, the updated map | 23.6 | one `unrequested` pass | the feature's last slice card or its ship card |
+| 3b. Built, per slice, repo and feature | discharge; acceptance and whole-diff ratchets; the traceability table, the updated map | 23.6 (`janus close`) | one `unrequested` pass | the feature's last slice card or its ship card |
 
 ### 23.1 The ownership map
 
@@ -1107,7 +1111,7 @@ Added to the stop pipeline (8.4), between reconcile and checks, and to re-evalua
 
 ### 23.5 Gate 1: acceptance examples
 
-A spec line `R<n>: …` is followed by one or more example lines, each starting `Observe:` (something a command or a running instance can show) or `By eye:` (a judgement no command can make). `## Out of scope` is required, with `- none` allowed. Checked at spec ingest: every requirement has an id and at least one example; the caps of P3-02.
+A spec line `R<n>: …` is followed by one or more example lines, each starting `Observe:` (something a command or a running instance can show) or `By eye:` (a judgement no command can make). `## Out of scope` is required, with `- none` allowed, and nothing listed under it is a requirement, whatever it is numbered. Checked at spec ingest: every requirement has an id and at least one example; the caps of P3-02.
 
 **Translation (G3)** happens at gate 2. `acceptance.json`, a list, one entry per `Observe:` line:
 
@@ -1121,20 +1125,33 @@ A spec line `R<n>: …` is followed by one or more example lines, each starting 
 or `{ "requirement": "R5", "example": 1, "prose": "why no command can show this" }`.
 
 - `argv` is a list, run without a shell in the repo's work tree, under the rules of 12. `expect` is an exit code and optionally a literal the output must contain. `start`, optional, is a long-running command (the running instance): janus starts it as its own process group, runs `argv` once a second until it meets `expect` or `ready_s` passes, and stops the group. A Playwright or other end-to-end test the planner binds to a task is an `argv` like any other.
-- Every `Observe:` line has an entry. The translated checks are listed on the plan card and approved with it, stored by hash as checks are (12); a changed entry does not run.
-- **The guard: a translated check must fail on the base.** `janus prepare` runs each one on the pristine work tree after the recipe. One that already meets its `expect` tests nothing: the feature goes back to `design` with a planner delta order naming it, and the plan card is issued again. In place, the guard runs at the first release, before the builder writes.
+- Every `Observe:` line has an entry, counted per requirement from 1; a spec with no `Observe:` line needs no file. The translated checks are listed on the plan card under `Done when:` (six lines, then a count) and approved with it: `acceptance.json` is one of the plan gate's artifacts (9.3), and a file that no longer hashes to what was approved does not run.
+- **The guard: a translated check must fail on the base.** `janus prepare` runs each one on the pristine work tree after the recipe and the ratchet baselines, once per approved `acceptance.json` and repo. One that already meets its `expect` tests nothing: the grant ends, the feature goes back to `design` with a planner delta order naming it, and the plan card is issued again; approving it leads through `janus prepare` once more, so the rewritten checks are guarded before anything is built. In place the checkout is clean at that point (17.2), so the guard is the same. A check added or changed by a later delta, after work is built, is not guarded: there is no pristine tree left to run it on.
 - `By eye:` lines and `prose` entries go to the feature's last card as "check by eye", with what to look at.
 
 ### 23.6 Gate 3b: per feature
 
-Runs when the feature's last task is accepted, before that slice's card (or the ship card under a one-shot grant):
+A slice whose last task is accepted is **closed in code** before its card (or, under a one-shot grant, before the gate is passed for the operator). The main session's next action is the request verb `janus close <feature>`; nothing is authorised while it is due.
 
-1. **Acceptance.** Every translated check runs on the evaluated tree of its repo and must meet its `expect`.
-2. **Traceability.** Each requirement is `met` (an acceptance check of its own is green; or a done task names it, added or changed a test file, and that task's checks were green on its accepted tree; or a slice gate carries it), `by eye`, `failed` (an acceptance check is red) or `untested`. The table is written to `features/<slug>/trace.json` and summarised on the card.
-3. **Ratchets, whole diff.** Each ratchet runs once more against the `prepare` baseline.
-4. **Unrequested.** One reviewer order (`unrequested`) reads the feature's diff against the spec and lists only what was built that no requirement asked for.
+Every slice:
 
-`failed` and `untested` rows, new ratchet findings and unrequested findings go to the planner as a delta (new tasks behind a plan card), at most twice per feature (the strong-tier cap of 15); after that they are listed on the card as unresolved, and the operator approves or asks for changes. The per-slice `converge` stage is cut: 3b replaces it. Compatibility discharge (14) moves from converge to the end of each slice's last task, where the stop pipeline runs it.
+1. **Discharge** of the slice's armed obligations (14), which converge used to trigger.
+
+A repo's last slice, also:
+
+2. **Acceptance.** Every translated check of that repo runs on the built tree and must meet its `expect`.
+3. **Ratchets, whole diff.** Each ratchet runs once more against the pristine tree's findings.
+
+The feature's last slice, also:
+
+4. **Traceability.** Each requirement is `met` (all its acceptance checks are green; or a done task that names it locked a test file, which D14 does only for a task that was accepted; or a slice gate carries it), `by eye` (it has only `By eye:` examples or `prose` entries, and no test), `failed` (an acceptance check is red) or `untested` (it has a translated check that did not run). The table is written to `features/<slug>/trace.json` at every close; a requirement with tasks still to build is `pending` there. The last slice card shows it in one line, then up to four "check by eye" lines.
+5. **Unrequested.** After a clean close, on presets with `converge`, one reviewer order reads the feature's diff against the spec and lists only what was built that no requirement asked for. It is the reviewer's only class of finding now.
+
+Red acceptance checks, new ratchet findings, `untested` requirements and unrequested findings go to the planner as a delta (new tasks behind the plan card), at most twice for a slice (the strong-tier cap of 15); after that they are on the slice card as still open, and the operator approves or asks for changes. A delta task that edits a file an earlier task created names that task in `depends_on`, as any task does.
+
+The per-slice `converge` stage and its three other classes (`missing`, `partial`, `contradicts`) are cut: steps 2 and 4 decide them. The grant's workflow no longer carries a reviewer token.
+
+**The delta lands in the map** when a repo's commit is recorded (`ship_committed`): its rows join `knowledge/<repo>/owners.json`, each surface name cited by the blob of the file that defines it in the committed tree. A name the tree does not define is left out of the row.
 
 ### 23.7 Decisions
 

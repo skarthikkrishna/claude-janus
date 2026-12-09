@@ -30,12 +30,12 @@ MAX_CLONES = 0
 CLONE_TOKENS = 50             # shorter runs are too often coincidence (a dict literal, a call)
 # Per-module line caps. A module not named gets the default. The two named ones are
 # the largest by far; their caps are their sizes on the day this test was written.
-MAX_LINES = {"machine.py": 1610, "ship.py": 900}
+MAX_LINES = {"machine.py": 1545, "ship.py": 900}
 DEFAULT_MAX_LINES = 700
 # Function length caps. A function not named gets the default; the named ones are the
 # longest on 2026-12-09, capped at that length: split them, then lower or drop the entry.
 DEFAULT_MAX_FUNCTION_LINES = 60
-MAX_FUNCTION_LINES = {"fold.py:apply": 305, "ship.py:_commit": 138, "stop.py:run": 124,
+MAX_FUNCTION_LINES = {"fold.py:apply": 303, "ship.py:_commit": 138, "stop.py:run": 124,
                       "machine.py:_on_park": 120, "orders.py:request": 112, "stop.py:role_run": 91,
                       "slices.py:validate_tasks": 83, "mainguard.py:check": 83,
                       "session.py:bind": 82, "recover.py:park_option": 67,

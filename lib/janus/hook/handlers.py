@@ -10,12 +10,13 @@ resumed session from the ledger."""
 import os
 import sys
 import traceback
-from janus import cards, conductor, fences, fetch, inplace, intake, ledger, machine, \
+from janus import cards, closing, conductor, fences, fetch, inplace, intake, ledger, machine, \
     mainguard, meter, paths, render, requests, session, ship, stop, store, verbs
 from janus.hook import log_error
 from janus.hook.decision import Decision
 
 ledger.observe(fetch.on_appended)  # 13.5: plan and intake cards, authorised orders
+ledger.observe(closing.on_appended)  # 23.1: a shipped repo's delta lands in its map
 
 
 def _logged(ctx):

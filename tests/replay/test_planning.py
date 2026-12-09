@@ -5,8 +5,8 @@ import json
 import unittest
 
 from janus import drafts, ledger, machine, orders, paths, requests
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, machine_answer, register,\
-    use_git_env
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, machine_answer, register, \
+    use_git_env, with_examples
 
 
 class Base(unittest.TestCase):
@@ -75,7 +75,7 @@ class SpecOrder(Base):
 
     def test_spec_ingested_goes_to_the_reviewer(self):
         self.take()
-        self.put("spec.md", "# Farewell\n\nWhy.\n\nR1: say bye.\nR2: keep hello.\n")
+        self.put("spec.md", with_examples("# Farewell\n\nWhy.\n\nR1: say bye.\nR2: keep hello.\n"))
         self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
         self.stop()
         st = self.st()
@@ -86,7 +86,7 @@ class SpecOrder(Base):
     def test_over_cap_spec_rejected(self):
         self.take()
         reqs = "\n".join(f"R{i}: thing {i}." for i in range(1, 45))
-        self.put("spec.md", "# Big\n\n" + reqs + "\n")
+        self.put("spec.md", with_examples("# Big\n\n" + reqs + "\n"))
         self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
         out = self.stop()
         self.assertIn("over the cap", out.stdout + out.stderr)
@@ -98,7 +98,7 @@ class DesignOrder(Base):
 
     def test_design_order_and_size(self):
         self.take()
-        self.put("spec.md", "# Farewell\n\nWhy.\n\nR1: say bye.\n")
+        self.put("spec.md", with_examples("# Farewell\n\nWhy.\n\nR1: say bye.\n"))
         self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
         self.stop()
         self.assertEqual(machine.pending_gate(self.st()), "spec")
@@ -130,7 +130,7 @@ class ReviewerOrder(Base):
 
     def test_items_admitted_at_ingest(self):
         self.take()
-        self.put("spec.md", "# Farewell\n\nWhy.\n\nR1: say bye.\nR2: keep hello.\n")
+        self.put("spec.md", with_examples("# Farewell\n\nWhy.\n\nR1: say bye.\nR2: keep hello.\n"))
         self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
         self.stop()
         order = self.take(2, role="reviewer")
@@ -158,7 +158,7 @@ class ReviewerOrder(Base):
 
     def test_five_options_block_once(self):
         self.take()
-        self.put("spec.md", "# F\n\nR1: x.\n")
+        self.put("spec.md", with_examples("# F\n\nR1: x.\n"))
         self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
         self.stop()
         self.take(2, role="reviewer")

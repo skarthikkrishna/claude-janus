@@ -17,7 +17,7 @@ the confirmation 7.5 asks for.
 import re
 
 from janus import cards, checks, discovery, fetch, footprint, gitx, knowledge, ledger, machine, paths, \
-    planning, provision, recover, session, ship, store, verbs, workspace
+    planning, provision, reading, recover, session, ship, store, verbs, workspace
 
 REGISTER_LABELS = ("Register these", "Not now")
 SIZE_LABELS = ("Small fix", "Feature")
@@ -235,8 +235,8 @@ def _create(environ, home, lease, answers, sid, slug, repo, size, intake, text):
     card, the ledger's first events, feature.json, the lease, the first fetch."""
     fid = next_feature_id(home)
     preset = (answers.get("Preset") or "").lower()
-    if preset not in machine.presets():
-        preset = next(iter(machine.presets()))
+    if preset not in reading.presets():
+        preset = next(iter(reading.presets()))
     delegation = answers.get("Delegation") or "Ask me"
     L = machine.feature_ledger(home, slug, session=sid)
     L.transact(lambda s: intake(s, feature_id=fid, slug=slug, repo=repo, text=text, preset=preset,

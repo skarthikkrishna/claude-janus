@@ -140,6 +140,17 @@ def spawn(argv, *, cwd=None, env=None, timeout, grace=5.0, max_output=None):
                   time.monotonic() - start)
 
 
+def start(argv, *, cwd=None, env=None):
+    """Start argv and return at once with its handle: own session, stdin, stdout and
+    stderr on the null device. The caller stops it with terminate(). For a process that
+    must run beside others for a while (a running instance, spec 23.5)."""
+    if not isinstance(argv, (list, tuple)) or not argv:
+        raise TypeError("argv must be a non-empty list")
+    return subprocess.Popen(list(argv), cwd=cwd, env=_child_env(env), stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True, close_fds=True)
+
+
 def detach(argv, *, env=None):
     """Start argv detached: own session, all three streams on the null device,
     no inherited descriptors (Python's are non-inheritable), so the caller

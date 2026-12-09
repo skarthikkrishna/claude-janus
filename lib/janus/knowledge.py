@@ -44,6 +44,10 @@ def read_map(home, repo):
     return [r for r in doc.get("rows") or [] if isinstance(r, dict)]
 
 
+def write_map(home, repo, rows):
+    store.write_json(map_path(home, repo), "owners", {"rows": rows})
+
+
 def map_rows(home, repo, checkout, commit):
     """The map as an order may use it at `commit`: every row with `stale` set (a cited
     blob no longer matches, or the tree cannot be read)."""

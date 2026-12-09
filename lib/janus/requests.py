@@ -6,11 +6,11 @@ same request and is fresh. A hook that did not run leaves nothing fresh to print
 import re
 import time
 
-from janus import machine, orders, paths, planning, prepare, recover, render, session, ship, \
+from janus import closing, machine, orders, paths, planning, prepare, recover, render, session, ship, \
     store
 from janus.hook.decision import Decision
 
-VERBS = ("order", "prepare", "commit", "ship", "clean", "recover", "restore", "grep", "show")
+VERBS = ("order", "prepare", "close", "commit", "ship", "clean", "recover", "restore", "grep", "show")
 # One `janus` command line and nothing else: literal spaces only (no tab, CR or
 # newline, which a shell treats as a separator), words from a charset with no shell
 # metacharacter, anchored at both ends (fullmatch, not `$`, which matches before a
@@ -35,6 +35,7 @@ def _builtin():
     return {"order": orders.request, "recover": recover.request, "prepare": prepare.request,
             "commit": ship.commit_request, "ship": ship.ship_request, "clean": ship.clean_request,
             "restore": recover.restore_request, "grep": planning.grep_request,
+            "close": closing.close_request,
             "show": planning.show_request}
 
 

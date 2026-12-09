@@ -5,9 +5,7 @@ pipeline for non-builder roles.
 """
 import json
 
-import re
-
-from janus import checks, compiler, definitions, drafts, gitx, judge, knowledge, machine, owners, \
+from janus import checks, compiler, drafts, gitx, judge, knowledge, machine, owners, \
     planning, pushback, slices, store, workspace
 from janus import tasks as tasks_mod
 
@@ -50,6 +48,7 @@ def draft_context(home, state, order=None):
     try:  # a design's tasks name requirements the approved spec has
         text = home.feature(state["slug"]).spec.read_text(encoding="utf-8")
         ctx["requirement_ids"] = drafts.requirement_ids(text)
+        ctx["examples"] = drafts.examples(text)  # 23.5: each `Observe:` needs a translation
     except (OSError, KeyError, TypeError):
         pass
     krepo = (order or {}).get("repo") or state.get("repo")
@@ -109,15 +108,9 @@ def _text_at(reader, path):
 
 
 def _defines(reader, path, name):
-    """The blob of `path` at the base when it defines `name` (23.1's evidence rule), else
-    None. Where definitions are read by pattern, the name standing in the file is
-    enough: a pattern may miss a definition, and a missed one must not block a row."""
+    """The blob of `path` at the base when it defines `name` (owners.defines), else None."""
     text = _text_at(reader, path)
-    if text is None:
-        return None
-    found, how = definitions.extract(path, text)
-    loose = how != definitions.EXACT and re.search(rf"\b{re.escape(name.split('.')[-1])}\b", text)
-    return reader[1](path) if loose or name in {d["name"] for d in found} else None
+    return reader[1](path) if text is not None and owners.defines(path, text, name) else None
 
 
 def challenge_card(home, st, decision=None):

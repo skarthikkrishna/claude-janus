@@ -14,7 +14,7 @@ Status:
 |---|---|---|---|---|
 | 3 | Zero footprint in a main checkout; only the feature refs and config spec 3 allows | `footprint`, `reconcile`, `gitx` | replay footprint layer in every scenario (`support/replay.inventory`), `replay/test_in_place`, `replay/test_doctor` | Built |
 | 4 | Standard library only; seams: paths, platform, subprocess | `paths`, `hostos`, `gitx`, `checks` | `unit/test_seam`, `unit/test_hygiene` | Built |
-| 4 | Module budgets (machine 550 lines, ...) | `machine` is 1,625 lines, `ship` 867, `stop` 582 | `unit/test_hygiene` size caps (machine 1,630, others 700) | Partial: caps enforced, budgets of spec 4 not met |
+| 4 | Module budgets (machine 550 lines, ...) | `machine` is 1,543 lines (its pure state readers are in `reading`), `ship` 867, `stop` 655 | `unit/test_hygiene` size caps (machine 1,545, others 700) | Partial: caps enforced, budgets of spec 4 not met |
 | 4 | Agent usage read through one function | `transcript` (2026-12-09) | `unit/test_transcript` | Built |
 | 4 | Nothing outside `paths` joins a path under the state home | `paths` (2026-12-09: all joins moved) | `unit/test_hygiene` `state_paths_only_in_paths` | Built |
 | 5.1 | Workspace record, local paths, registration | `workspace`, `intake` | `replay/test_workspace`, `unit/test_workspace12` | Built |
@@ -58,7 +58,7 @@ Status:
 | 14 | Prediction, arming, discharge (checker, search, consumer build) | `compat`, `checks.discharge_checks` | `replay/test_obligations` | Built |
 | 15 | Usage, prices, month roll-up, 80% and 100% gates | `meter`, `transcript` | `unit/test_meter`, `replay/test_parks` (Budget) | Built |
 | 15 | Projection on the plan card incl. the conductor's share | `meter.projected`, `conductor.share` | `unit/test_conductor` | Built |
-| 15 | Strong-tier runs count-capped per stage (2 challenge rounds at spec, 2 at design, 2 converge per slice) | `machine` (converge only: `MAX_CONVERGE_ROUNDS`) | `unit/test_converge` | Partial: no cap on challenge rounds |
+| 15 | Strong-tier runs count-capped per stage (2 challenge rounds at spec, 2 at design, 2 closing deltas per slice) | `machine` (closing only: `MAX_CONVERGE_ROUNDS`) | `unit/test_machine` | Partial: no cap on challenge rounds |
 | 15 | Economy routing at 80% | `machine.routed_model`, `mainguard` | `replay/test_parks`, `replay/test_verbs` | Built |
 | 15 | Context sensor and its fallback; rotation; drift | `conductor` | `unit/test_conductor`, `replay/test_rotation` | Built |
 | 15 | `context_hard` as a park with `Re-check` | `conductor.rotation` + `mainguard` deny spawns instead | `replay/test_rotation` | Gap: implemented as a spawn refusal, not a park (see list) |
@@ -167,7 +167,7 @@ Status:
 
 ## 23 gates
 
-Built in the stages of tasks.md, Phase G; a row is added when its stage lands.
+Built in the stages of tasks.md, Phase G (G0 to G5, 2026-12-09). G6, the fresh-user runs, is the operator's.
 
 | § | Requirement | Code | Tests | Status |
 |---|---|---|---|---|
@@ -176,9 +176,7 @@ Built in the stages of tasks.md, Phase G; a row is added when its stage lands.
 | 23.1 | `owners.json` per repo in the state home; a row with a changed cited blob is stale | `knowledge.map_rows`, `owners.mark_stale` | `unit/test_map` | Built (G2) |
 | 23.1 | The cartographer writes the map in place of `reuse.md`; rows merge; janus stamps and checks surface entries | `planning.cartographer_spec`, `drafts.validate_knowledge`, `owners.stamped`, `owners.merge` | `replay/test_roles` (OwnershipMap) | Built (G2) |
 | 23.1 | The cartographer runs again when a request's anchors are mostly unmapped | `intake._unmapped`, `knowledge.map_misses` | `unit/test_map` | Built (G2); the trigger itself has no replay scenario |
-| 23.1 | The delta lands in the map at ship | — | — | G5 |
 | 23.2 | Definitions: Python by `ast`; Java, Kotlin, TypeScript, JavaScript, Go by pattern | `definitions` | `unit/test_owners`, `unit/test_map` (PatternDefinitions) | Built (G1, G2) |
-| 23.2 | Definitions through `ctags` when installed | — | — | G4 |
 | 23.2 | Import edges per language; `unparsed`, never a wrong edge | `imports` | `unit/test_imports` (corpus and property) | Built (G2) |
 | 23.2 | `git grep -w` for importers and same-package JVM mentions; the files near a feature | `graph.neighbourhood` | `unit/test_map` (Neighbourhood) | Built (G2) |
 | 23.2 | The planner's slice of the map: two hops, 20 rows | `owners.near`, `planning.map_block` | `unit/test_map`, `replay/test_gates` | Built (G2, G3) |
@@ -199,6 +197,16 @@ Built in the stages of tasks.md, Phase G; a row is added when its stage lands.
 | 23.4 | Diff ratchets: `ratchet` on a check, proposed for the repo's own tools, baseline at prepare, new findings block then park, the baseline lowers | `checks.findings`, `checks.take_baselines`, `checks.ratchet_new`, `checks.run_all` | `unit/test_gate3a` (Findings), `replay/test_gates` (Ratchet) | Built (G4) |
 | 23.4 | The built-in scan is the labelled fallback | `hygiene.LABEL`, `stop.hygiene_scan` | `replay/test_stop` (HygieneTest) | Built (G4) |
 | 23.4 | The judge: the task's map rows, two questions, `uses` evidence | `judge.pack`, `judge.checkable`, `orders._judge_spec` | `unit/test_gate3a` (JudgeUses) | Built (G4); no live judge has been asked the second question |
+| 23.5 | A requirement has at least one example (`Observe:` or `By eye:`); `## Out of scope` is required and ends the requirements | `drafts.examples`, `drafts.validate_spec` | `unit/test_gate1`, `replay/test_roles` (DraftUnits) | Built (G5) |
+| 23.5 | `acceptance.json`: one entry per `Observe:` example, a check or `prose`; approved with the plan card and shown on it | `drafts._acceptance`, `checks.acceptance_problem`, `cards._acceptance_lines` | `unit/test_gate1`, `replay/test_gates` (Gate1And3b) | Built (G5) |
+| 23.5 | The runner: `expect` (exit code, text), `start` for a running instance, `ready_s` | `checks.run_acceptance`, `hostos.start` | `unit/test_gate1` (Runner) | Built (G5); no browser-driven check has been run |
+| 23.5 | The guard: a check that passes on the pristine tree sends the design back; the rewritten ones are guarded | `closing.guard`, `machine.acceptance_vacuous`, `provision._prepared` | `replay/test_gates` (Gate1And3b) | Built (G5); a check changed after work is built is not guarded (stated in 23.5) |
+| 23.6 | `janus close` at the end of every slice: discharge; a repo's last slice: acceptance and whole-diff ratchets | `closing.close_request`, `machine.closing_due`, `machine.closed` | `unit/test_machine` (Grants, PropertyTest), `replay/test_gates`, `replay/test_obligations`, `replay/test_slices` | Built (G5); the whole-diff ratchet at close has no replay scenario; `janus close` does not budget its time against the hook's deadline |
+| 23.6 | Traceability: `met`, `by eye`, `failed`, `untested`; `trace.json`; the last card's summary | `closing.trace`, `closing.summary`, `cards._slice_detail` | `replay/test_gates` (Gate1And3b), `replay/test_slices` | Built (G5) |
+| 23.6 | Findings go to the planner as a delta, at most twice for a slice | `machine.closed`, `machine._converged` | `unit/test_machine` (Grants) | Built (G5) |
+| 23.6 | The reviewer's one pass: unrequested only | `planning.reviewer_spec`, `drafts.validate_converge` | `unit/test_converge`, `unit/test_machine`, `replay/test_slices` (Resize) | Built (G5) |
+| 23.6 | Cut: per-slice converge; no reviewer token in the grant's workflow | `reading.grant_args`, `workflows/slice.js` | `unit/test_slice_js`, `unit/test_machine` | Built (G5) |
+| 23.1 | The delta lands in the map when a repo's commit is recorded | `closing.land_delta`, `closing.on_appended` | `replay/test_gates` (Gate1And3b) | Built (G5) |
 
 ## Open: build or cut (for the operator)
 

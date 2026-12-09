@@ -89,6 +89,12 @@ class Base(unittest.TestCase):
         self.assertFalse(pre.denied, pre.stderr)
         return pre
 
+    def close(self):
+        """23.6: the main session closes a built slice (`janus close`)."""
+        pre, _ = self.main.bash("janus close " + self.lease()["feature"])
+        self.assertFalse(pre.denied, pre.stderr)
+        return pre
+
     def build(self, text, *, status="done"):
         """Spawn the authorised builder; it takes its order, writes, reports, stops."""
         tok = self.st()["authorised"]

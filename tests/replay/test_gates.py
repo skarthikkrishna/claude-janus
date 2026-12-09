@@ -8,11 +8,12 @@ import stat
 import sys
 
 from janus import checks
-from support.replay import git
+from support.replay import git, with_examples
 from tests.replay.test_slices import Agent
 from tests.replay.test_small_path import FILES, Base
 
-SPEC = "# Retry budget\n\nStop retrying.\n\nR1: a fourth retry is refused.\nR2: greet asks the budget.\n"
+SPEC = with_examples("# Retry budget\n\nStop retrying.\n\nR1: a fourth retry is refused.\n"
+                     "R2: greet asks the budget.\n")
 MAP = [{"concept": "Greeting", "paths": ["src/app.py"], "does": "says hello",
         "surface": [{"name": "greet", "path": "src/app.py"}]}]
 DELTA = [{"concept": "RetryBudget", "repo": "app", "change": "new", "paths": ["src/retry/"],
@@ -27,6 +28,7 @@ TASKS = [{"id": "t01", "slice": 1, "title": "the budget", "requirement_ids": ["R
 
 class Flow(Base):
     preset = "Prototype"
+    spec = SPEC
 
     def setUp(self):
         super().setUp()
@@ -52,7 +54,7 @@ class Flow(Base):
         checks.stage(self.home, "app", [checks.make("app", "test", ["node", "-e", "process.exit(0)"])])
         checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
         self.card("Feature", Preset=self.preset, Delegation="Ask me")
-        self.role("planner", {"spec.md": SPEC})
+        self.role("planner", {"spec.md": self.spec})
         if self.preset == "Standard":
             self.role("reviewer", {"items.json": "[]"})
         self.card("Approve")
@@ -204,6 +206,7 @@ class Gate3a(Flow):
         b.edit(self.wt / "src" / "clock.py", "def now():\n    return 1\n")
         b.edit(self.wt / "src" / "util.py", "def tick():\n    return 1\n")   # App's, by prefix
         self.assertEqual(self.stop(b, active=True).exit, 0)
+        self.close()
         self.assertEqual(self.st()["tasks_done"], ["t01", "t02"])
 
     def test_left_in_place_it_parks_and_the_operator_may_accept_the_path(self):
@@ -225,6 +228,7 @@ class Gate3a(Flow):
         b = self.to_t02()
         b.edit(self.wt / "src" / "clock.rb", "def tock\n  1\nend\n")
         self.assertEqual(self.stop(b).exit, 0)                          # not read, so not judged
+        self.close()
         card, _ = self.card("Park")
         self.assertIn("ownership not checked (no reader for the language): src/clock.rb",
                       card["questions"][0]["question"])
@@ -297,3 +301,118 @@ class Ratchet(Base):
         self.assertNotIn("old.py", out.stderr)
         self.r.feed(self.b.subagent_stop(*AGENT, stop_hook_active=True))
         self.assertEqual(self.st()["park"]["reason"], "check_failed")
+
+
+# --- gate 1 and gate 3b (23.5, 23.6) --------------------------------------------------
+
+MARK_SPEC = ("# Marker\n\nThe app says which build it is.\n\nR1: the app carries its mark.\n"
+             "  Observe: reading src/marker.py finds `MARK = 2`.\n"
+             "R2: the greeting reads plainly.\n  By eye: the greeting text.\n\n## Out of scope\n- none\n")
+SEES_MARK = [sys.executable, "-c", "import sys; sys.exit(0 if 'MARK = 2' in open('src/marker.py').read() else 1)"]
+MARK_DELTA = [{"concept": "Marker", "repo": "app", "change": "new", "paths": ["src/marker.py"],
+               "surface": ["MARK"], "does": "says which build this is", "reason": "nothing does"}]
+MARK_TASKS = [{"id": "t01", "slice": 1, "title": "the mark", "requirement_ids": ["R1"], "owner": "Marker",
+               "new": ["src/marker.py"], "checks": ["test"]},
+              {"id": "t02", "slice": 1, "title": "a plain greeting", "requirement_ids": ["R2"],
+               "owner": "Greeting", "checks": ["test"]}]
+
+
+def accept(argv):
+    return [{"requirement": "R1", "example": 1, "repo": "app", "argv": argv, "expect": {"exit": 0}}]
+
+
+class Gate1And3b(Flow):
+    spec = MARK_SPEC
+
+    def design(self, acceptance, tasks=MARK_TASKS, expect=0):
+        files = {"design.md": "A marker module.\n", "delta.json": json.dumps(MARK_DELTA),
+                 "slices.json": json.dumps([{"n": 1, "repo": "app", "title": "mark"}]),
+                 "tasks.jsonl": "".join(json.dumps(t) + "\n" for t in tasks)}
+        if acceptance is not None:
+            files["acceptance.json"] = json.dumps(acceptance)
+        return self.role("planner", files, expect)
+
+    def build(self, path, text):
+        b = self.agent("builder")
+        b.take()
+        b.edit(self.home.worktree(self.st()["slug"], "app") / "src" / path, text)
+        b.done()
+
+    def test_every_observe_example_is_translated_and_must_fail_on_the_base(self):
+        self.to_design()
+        _, out, a = self.design(None, expect=2)
+        self.assertIn("acceptance.json is missing: one entry for each `Observe:` example of the spec "
+                      "(R1 example 1)", out.stderr)
+        a.put("acceptance.json", json.dumps(accept([sys.executable, "-c", "pass"])))  # passes today
+        out = self.r.feed(self.b.subagent_stop(*a.ids, stop_hook_active=True))
+        self.assertEqual(out.exit, 0, out.stderr)
+        card, _ = self.card("Approve and run this slice")
+        self.assertIn("Done when:\n  R1.1 `{} -c pass` exits 0\n  by eye, on the last card: R2".format(
+            sys.executable), card["questions"][0]["question"])
+        self.prepare()                                                  # the guard, on the pristine tree
+        st = self.st()
+        tok = st["authorised"]
+        self.assertEqual((st["stage"], st["orders"][tok]["kind"], st["grant"]), ("design", "design_delta", None))
+        self.assertIn("already pass before anything is built, so they test nothing: R1.1", st["orders"][tok]["note"])
+        self.design(accept(SEES_MARK))                                  # rewritten: fails until built
+        self.card("Approve and run this slice")
+        self.assertEqual(self.st()["stage"], "prepare")                 # guarded again before any build
+        self.prepare()
+        st = self.st()
+        self.assertEqual((st["stage"], st["authorised"]), ("build", "f1.s1.t01.b1"))
+        base = [e["data"] for e in self.L().events() if e["ev"] == "acceptance_checked"]
+        self.assertEqual([(d["phase"], d["results"][0]["met"]) for d in base], [("base", True), ("base", False)])
+
+    def to_built(self, mark):
+        self.to_design()
+        self.design(accept(SEES_MARK))
+        self.card("Approve and run this slice")
+        self.prepare()
+        self.build("marker.py", f"MARK = {mark}\n")
+        self.build("app.py", "def greet():\n    return 'hello'\n")
+        self.assertEqual(self.st()["stage"], "build")
+
+    def test_a_red_acceptance_check_goes_back_to_the_planner_and_green_closes_the_table(self):
+        self.to_built(1)
+        pre = self.close()
+        st = self.st()
+        tok = st["authorised"]
+        self.assertEqual((st["stage"], st["orders"][tok]["kind"]), ("design", "design_delta"))
+        self.assertIn("is red (exit 1)", st["orders"][tok]["note"])
+        fdir = self.home.feature(st["slug"]).dir
+        self.assertEqual(json.loads((fdir / "trace.json").read_text())["requirements"]["R1"]["status"], "failed")
+        fix = {"id": "t03", "slice": 1, "title": "the right mark", "requirement_ids": ["R1"],
+               "owner": "Marker", "owns": ["src/marker.py"], "checks": ["test"], "depends_on": ["t01"]}
+        order, _, _ = self.design(accept(SEES_MARK), tasks=MARK_TASKS + [fix])
+        self.assertIn("Why: the built feature does not yet meet its spec", order)
+        self.card("Approve and run this slice")
+        self.assertEqual(self.st()["authorised"], "f1.s1.t03.b1")       # the base is taken: straight to build
+        self.build("marker.py", "MARK = 2\n")
+        self.close()
+        st = self.st()
+        self.assertEqual(st["stage"], "slice_ready")
+        table = json.loads((fdir / "trace.json").read_text())["requirements"]
+        self.assertEqual(table["R1"], {"status": "met", "how": "acceptance check R1.1"})
+        self.assertEqual(table["R2"]["status"], "by eye")
+        card, _ = self.card("Approve and commit")
+        self.assertIn("Requirements: 1 met, 1 by eye, 0 failed, 0 untested.\nCheck by eye, R2: the greeting text.",
+                      card["questions"][0]["question"])
+        pre, _ = self.main.bash("janus commit {} app".format(st["slug"]))
+        self.assertFalse(pre.denied, pre.stderr)
+        self.assertEqual(self.st()["stage"], "done")
+        # 23.1: the delta landed in the repo's map, its surface cited from the committed tree
+        from janus import knowledge
+        rows = {r["concept"]: r for r in knowledge.read_map(self.home, "app")}
+        self.assertEqual(sorted(rows), ["Greeting", "Marker"])
+        self.assertEqual([(s["name"], s["path"], len(s["blob"])) for s in rows["Marker"]["surface"]],
+                         [("MARK", "src/marker.py", 40)])
+
+    def test_an_acceptance_file_changed_after_approval_does_not_run(self):
+        self.to_built(2)
+        fdir = self.home.feature(self.st()["slug"]).dir
+        (fdir / "acceptance.json").write_text(json.dumps(accept([sys.executable, "-c", "pass"])))
+        self.close()
+        st = self.st()
+        self.assertEqual(st["stage"], "design")                         # untested is a finding
+        self.assertIn("R1 is untested: its acceptance check did not run (acceptance.json changed since "
+                      "it was approved)", st["orders"][st["authorised"]]["note"])

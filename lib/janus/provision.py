@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 import shutil
 
-from janus import checks, gitx, ledger, machine, store, workspace
+from janus import checks, closing, gitx, ledger, machine, store, workspace
 
 
 class ProvisionError(Exception):
@@ -157,7 +157,7 @@ def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
         checks.take_baselines(L, home, repo, wt, tree=tree, environ=environ, feature=slug)
     except (ProvisionError, checks.CheckError, gitx.GitError) as e:
         return _blocked(L, repo, str(e))
-    return _prepared(home, L, repo)
+    return _prepared(environ, home, L, repo, wt, tree)
 
 
 def move_to_worktree(environ, home, L, st, tree):
@@ -200,7 +200,14 @@ def _blocked(L, repo, text):
                                                  detail={"text": text}))
 
 
-def _prepared(home, L, repo):
+def _prepared(environ, home, L, repo, where, tree):
+    """The tree is ready. Last, on the pristine tree: an acceptance check that already
+    passes tests nothing, and sends the design back before anything is built (23.5)."""
+    vacuous = closing.guard(environ, home, L, repo, where, tree)
+    if vacuous:
+        return L.transact(lambda s: machine.acceptance_vacuous(s, repo=repo, checks=vacuous))
+    if L.view().state.get("reguard"):
+        L.transact(lambda s: ledger.event("value_set", {"field": "reguard", "value": False}))
     ids = [c["id"] for c in checks.runnable(home, repo)]
     return L.transact(lambda s: machine.prepared(s, repo=repo, ok=True, check_ids=ids))
 
@@ -223,8 +230,8 @@ def _provision_in_place(environ, home, L, repo, st):
             _prove(environ, home, L, repo, cid, checkout, gitx.rev(checkout, "HEAD^{tree}"),
                    "first", "your checkout")
         # 23.4: in place the checkout is clean when the feature starts (17.2)
-        checks.take_baselines(L, home, repo, checkout, tree=gitx.rev(checkout, "HEAD^{tree}"),
-                              environ=environ, feature=st["slug"])
+        tree = gitx.rev(checkout, "HEAD^{tree}")
+        checks.take_baselines(L, home, repo, checkout, tree=tree, environ=environ, feature=st["slug"])
     except (ProvisionError, checks.CheckError, gitx.GitError) as e:
         return _blocked(L, repo, str(e))
-    return _prepared(home, L, repo)
+    return _prepared(environ, home, L, repo, checkout, tree)

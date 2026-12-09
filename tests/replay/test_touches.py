@@ -3,7 +3,7 @@ the real hooks, to a commit janus makes; operator touches counted (target: 12-15
 import json
 
 from janus import checks, machine
-from support.replay import APP_MAP, git
+from support.replay import APP_MAP, git, with_examples
 from tests.replay.test_slices import TwoSlices
 
 ITEM = {"topic": "bye-word", "severity": "P1", "kind": "fork", "anchor": "R2",
@@ -28,10 +28,10 @@ class TwelveTasks(TwoSlices):
         checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
         base_touches = self.touches
         self.card("Feature", Preset="Standard", Delegation="Ask me")           # touch
-        self.role("planner", {"spec.md": "# Greetings\n\nMany.\n\nR1: hello.\nR2: bye.\n"})
+        self.role("planner", {"spec.md": with_examples("# Greetings\n\nMany.\n\nR1: hello.\nR2: bye.\n")})
         self.role("reviewer", {"items.json": json.dumps([ITEM])})
         self.card("bye")                                                       # touch: challenge
-        self.role("planner", {"spec.md": "# Greetings\n\nMany.\n\nR1: hello.\nR2: bye (not goodbye).\n"})
+        self.role("planner", {"spec.md": with_examples("# Greetings\n\nMany.\n\nR1: hello.\nR2: bye (not goodbye).\n")})
         self.card("Approve")                                                   # touch: spec
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
         self.role("cartographer", {"style.md": f"- returns strings [src/app.py@{blob[:12]}]\n", "owners.json": APP_MAP})
@@ -55,7 +55,9 @@ class TwelveTasks(TwoSlices):
             b.done()
             self.role("judge", {}, status="approve")
             if n in (6, 12):
-                self.role("reviewer", {"findings.json": "[]"})                  # converge: nothing left
+                self.close()                                                    # 23.6: in code
+            if n == 12:
+                self.role("reviewer", {"findings.json": "[]"})                  # nothing unrequested
         st = self.st()
         self.assertEqual((st["stage"], machine.current_gate(st)), ("ship_prep", "ship"))
         self.assertNotIn("Slice", self.cards_seen)                             # one-shot: no slice cards

@@ -244,7 +244,18 @@ class DraftUnits(unittest.TestCase):
             self.assertTrue(out)
             Path(d, "spec.md").write_text("# Spec\nR1: retries stop at the budget.\nR1: again\n")
             _, out = drafts.validate("spec", d)
-            self.assertEqual(out, ["requirement ids repeat: R1"])
+            self.assertEqual(out[0], "requirement ids repeat: R1")
+            # 23.5: each requirement says how it is seen to be met; out of scope is stated
+            self.assertIn("no acceptance example under R1", out[1])
+            self.assertEqual(out[2], "spec.md has no `## Out of scope` section (write `- none` under it)")
+            Path(d, "spec.md").write_text(
+                "# Spec\nR1: retries stop at the budget.\n  Observe: `tool retry 4` prints refused.\n"
+                "R2: errors read plainly.\n- By eye: the message on a refused retry.\n"
+                "## Out of scope\n- none\n")
+            self.assertEqual(drafts.validate("spec", d)[1], [])
+            self.assertEqual(drafts.examples(Path(d, "spec.md").read_text()),
+                             [("R1", 1, "observe", "`tool retry 4` prints refused."),
+                              ("R2", 1, "eye", "the message on a refused retry.")])
 
     def test_judge_evidence_shape(self):
         import tempfile

@@ -4,7 +4,7 @@ builder that changes the feature's other work tree is caught by reconciliation."
 import json
 
 from janus import checks, machine
-from support.replay import APP_MAP, FakeActor, git, PayloadBuilder, Replay, use_git_env, Workspace
+from support.replay import APP_MAP, FakeActor, git, PayloadBuilder, Replay, use_git_env, with_examples, Workspace
 from tests.replay.test_slices import Agent
 from tests.replay.test_small_path import Base, FILES
 
@@ -49,7 +49,7 @@ class TwoRepos(Base):
             checks.approve(self.home, r, checks.proposal_hash(self.home, r))
         self.set_line("set repo: app")
         self.card("Feature", Preset="Prototype", Delegation="Ask me")
-        self.role("planner", {"spec.md": "# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n"})
+        self.role("planner", {"spec.md": with_examples("# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n")})
         self.card("Approve")
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
         self.role("cartographer", {"style.md": f"- strings [src/app.py@{blob[:12]}]\n", "owners.json": APP_MAP})
@@ -74,6 +74,7 @@ class TwoRepos(Base):
         b.take()
         b.edit(lib_wt / "src" / "app.py", "def greet():\n    return 'bye'\n")
         b.done()
+        self.close()
         card, _ = self.card("Approve")                                    # lib's last slice
         self.assertEqual(card["questions"][0]["options"][0]["label"], "Approve and commit")
         self.assertEqual(self.st()["stage"], "ship_prep")
@@ -107,7 +108,7 @@ class ProviderFirst(TwoRepos):
             checks.approve(self.home, r, checks.proposal_hash(self.home, r))
         self.set_line("set repo: lib")
         self.card("Feature", Preset="Prototype", Delegation="Ask me")
-        self.role("planner", {"spec.md": "# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n"})
+        self.role("planner", {"spec.md": with_examples("# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n")})
         self.card("Approve")
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
         self.role("cartographer", {"style.md": f"- strings [src/app.py@{blob[:12]}]\n", "owners.json": APP_MAP})
@@ -128,6 +129,7 @@ class ProviderFirst(TwoRepos):
         b.take()
         b.edit(self.lib_wt / "src" / "app.py", "def greet():\n    return 'bye'\n")
         b.done()
+        self.close()
         self.card("Approve")
         git(self.ws.env_git, self.lib_wt, "add", "-A")
         git(self.ws.env_git, self.lib_wt, "commit", "-qm", "lib says bye")

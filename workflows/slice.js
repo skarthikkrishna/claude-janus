@@ -4,7 +4,7 @@ export const meta = { name: 'slice', description: 'janus slice', phases: [{ titl
 // status read here is untrusted, janus decides at `janus order`.
 const A = typeof args === 'string' ? JSON.parse(args) : (args || {})
 const said = (r) => { const m = /STATUS\s+([a-z_]+)/i.exec(String(r || '')); return m ? m[1].toLowerCase() : null }
-const run = async (tok, type, model) => said(await agent(tok, Object.assign({ label: tok, phase: 'Build', agentType: 'janus:' + type }, model ? { model } : {})))
+const run = async (tok, type) => said(await agent(tok, { label: tok, phase: 'Build', agentType: 'janus:' + type }))
 phase('Build')
 for (const st of A.steps || []) {
   const [tid, n] = st.replace(/^=|-$/g, '').split('.'), t = A.scope + '.' + tid, k = Number(n)
@@ -22,5 +22,4 @@ for (const st of A.steps || []) {
     if (v === 'reject' || v === 'refused') return { stopped: t + '.j' + k, status: v }
   }
 }
-if (A.converge) await run(A.scope + '.' + A.converge, 'reviewer', A.economy)
 return { done: true }

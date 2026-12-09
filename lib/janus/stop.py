@@ -561,22 +561,7 @@ def role_run(environ, home, L, tok, payload, role):
                 out["obligations"] = [{"task": None, "repo": st.get("repo"), "files": [],
                                        "fanout": "unknown", "consumers": [],
                                        "error": f"compatibility could not be predicted: {type(e).__name__}"}]
-        if kind == "converge":  # 14: discharge this slice's armed obligations by consumer search
-            prefix = "{}.s{}.".format(st["feature"], st.get("slice"))  # this slice's tasks only
-            names = sorted({n for e in L.events() if e["ev"] == "obligation_checked"
-                            and e["data"].get("repo") == st["repo"]
-                            and (e["data"].get("token") or "").startswith(prefix)
-                            for ns in (e["data"].get("inside") or {}).values() for n in ns})
-            if names:
-                try:
-                    hits, by = compat.discharge_slice(L, home, st, repo_context(home, st), names,
-                                                      environ)
-                except Exception:  # noqa: BLE001 - fail-safe: an undischarged obligation is listed as unknown
-                    hits, by = None, "search"
-                L.transact(lambda s: ledger.event("obligations_discharged", {
-                    "repo": st["repo"], "slice": st.get("slice"), "names": names, "hits": hits,
-                    "by": by}))
-        if kind == "converge":  # 4.10: what remains becomes delta tasks through the planner
+        if kind == "converge":  # 23.6: what nobody asked for becomes delta tasks through the planner
             try:
                 found = json.loads(home.feature(st["slug"]).findings.read_text())
             except (OSError, ValueError):

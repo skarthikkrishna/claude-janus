@@ -79,6 +79,16 @@ class Tree:
         return found
 
 
+def defines(path, text, name):
+    """Whether `path`'s text defines `name` (23.1's evidence rule). Where definitions are
+    read by pattern, the name standing in the file is enough: a pattern may miss a
+    definition, and a missed one must not block a row."""
+    found, how = definitions.extract(path, text)
+    if name in {d["name"] for d in found}:
+        return True
+    return how != definitions.EXACT and bool(re.search(rf"\b{re.escape(name.split('.')[-1])}\b", text))
+
+
 def merge(existing, new):
     """The map after a cartographer's rows or a shipped delta land: a row replaces the
     row of the same concept, the rest are kept, new concepts follow in order."""

@@ -26,6 +26,9 @@ TABLE = {
     ("build", "order_done"): {"diff_review", "parked", "build", "slice_ready", "ship_prep"},
     ("build", "judge_done"): {"diff_review", "build", "parked", "slice_ready", "ship_prep"},
     ("build", "go"): {"build", "slice_ready", "ship_prep", "parked"},
+    # 23.6: a slice is closed in code: its card, ship prep, the next slice, a delta, or
+    # (still in build) the reviewer's one pass for what nobody asked for
+    ("build", "closed"): {"build", "prepare", "slice_ready", "ship_prep", "design"},
     ("ship_prep", "card:Commit for me"): {"ship_prep"},
     ("ship_prep", "card:I'll commit"): {"ship_prep"},
     ("ship_prep", "card:Park"): {"parked"},
@@ -686,16 +689,23 @@ class Grants(unittest.TestCase):
             s.do(machine.judge_done, j, verdict="approve")
 
     def conv(self, s, data=None):
+        """23.6: the slice is closed. `janus close` reports what it found (`data`), or
+        nothing; after a clean close of the feature's last slice the reviewer's one
+        pass (what nobody asked for) follows, where the preset has it."""
+        self.assertTrue(machine.closing_due(s.state))
+        self.assertEqual(machine.next_action(s.state).verb, "janus close")
+        found = [data["summary"]] if (data or {}).get("remaining") else []
+        s.do(machine.closed, findings=found)
         tok = s.state["authorised"]
-        self.assertEqual(s.state["orders"][tok]["kind"], "converge")
-        s.do(machine.release_order, tok, "ag")
-        s.do(machine.role_done, tok, status="done", data=data or {})
+        if not found and tok and s.state["orders"][tok].get("kind") == "converge":
+            s.do(machine.release_order, tok, "ag")
+            s.do(machine.role_done, tok, status="done", data={})
 
     def test_args_from_the_ledger(self):
         s = self.build()
         args = machine.grant_args(s.state)
-        self.assertEqual(args, {"grant": "g1", "scope": "f1.s1", "judge": True, "converge": "t00.r2",
-                                "steps": ["t01.1", "t02.1"]})
+        self.assertEqual(args, {"grant": "g1", "scope": "f1.s1", "judge": True,
+                                "steps": ["t01.1", "t02.1"]})          # 23.6: no reviewer in a grant
         self.assertEqual(grant_tokens(args), [
             {"b": "f1.s1.t01.b1", "j": "f1.s1.t01.j1", "rb": "f1.s1.t01.b2", "rj": "f1.s1.t01.j2"},
             {"b": "f1.s1.t02.b1", "j": "f1.s1.t02.j1", "rb": "f1.s1.t02.b2", "rj": "f1.s1.t02.j2"}])
@@ -824,9 +834,26 @@ class Grants(unittest.TestCase):
             s.answer("Approve and run this slice", tid=f"tuR{n}")
             self.assertEqual(s.state["task"]["id"], new)
             self.done(s)
-        self.assertEqual(s.state["stage"], "slice_ready")              # no third converge
-        self.assertEqual(s.state["unresolved"], "round 2")
-        self.assertEqual(sum(1 for o in s.state["orders"].values() if o.get("kind") == "converge"), 2)
+        self.conv(s, {"remaining": 1, "summary": "round 3"})           # still not clean
+        self.assertEqual(s.state["stage"], "slice_ready")              # no third redesign
+        self.assertEqual(s.state["unresolved"], "round 3")
+        self.assertEqual(sum(1 for o in s.state["orders"].values() if o.get("kind") == "design_delta"), 2)
+
+    def test_the_last_slice_gets_the_reviewers_one_pass_and_its_findings_go_to_the_planner(self):
+        s = self.build(plan={"1": ["t01"]})
+        self.done(s)
+        self.assertEqual(machine.next_action(s.state).verb, "janus close")
+        s.do(machine.closed, findings=[])
+        tok = s.state["authorised"]
+        self.assertEqual(s.state["orders"][tok]["kind"], "converge")          # unrequested
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done",
+             data={"remaining": 1, "summary": "unrequested src/x.py:3: a debug flag"})
+        st = s.state
+        self.assertEqual((st["stage"], st["orders"][st["authorised"]]["kind"]), ("design", "design_delta"))
+        self.assertIn("a debug flag", st["orders"][st["authorised"]]["note"])
+        with self.assertRaises(Refused):
+            s.do(machine.closed, findings=[])                                # nothing waits to be closed
 
     def test_the_next_slice_builds_without_a_second_plan_card(self):
         """23.3: one design and one plan card per feature. Approving a slice card opens
@@ -909,6 +936,7 @@ class ShipOrder(unittest.TestCase):
             tok = s.state["authorised"]
             s.do(machine.release_order, tok, "ag")
             s.do(machine.order_done, tok, status="done", checks_green=True, reconciled=True, files=1, lines=2)
+            s.do(machine.closed, findings=[])                                 # 23.6: `janus close`
             s.answer("Approve", tid=f"s{n}")
             self.assertEqual((s.state["stage"], s.state["repo"]), ("ship_prep", repo))
             s.do(machine.commit_seen, repo=repo, commit=f"c{n}", tree_matches=True)
@@ -1041,6 +1069,9 @@ class PropertyTest(unittest.TestCase):
                                    "plan": {"1": ["t01", "t02"], "2": ["t03"]}}
                                   if rng.random() < .8 else {}))})),
             (.3, ("park", machine.park, (rng.choice(["operator_stop", "denials", "nope"]),), {})),
+            # 23.6: `janus close`, mostly when it is due, with and without findings
+            (6 if machine.closing_due(st) else .3, ("closed", machine.closed, (), {
+                "findings": rng.choice([[], [], ["R2 is untested"]])})),
         ]
         if live:  # the live order's own stop is the likely next cause
             role = tokens.role_of(live[0])
@@ -1150,6 +1181,7 @@ class PropertyTest(unittest.TestCase):
             step("release", machine.release_order, tok, "ag")
             step("order_done", machine.order_done, tok, status="done", checks_green=True,
                  reconciled=True, files=1, lines=2)
+            step("closed", machine.closed, findings=[])
             self.assertEqual(s.state["stage"], "slice_ready")
             return s
         for option in ("Approve", "Request changes", "Park"):
@@ -1201,7 +1233,9 @@ class PropertyTest(unittest.TestCase):
         for option in ("Commit for me", "I'll commit", "Park"):
             to_build("Approve and run to ship prep", {"1": ["t01"], "2": ["t02"]})
             task()
+            step("closed", machine.closed, findings=[])
             task()
+            step("closed", machine.closed, findings=[])
             self.assertEqual(s.state["stage"], "ship_prep")
             s.do(machine.show_card, "tuO")
             step("answer", machine.answer_card, "tuO", option)
@@ -1220,6 +1254,7 @@ class PropertyTest(unittest.TestCase):
             s.do(machine.show_card, "tuP2")
             step("answer", machine.answer_card, "tuP2", "Approve and run this slice")
             task()
+            step("closed", machine.closed, findings=[])
             s.do(machine.show_card, "tuP3")
             step("answer", machine.answer_card, "tuP3", "Approve")
             self.assertEqual((s.state["stage"], s.state["repo"]), ("ship_prep", "lib"))
@@ -1242,6 +1277,11 @@ class PropertyTest(unittest.TestCase):
         self.assertTrue(s.state["awaiting_go"])
         step("go", machine.go)
         task()
+        step("closed", machine.closed, findings=["R2 is untested"])            # a delta, then clean
+        self.assertEqual(s.state["stage"], "design")
+        to_build("Approve, stepwise", {"1": ["t01"]})
+        task()
+        step("closed", machine.closed, findings=[])
         self.assertEqual(s.state["stage"], "slice_ready")
 
         # 6.3: a small fix over its caps goes on as a feature, from a spec

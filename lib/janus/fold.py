@@ -31,6 +31,11 @@ def _card(state, gate):
     return state["cards"].setdefault(gate, {"epoch": 0, "status": None})
 
 
+# `value_set` fields that are stored as they come
+PLAIN_FIELDS = ("budget_ack", "conductor_drift", "knowledge_missing", "retry_note", "migration_note",
+                "knowledge_refresh", "economy", "reguard")
+
+
 def apply(state, ev):
     name, d = ev["ev"], ev.get("data", {})
     state["seq"] = ev.get("seq", state["seq"])
@@ -119,9 +124,7 @@ def apply(state, ev):
         state["rotation_required"] = d.get("session") or True  # the session that must rotate
     elif name == "lease_transferred":
         state["rotation_required"] = None
-    elif name == "value_set" and d.get("field") in ("budget_ack", "conductor_drift",
-                                                    "knowledge_missing", "retry_note",
-                                                    "migration_note", "knowledge_refresh", "economy"):
+    elif name == "value_set" and d.get("field") in PLAIN_FIELDS:
         state[d["field"]] = d.get("value")
     elif name == "value_set" and d.get("field") == "commit_withheld":
         state["commit_withheld"] = d.get("why") or "withheld"
@@ -343,4 +346,4 @@ RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings", "existing", "pl
                "remaining", "summary")
 
 
-FOLD = Fold("machine/3", initial, apply)  # bump whenever apply changes (cached snapshots)
+FOLD = Fold("machine/4", initial, apply)  # bump whenever apply changes (cached snapshots)

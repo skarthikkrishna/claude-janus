@@ -14,9 +14,9 @@ Cards before any feature (register, intake) live in the workspace ledger.
 import json
 import os
 
-from janus import checks, conductor, decisions, drafts, fresh, gitx, hygiene, inplace, intake, ledger, \
-    machine, meter, owners, parks, provision, recover, render, session, ship, stop, store, verbs, \
-    workspace
+from janus import checks, closing, conductor, decisions, drafts, fresh, gitx, hygiene, inplace, intake, \
+    ledger, machine, meter, owners, parks, provision, reading, recover, render, session, ship, stop, \
+    store, verbs, workspace
 from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
 
@@ -119,7 +119,8 @@ def _hand_edit_answered(environ, home, lease, state, option, answers):
 # slices.json and tasks.jsonl. What they hash is what an approval keeps under local/approved/ (9.3),
 # so `Restore the approved version` has something to restore.
 
-GATE_FILES = {"spec": ("spec.md",), "plan": ("design.md", "delta.json", "slices.json", "tasks.jsonl")}
+GATE_FILES = {"spec": ("spec.md",),
+              "plan": ("design.md", "delta.json", "slices.json", "tasks.jsonl", "acceptance.json")}
 
 
 def _gate_artifacts(gate):
@@ -132,10 +133,7 @@ def _gate_artifacts(gate):
 
 def _spec_detail(environ, home, state):
     path = home.feature(state["slug"]).spec
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        text = ""
+    text = _text(path)
     reqs = drafts.requirement_ids(text)
     head = next((l.lstrip("# ").strip() for l in text.splitlines() if l.startswith("#")), "")
     return {"path": str(path), "title": head, "requirements": len(reqs),
@@ -170,10 +168,29 @@ def _plan_detail(environ, home, state):
     return {"path": str(fdir / "design.md"), "tasks": len(tasks), "todo": len(todo),
             "slices": len(state.get("slices") or []) or 1, "projected": cost,
             "ownership": owners.digest(tasks_mod.delta(home, state), tasks),
+            "acceptance": _acceptance_lines(home, state),
             "where": where[:3],
             "worktree_only": [w["repo"] for w in where[3:]], "obligations": obl,
             "reopens": {t: v for t, v in (state.get("reopens") or {}).items() if t in todo},
             "migration_note": state.get("migration_note")}
+
+
+def _acceptance_lines(home, state, limit=6):
+    """23.5: the spec's examples as the checks the plan card approves, and those left
+    to the eye."""
+    rows, _ = closing.entries(home, state)
+    lines = [checks.acceptance_text(e) for e in rows if "argv" in e]
+    eye = sorted({e["requirement"] for e in rows if "prose" in e} | {
+        r for r, _, kind, _ in drafts.examples(_text(home.feature(state["slug"]).spec)) if kind == "eye"})
+    out = lines[:limit] + ([f"+{len(lines) - limit} more in acceptance.json"] if len(lines) > limit else [])
+    return out + (["by eye, on the last card: " + ", ".join(eye)] if eye else [])
+
+
+def _text(path):
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
 
 
 def _keep_approved(environ, home, lease, state, option, answers):
@@ -208,6 +225,9 @@ def _slice_detail(environ, home, state):
             state.get("migration_note") or "none")
     elif (state.get("discharges") or {}).get(key) == {} and (state.get("discharged_by") or {}).get(key):
         findings = "Compatibility: discharged ({}).".format(state["discharged_by"][key])
+    closed = closing.summary(home, state) if machine.last_slice(state) else ""
+    if closed:  # 23.6: the traceability table, and what is left to the operator's eye
+        findings = closed + ("\n" + findings if findings else "")
     notes = ["{}: {}".format(t, hygiene.summary(f)) for t, f in
              sorted((state.get("hygiene_notes") or {}).items())]
     if notes:
@@ -219,7 +239,7 @@ def _slice_detail(environ, home, state):
                 ", ".join(stale) + (" was" if len(stale) == 1 else " were"),
                 "\n" + findings if findings else "")
     if state.get("unresolved"):  # converge findings the redesign added no task for
-        findings = ("Converge left this open: {}".format(state["unresolved"])) + \
+        findings = ("Still open after two redesigns: {}".format(state["unresolved"])) + \
             ("\n" + findings if findings else "")
     return {"slice": state.get("slice"), "tasks": done[-12:], "branch": branch,
             "worktree": str(provision.workdir(home, state)), "findings": findings}
@@ -315,7 +335,7 @@ def _intake_card(d, state, labels):
     qs = [_ask("Size", text, labels, d, {
               "Small fix": "One repo, a few files." + ("" if feature else " Recommended."),
               "Feature": "Planned in slices, with a spec." + (" Recommended." if feature else "")}),
-          _ask("Preset", "How much rigour?", [p.capitalize() for p in machine.presets()], desc={
+          _ask("Preset", "How much rigour?", [p.capitalize() for p in reading.presets()], desc={
               "Standard": "Recommended.", "Strict": "Adds a judge on small fixes."}),
           _ask("Delegation", "May janus decide reversible things for you?",
                ["Ask me", "Decide reversible things for me"])]
@@ -394,6 +414,8 @@ def _plan_card(d, state, labels):
     elif cost:
         text += "\nThe cost is not projected: no {} run is measured here yet.".format(
                 " or ".join(cost["unknown"]))
+    if d.get("acceptance"):  # 23.5: approving approves these checks; each must fail today
+        text = "Done when:\n{}\n{}".format("\n".join("  " + l for l in d["acceptance"]), text)
     if d.get("ownership"):  # 23.3 (G4): who owns what this feature adds or changes
         text = "Ownership:\n{}\n{}".format("\n".join("  " + l for l in d["ownership"]), text)
     obl = d.get("obligations")

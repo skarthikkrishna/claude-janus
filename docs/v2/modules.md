@@ -28,7 +28,7 @@ Change this file in the same commit as a change of ownership.
 |---|---|---|---|---|
 | `ledger` | `lib/janus/ledger.py` | Appending events (`transact`), folding, the snapshot cache, observers | `Ledger`, `event` | |
 | `fold` | `lib/janus/fold.py` | Every event's effect on state | `apply`, `initial` | |
-| `machine` | `lib/janus/machine.py` | Guards that decide which events to append; the next action; grants, slices, release | `next_action`, `answer_card`, `park` | |
+| `machine` | `lib/janus/machine.py`, `lib/janus/reading.py` | Guards that decide which events to append; the next action; grants, slices, release; in `reading.py`, the questions guards and hooks ask of a state | `next_action`, `answer_card`, `park`, `closing_due` | |
 | `parks` | `lib/janus/parks.py` | The park table: labels, which options act on a builder's work, recover and re-evaluate kinds | `PARKS` | |
 | `cards` | `lib/janus/cards.py` | Building, showing and capturing question cards; epochs; voiding | `show`, `capture` | |
 | `render` | `lib/janus/render.py` | Card input within the tool's limits, the status line, digests, the eval card | `tool_input`, `status_line`, `eval_card` | |
@@ -50,6 +50,7 @@ Change this file in the same commit as a change of ownership.
 | `reconcile` | `lib/janus/reconcile.py` | Comparing a work tree with its release baseline (pure) | `judge`, `gather` | |
 | `checks` | `lib/janus/checks.py` | Proposing, approving and running checks; which checks discharge obligations | `propose`, `approved`, `run_all` | |
 | `recover` | `lib/janus/recover.py` | Orphans, park options that change the work tree, `janus restore` | `request`, `park_option` | |
+| `closing` | `lib/janus/closing.py` | `janus close`: discharge, the acceptance checks and their fail-on-base guard, whole-diff ratchets, the traceability table, the delta landing in the map | `close_request`, `guard`, `land_delta` | Spec 23.6: converge was a reviewer's reading; what it checked is now code, and code needs an owner |
 | `ship` | `lib/janus/ship.py` | Ship prep, commit for me, commit detection, release detection, abandon and clean | `prep`, `detect` | |
 | `prepare` | `lib/janus/prepare.py` | `janus prepare`: base at a fetch wait point, provisioning, the `Released` wait point | `request` | |
 | `fetch` | `lib/janus/fetch.py` | The background fetcher, its rate limit, wait points, when a hook starts one | `start`, `wait` | |
@@ -90,6 +91,7 @@ Base: `2e8a503`
 | G2: the map | `definitions`, `ownership-map`, `import-edges`, `graph`, `knowledge-cards`, `planning`, `intake` |
 | G3: gate 2, and the cuts | `ownership-map`, `planning`, `machine`, `orders`, `cards` |
 | G4: gate 3a | `ownership-map`, `definitions`, `checks`, `stop-pipeline`, `git`, `judge` |
+| G5: gate 1, gate 3b, the converge cut | `planning`, `checks`, `platform`, `closing`, `machine`, `knowledge-cards`, `cards` |
 
 ## How to use this map
 

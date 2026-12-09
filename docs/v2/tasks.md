@@ -227,6 +227,8 @@ From [docs/design/gates.md](../design/gates.md). Each stage is one sitting, ends
 
 **Exit:** a feature whose design would have put one idea in two owners is refused at the plan card; a task that defines something outside its owner is sent back; a requirement with no passing test cannot reach the ship card unremarked.
 
+**Progress, 2026-12-09:** G0 (`129ff9a`, `2e8a503`), G1 (`5bde9b8`), G2 (`ba3ee58`), G3 (`3d38f15`), G4 (`32dcadf`) and G5 done, each with the suite green on 3.14 and 3.11 and the tracer smoke passing; the exit holds in replay (`tests/replay/test_gates.py`). G6 has not started: no feature-path live run was made in this phase.
+
 ---
 
 ## Phase 7 — Beta and retirement

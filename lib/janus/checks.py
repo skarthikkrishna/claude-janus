@@ -552,6 +552,90 @@ def excerpt(evidence, limit=600):
     return head + data[-room:]
 
 
+# --- acceptance checks (23.5): a spec's `Observe:` examples as argv with an expectation ----
+
+ACCEPT_KEYS = {"requirement", "example", "repo", "argv", "expect", "start", "ready_s", "timeout_s", "prose"}
+MAX_READY_S = 60
+
+
+def _argv_problem(argv):
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a for a in argv):
+        return "must be a non-empty list of strings (an argv, never a shell line)"
+    return None
+
+
+def acceptance_problem(e, repos):
+    """What is wrong with one acceptance.json entry, or None. An entry is `prose` (why
+    no command can show the example), or `repo`, `argv` and `expect`, with `start`
+    for a running instance."""
+    if set(e) - ACCEPT_KEYS:
+        return "unknown key {}".format(", ".join(sorted(set(e) - ACCEPT_KEYS)))
+    if "prose" in e:
+        ok = isinstance(e["prose"], str) and e["prose"].strip() and "argv" not in e
+        return None if ok else "`prose` is text, and stands alone (no `argv` beside it)"
+    if e.get("repo") not in repos:
+        return "`repo` must be one of {}".format(", ".join(sorted(repos)) or "the design's repos")
+    for key in ("argv", "start"):
+        why = _argv_problem(e.get(key)) if key == "argv" or key in e else None
+        if why:
+            return f"`{key}` {why}"
+    x = e.get("expect")
+    if not isinstance(x, dict) or not isinstance(x.get("exit", 0), int) or set(x) - {"exit", "stdout_contains"} \
+            or not isinstance(x.get("stdout_contains", ""), str):
+        return '`expect` must be {"exit": <code>} with an optional "stdout_contains": "<text>"'
+    if not 1 <= e.get("timeout_s", DEFAULT_TIMEOUT_S) <= MAX_TIMEOUT_S or \
+            not 1 <= e.get("ready_s", 1) <= MAX_READY_S:
+        return f"`timeout_s` is 1 to {MAX_TIMEOUT_S} and `ready_s` 1 to {MAX_READY_S}"
+    return None
+
+
+def acceptance_id(e):
+    return "{}.{}".format(e["requirement"], e["example"])
+
+
+def _meets(e, r):
+    text = (r.stdout + r.stderr).decode("utf-8", "replace")
+    return not r.timed_out and r.exit == e["expect"].get("exit", 0) and \
+        e["expect"].get("stdout_contains", "") in text
+
+
+def run_acceptance(home, e, worktree, *, environ=None):
+    """Run one acceptance check in the work tree: {id, met, exit, timed_out, log}. With
+    `start`, that command runs beside it (the running instance): the check is tried once
+    a second until it is met or `ready_s` passes, then the instance is stopped."""
+    env, cwd = gitx.child_env(environ, ssh_command_set=True), os.fspath(worktree)
+    t, started = e.get("timeout_s", DEFAULT_TIMEOUT_S), time.time()
+    instance = None
+    try:
+        if e.get("start"):
+            instance = hostos.start(e["start"], cwd=cwd, env=env)
+        while True:
+            r = hostos.spawn(e["argv"], cwd=cwd, env=env, timeout=t, grace=GRACE_S)
+            if _meets(e, r) or instance is None or time.time() - started >= e.get("ready_s", 1):
+                break
+            time.sleep(1.0)
+        out, code, timed_out = r.stdout + r.stderr, r.exit, r.timed_out
+        met = _meets(e, r)
+    except FileNotFoundError as err:
+        out, code, timed_out, met = str(err).encode(), 127, False, False
+    finally:
+        if instance is not None:
+            hostos.terminate(instance, grace=GRACE_S)
+    log = home.check_log(e["repo"], "accept-" + acceptance_id(e).lower().replace(".", "-"), started * 1000)
+    store.write_bytes(log, out[-LOG_CAP:], durable=False)
+    return {"id": acceptance_id(e), "requirement": e["requirement"], "met": met, "exit": code,
+            "timed_out": timed_out, "log": str(log)}
+
+
+def acceptance_text(e):
+    """One line for a card or a note: what runs and what it must show."""
+    x = e.get("expect") or {}
+    return "{} `{}` exits {}{}{}".format(
+        acceptance_id(e), " ".join(e.get("argv") or []), x.get("exit", 0),
+        ' and prints "{}"'.format(x["stdout_contains"]) if x.get("stdout_contains") else "",
+        " (with `{}` running)".format(" ".join(e["start"])) if e.get("start") else "")
+
+
 # --- ctags (23.2): definitions of files that are not Python, when the tool is there -------
 
 def ctags(texts, environ=None, timeout_s=20):

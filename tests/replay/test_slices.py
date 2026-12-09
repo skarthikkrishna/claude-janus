@@ -5,7 +5,7 @@ second slice's plan card, the last slice card with Approve and commit, ship prep
 import json
 
 from janus import checks, decisions, machine, orders
-from support.replay import APP_MAP, FakeActor, git
+from support.replay import APP_MAP, FakeActor, git, with_examples
 from tests.replay.test_small_path import Base
 
 
@@ -55,7 +55,7 @@ class TwoSlices(Base):
         self.assertEqual(self.st()["stage"], "spec")
         a = self.agent("planner")
         a.take()
-        a.put("spec.md", "# Farewell\n\nSay bye.\n\nR1: greet says hello.\nR2: bye says bye.\n")
+        a.put("spec.md", with_examples("# Farewell\n\nSay bye.\n\nR1: greet says hello.\nR2: bye says bye.\n"))
         a.done()
         self.card("Approve")                                            # spec card
         c = self.agent("cartographer")
@@ -114,7 +114,10 @@ class TwoSlices(Base):
         b.edit(wt / "src" / "bye.py", "def bye():\n    return 'bye'\n")
         b.done()
         st = self.st()
-        self.assertEqual((st["stage"], st["tasks_done"]), ("slice_ready", ["t01", "t02"]))
+        self.assertEqual((st["stage"], st["tasks_done"]), ("build", ["t01", "t02"]))
+        self.assertEqual(machine.next_action(st).verb, "janus close")     # 23.6
+        self.close()
+        self.assertEqual(self.st()["stage"], "slice_ready")
         card, _ = self.card("Approve")                                  # slice card
         self.assertEqual([o["label"] for o in card["questions"][0]["options"]],
                          ["Approve", "Request changes", "Park"])
@@ -128,7 +131,13 @@ class TwoSlices(Base):
         b.take()
         b.edit(wt / "src" / "bye.py", "def bye():\n    return 'bye!'\n")
         b.done()
+        self.close()
+        trace = json.loads((self.home.feature(self.st()["slug"]).dir / "trace.json").read_text())
+        self.assertEqual({r: v["status"] for r, v in trace["requirements"].items()},
+                         {"R1": "by eye", "R2": "by eye"})
         card, _ = self.card("Approve and commit")                       # the last slice
+        self.assertIn("Requirements: 0 met, 2 by eye, 0 failed, 0 untested.\nCheck by eye, R1: read it.",
+                      card["questions"][0]["question"])
         self.assertEqual(card["questions"][0]["options"][0]["label"], "Approve and commit")
         st = self.st()
         self.assertEqual((st["stage"], st["commit_requested"]), ("ship_prep", True))
@@ -147,7 +156,7 @@ class ClickedRequestChanges(TwoSlices):
         self.card("Feature", Preset="Prototype", Delegation="Ask me")
         a = self.agent("planner")
         a.take()
-        a.put("spec.md", "# Farewell\n\nSay bye.\n\nR1: greet says hello.\nR2: bye says bye.\n")
+        a.put("spec.md", with_examples("# Farewell\n\nSay bye.\n\nR1: greet says hello.\nR2: bye says bye.\n"))
         a.done()
 
     def staged(self, text, kind):
@@ -181,6 +190,7 @@ class ClickedRequestChanges(TwoSlices):
             b.take()
             b.edit(wt / "src" / path, text)
             b.done()
+        self.close()
         self.card("Request changes")
         self.staged("bye should take a name", "design_delta")
 
@@ -206,7 +216,7 @@ class ScopeChange(TwoSlices):
         self.assertEqual((st["stage"], st["orders"][st["authorised"]]["kind"]), ("spec", "spec_delta"))
         p = self.agent("planner")
         p.take()
-        p.put("spec.md", "# Farewell\n\nSay bye.\n\nR1: greet says hello.\nR2: bye says farewell.\n")
+        p.put("spec.md", with_examples("# Farewell\n\nSay bye.\n\nR1: greet says hello.\nR2: bye says farewell.\n"))
         p.done()
         st = self.st()
         self.assertEqual(st["stale_tasks"], ["t02", "t03"])        # R2's tasks; R1's is untouched
@@ -237,7 +247,7 @@ class Resize(TwoSlices):
                          ["Raise the cap for this change", "Re-size to a feature", "Abandon"])
         st = self.st()
         self.assertEqual((st["stage"], st["size"], st["park"]), ("spec", "feature", None))
-        order = self.role("planner", {"spec.md": "# Greeting\n\nSay hello.\n\nR1: greet says hello.\n"})
+        order = self.role("planner", {"spec.md": with_examples("# Greeting\n\nSay hello.\n\nR1: greet says hello.\n")})
         self.assertIn("began as a small fix", order)
         self.assertIn("1 files, 200 changed lines", order)
         self.role("reviewer", {"items.json": "[]"})
@@ -267,7 +277,9 @@ class Resize(TwoSlices):
         self.assertNotIn("+x100 = 100", order)                         # judged on its own change
         j.put("status.json", json.dumps({"status": "approve", "note": "ok"}))
         self.r.feed(self.b.subagent_stop(*j.ids))
-        self.role("reviewer", {"findings.json": "[]"})                  # converge
+        self.close()                                                    # 23.6, then what nobody asked for
+        order = self.role("reviewer", {"findings.json": "[]"})
+        self.assertIn("what was built that no requirement asked for", order)
         self.assertEqual(self.st()["stage"], "slice_ready")
 
 

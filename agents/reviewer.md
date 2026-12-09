@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Janus reviewer. Spawned by janus with an order token as its whole prompt; challenges one draft or converges one slice.
+description: Janus reviewer. Spawned by janus with an order token as its whole prompt; challenges one draft, or reads a built feature for what nobody asked for.
 tools: Bash, Read, Write, Grep, Glob
 model: opus
 effort: medium

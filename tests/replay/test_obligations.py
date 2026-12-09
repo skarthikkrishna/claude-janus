@@ -5,7 +5,7 @@ listing hits; unknown fan-out is never discharged by search."""
 import json
 
 from janus import checks, compat
-from support.replay import APP_MAP, git
+from support.replay import APP_MAP, git, with_examples
 from tests.replay.test_multirepo import TwoRepos
 
 LIB = {"README.md": "# lib\n", "pyproject.toml": '[project]\nname = "acme-lib"\n',
@@ -42,7 +42,7 @@ class Obligations(TwoRepos):
             checks.approve(self.home, r, checks.proposal_hash(self.home, r))
         self.set_line("set repo: lib")
         self.card("Feature", Preset=preset, Delegation="Ask me")
-        self.role("planner", {"spec.md": "# Greeting\n\nLouder.\n\nR1: greet shouts.\n"})
+        self.role("planner", {"spec.md": with_examples("# Greeting\n\nLouder.\n\nR1: greet shouts.\n")})
         if preset == "Standard":
             self.role("reviewer", {"items.json": "[]"})
         self.card("Approve")
@@ -84,7 +84,8 @@ class Obligations(TwoRepos):
         j.take()
         j.put("status.json", json.dumps({"status": "approve", "note": "ok"}))
         self.r.feed(self.b.subagent_stop(*j.ids))
-        self.role("reviewer", {"findings.json": "[]"})                       # converge
+        self.close()                                                        # 23.6: discharge is here
+        self.role("reviewer", {"findings.json": "[]"})                       # nothing unrequested
         st = self.st()
         self.assertEqual(st["discharges"]["lib/1"], {"app": ["src/app.py:1:from lib import greet",
                                                              "src/app.py:2:print(greet('x'))"]})
@@ -97,7 +98,8 @@ class Obligations(TwoRepos):
         j.take()
         j.put("status.json", json.dumps({"status": "approve", "note": "ok"}))
         self.r.feed(self.b.subagent_stop(*j.ids))
-        self.role("reviewer", {"findings.json": "[]"})                       # converge
+        self.close()                                                        # 23.6: discharge is here
+        self.role("reviewer", {"findings.json": "[]"})                       # nothing unrequested
         return self.st()
 
     def test_an_approved_compatibility_check_discharges_before_search(self):
@@ -151,6 +153,7 @@ class Obligations(TwoRepos):
                          ["Acknowledge with a migration note", "Rework", "Abandon"])
         pre, _ = self.main.bash("janus recover " + self.lease()["feature"])
         self.assertFalse(pre.denied, pre.stderr)
+        self.close()
         st = self.st()
         self.assertIsNone(st["park"])
         self.assertEqual(st["stage"], "slice_ready")                        # prototype: no judge

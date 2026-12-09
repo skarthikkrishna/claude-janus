@@ -13,11 +13,12 @@ Three parts:
 """
 import copy
 import json
-import os
 from dataclasses import dataclass, field
 
 from janus import decisions, pushback, tokens
 from janus.fold import FOLD, apply
+from janus.reading import closing_due, grant_args, is_feature, last_slice, live_orders, preset, \
+    repo_last, routed_model, slice_tasks, task_count, workflow_due
 from janus.ledger import Ledger, event
 from janus.parks import ABANDON, ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_EDIT, APPROVE, \
     APPROVE_COMMIT, CLEAN_LABELS, ECONOMY, EXCLUDE_EDIT, MOVE, NO_OPTIONS, PARK, PARKS, RAISE_CAP, \
@@ -27,7 +28,7 @@ from janus.parks import ABANDON, ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_ED
 TERMINAL = ("done", "abandoned")
 S_CAPS = {"repos": 1, "files": 5, "lines": 150}  # [assumed] spec 6.1; tuned in the beta
 MAX_NEEDS = 2  # needs_decision / needs_context twice on S parks resize
-MAX_CONVERGE_ROUNDS = 2  # 15: converge passes per slice that may send work back to design
+MAX_CONVERGE_ROUNDS = 2  # 15, 23.6: times a slice's closing may send work back to design
 
 # Card kinds and their fixed labels (spec 9.1).
 LABELS = {
@@ -99,64 +100,6 @@ def token(state, attempt=None):
                        (state["attempt"] if attempt is None else attempt) + 1)
 
 
-def is_feature(state):
-    return state.get("size") not in (None, "S")  # S, or "feature" (23.3: one feature size)
-
-
-def workflow_due(state):
-    """A slice or one-shot grant in build whose next order waits to be released, with
-    no workflow already running for it (16.2)."""
-    g = state.get("grant") or {}
-    tok = state.get("authorised")
-    return bool(g.get("kind") in ("slice", "ship_prep") and state["stage"] == "build"
-                and state["park"] is None and tok and not live_orders(state)
-                and state["orders"][tok]["status"] == "authorised"
-                and state.get("workflow") != g.get("id") and tokens.role_of(tok) in ("builder", "judge"))
-
-
-def grant_args(state):
-    """16.2: the grant's remaining work, rebuilt from the ledger every time the grant
-    starts or resumes. Compact, because the args are echoed into the main session three
-    times per run (the call, the deny text, the notification; live P5-09): each step is
-    `<task>.<attempt>`, with `=` in front when its builder is complete and `-` after when
-    its judge is; a finished task is not listed. slice.js expands a step to the tokens
-    `<scope>.<task>.b<n>`, `.j<n>`, and the rework pair `.b<n+1>`, `.j<n+1>` when `judge`
-    is set; janus denies any token that is not the authorised one."""
-    g = state.get("grant") or {}
-    if not g or state["stage"] != "build":
-        return None
-    judge = bool(preset(state).get("judge"))
-    scope = "%s.s%d" % (state["feature"], state["slice"])
-    steps = []
-    for tid in _slice_tasks(state):
-        cur = (state.get("task") or {}).get("id") == tid
-        n = state["attempt"] if cur else 0
-        t = f"{scope}.{tid}"
-        built = cur and state.get("evaluated") is not None and \
-            (state["orders"].get(f"{t}.b{n + 1}") or {}).get("status") == "completed"
-        judged = (state["orders"].get(f"{t}.j{n + 1}") or {}).get("status") == "completed"
-        steps.append("%s%s.%d%s" % ("=" if built else "", tid, n + 1, "-" if judged else ""))
-    conv = None
-    if preset(state).get("converge") and state["slice"] not in (state.get("converged") or []):
-        conv = feature_token(state, "r")[len(scope) + 1:]  # the next reviewer token in this scope
-    out = {"grant": g.get("id"), "scope": scope, "judge": judge, "steps": steps, "converge": conv}
-    if conv and routed_model(state, "reviewer", state.get("economy")):
-        out["economy"] = ECONOMY_MODEL  # slice.js runs converge's reviewer on it (15)
-    return out
-
-
-STRONG_ROLES, ECONOMY_MODEL = ("planner", "reviewer"), "haiku"  # 15: the two tiers
-
-
-def routed_model(state, role, month):
-    """15: the model a spawn of `role` must name, or None for its role file's own.
-    `Switch strong roles to economy` routes the strong roles to the economy model for
-    the month it was chosen in (`month` is this month, from the caller's clock)."""
-    if role in STRONG_ROLES and state.get("economy") and state["economy"] == month:
-        return ECONOMY_MODEL
-    return None
-
-
 def _spawn_action(state, tok):
     """Spawn the authorised agent; once its spawn was allowed, wait for it (the main
     session's Stop fires before the agent's start releases the order: live P5-09)."""
@@ -166,10 +109,6 @@ def _spawn_action(state, tok):
     if state["orders"][tok].get("spawned"):
         return Action("agent", f"wait for the {role} ({tok}); if it never started, {how}")
     return Action("main", how, "Agent")
-
-
-def live_orders(state):
-    return [t for t, o in state["orders"].items() if o["status"] == "released"]
 
 
 def _issue(state, gate, *, kind=None, labels=None, detail=None):
@@ -214,14 +153,9 @@ def _enter(state, stage, attempt=None):
     return []
 
 
-def _slice_tasks(state):
-    return [t for t in (state.get("plan") or {}).get(str(state.get("slice")), [])
-            if t not in set(state.get("tasks_done") or [])]
-
-
 def _next_task(state):
     """The slice's next task, or the end of the slice (P5-01; converge: P5-05)."""
-    todo = _slice_tasks(state)
+    todo = slice_tasks(state)
     if todo:
         open_ = sorted(set((state.get("consumes") or {}).get(todo[0]) or ()) & decisions.open_topics(state))
         if open_:  # 4.6, 4.12: an open question blocks only the tasks that consume it
@@ -231,21 +165,36 @@ def _next_task(state):
         after = _after(state, started)
         return [started, event("order_authorised", {"token": token(after), "kind": "build",
                                                     "repo": state.get("repo")})]
-    if preset(state).get("converge") and state["slice"] not in (state.get("converged") or []):
-        rounds = (state.get("converge_rounds") or {}).get(str(state["slice"])) or {}
-        if rounds.get("n", 0) >= MAX_CONVERGE_ROUNDS:
-            # 15: the reviewer found work twice and the redesigns did not settle it; a
-            # third paid pass is the operator's call, on the slice card
-            mark = event("converged", {"slice": state["slice"], "remaining": 0, "capped": True,
-                                       "unresolved": rounds.get("summary") or "see the converge note"})
-            return [mark] + _slice_end(_after(state, mark))
-        return _role_order(state, "converge")  # 4.10: missing, partial, contradicts, unrequested
+    if state["slice"] not in (state.get("converged") or []):
+        return []  # 23.6: the slice is closed in code first; next_action is `janus close`
     return _slice_end(state)
 
 
+def closed(state, *, findings=()):
+    """`janus close` ran (closing.py): discharge, acceptance, ratchets, traceability.
+    What it found goes to the planner as a delta, at most MAX_CONVERGE_ROUNDS times for
+    a slice; after that it is on the slice card as unresolved. A clean close of the
+    feature's last slice is followed by the reviewer's one pass for what nobody asked
+    for (presets with `converge`); any other clean close ends the slice."""
+    if not closing_due(state):
+        raise Refused("no slice is waiting to be closed")
+    summary = "; ".join(findings)[:1400]
+    rounds = (state.get("converge_rounds") or {}).get(str(state["slice"])) or {}
+    spent = rounds.get("n", 0) >= MAX_CONVERGE_ROUNDS
+    if findings and spent:
+        mark = event("converged", {"slice": state["slice"], "remaining": 0, "capped": True,
+                                   "unresolved": summary})
+        return [mark] + _slice_end(_after(state, mark))
+    if findings:
+        return _converged(state, {"remaining": len(findings), "summary": summary})
+    if preset(state).get("converge") and last_slice(state) and not spent:
+        return _role_order(state, "converge")  # 23.6: unrequested, the one judged question
+    return _converged(state, {})
+
+
 def _converged(state, data):
-    """Converge's verdict: nothing remaining is the slice card; remaining work goes to the
-    planner as a delta, always behind a plan card (6.2)."""
+    """A slice's closing verdict (23.6): nothing remaining is the slice card; remaining
+    work goes to the planner as a delta, always behind a plan card (6.2)."""
     mark = event("converged", {"slice": state["slice"], "remaining": int(data.get("remaining") or 0)})
     after = _after(state, mark)
     if not data.get("remaining"):
@@ -259,8 +208,8 @@ def _converged(state, data):
     out.append(moved)
     after = _after(after, *(out[1:]))
     return out + _role_order(after, "design_delta",
-                             note=("converge found remaining work: {}".format(
-                                     data.get("summary", "")))[:1500])
+                             note=("the built feature does not yet meet its spec; add tasks "
+                                   "that close each of these: {}".format(data.get("summary", "")))[:1500])
 
 
 def _slice_end(state):
@@ -285,10 +234,6 @@ def _slice_end(state):
     return out + [moved] + _enter(after, "slice_ready")
 
 
-def last_slice(state):
-    return not state.get("slices") or state.get("slice") >= max(state["slices"])
-
-
 def _finish_task(state, before):
     """A feature task is accepted (judge approve or concern, or no judge): its tests
     join the lock, the next task starts or the slice ends."""
@@ -296,7 +241,7 @@ def _finish_task(state, before):
     fin = event("task_finished", {"id": (state.get("task") or {}).get("id")})
     locked = _lock_tests(after, (after.get("evaluated") or {}).get("tests"))
     after = _after(after, *(locked + [fin]))
-    if (state.get("grant") or {}).get("kind") == "stepwise" and _slice_tasks(after):
+    if (state.get("grant") or {}).get("kind") == "stepwise" and slice_tasks(after):
         return before + locked + [fin, event("awaiting_go", {})]  # the operator types `go`
     return before + locked + [fin] + _next_task(after)
 
@@ -368,6 +313,21 @@ def prepared(state, *, repo, ok, reason=None, detail=None, check_ids=None):
     return park(state, reason, detail)
 
 
+def acceptance_vacuous(state, *, repo, checks):
+    """23.5 (G3): acceptance checks that already pass on the pristine tree test nothing.
+    Nothing is built: the design goes back to the planner with their names, and the
+    plan card comes again; `janus prepare` then guards the rewritten ones."""
+    _require_stage(state, "prepare")
+    g = state.get("grant") or {}
+    out = [event("grant_ended", {"reason": "converge", "kind": g["kind"], "id": g.get("id")})] \
+        if g.get("kind") else []
+    out += [event("value_set", {"field": "reguard", "value": True}),
+            event("acceptance_vacuous", {"repo": repo, "checks": list(checks), "stage": "design"})]
+    return out + _role_order(_after(state, *out), "design_delta", note=(
+        "these acceptance checks already pass before anything is built, so they test nothing: "
+        "{}. Rewrite each so that it fails until its requirement is built".format("; ".join(checks)))[:1500])
+
+
 def release_order(state, tok, agent_id):
     """`janus order <token>`: exactly one authorised order, released once."""
     _require_stage(state, "build", *F_STAGES)
@@ -406,25 +366,6 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     if status in ("test_defect", "env_blocked", "turn_cap", "wrong_output"):
         return [done] + park(state, status)
     raise Refused(f"unknown status {status!r}")
-
-
-_PRESETS = None
-
-
-def presets():
-    """data/presets.json, read once: {name: row}, the default first."""
-    global _PRESETS
-    if _PRESETS is None:
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data",
-                               "presets.json")) as f:
-            _PRESETS = json.load(f)["presets"]
-    return _PRESETS
-
-
-def preset(state):
-    """The feature's preset row."""
-    rows = presets()
-    return rows.get(state.get("preset") or "", next(iter(rows.values())))
 
 
 def _task_done(state, before, data):
@@ -663,13 +604,6 @@ def commit_seen(state, *, repo, commit, tree_matches, checks_green=None, tree=No
             return pre + [shipped] + _after_repo_ship(_after(state, shipped))
         return pre + [shipped, event("done", {"stage": "done"})]
     return pre + [shipped] + park(_after(state, shipped), "check_failed", detail)
-
-
-def repo_last(state):
-    """This slice is its repo's last (6.2: ship prep follows it for that repo)."""
-    repo, n = state.get("repo"), state.get("slice") or 0
-    sr = state.get("slice_repo") or {}
-    return not any(int(k) > n and v == repo for k, v in sr.items()) if sr else last_slice(state)
 
 
 def _after_repo_ship(state):
@@ -1247,11 +1181,6 @@ def intake_feature(state, *, feature_id, slug, repo=None, text="", preset="stand
     return [created] + _role_order(_after(state, created), "spec")
 
 
-def task_count(state):
-    """Every task of the design, built or not."""
-    return len(state.get("tasks_done") or []) + sum(len(v) for v in (state.get("plan") or {}).values())
-
-
 def _approval_card(state, detail=None):
     gate = "spec" if state["stage"] == "spec" else "plan"
     labels = list(LABELS[gate])
@@ -1487,7 +1416,9 @@ def _on_plan(state, option):
         raise Refused(f"{option!r} is not a grant here")
     approved = state["cards"]["plan"].get("artifacts") or {}
     # a repo's first slice prepares it first (17.3): base, work tree, recipe, first check
-    stage = "build" if state.get("repo") in (state.get("bases") or {}) else "prepare"
+    # (and after acceptance checks were rewritten: their guard runs on the pristine tree, 23.5)
+    stage = "build" if state.get("repo") in (state.get("bases") or {}) and not state.get("reguard") \
+        else "prepare"
     c = state["cards"]["plan"]
     here = []
     # P5-10: `Where <n>` is the n-th repo the card asked about (those entering build for
@@ -1596,6 +1527,8 @@ def next_action(state, *, orphaned=False):
                           "the %s" % ("builder" if stage == "build" else "planner"))
         if stage in F_STAGES:
             return Action("operator", "send any prompt to continue")
+        if closing_due(state):
+            return Action("main", f"run `janus close {f}`", "janus close")
         if state.get("awaiting_go"):
             return Action("operator", "type `go` for the next task (stepwise)")
         return Action("main", f"run `janus recover {f}`", "janus recover")
