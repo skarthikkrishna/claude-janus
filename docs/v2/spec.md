@@ -1145,7 +1145,7 @@ A repo's last slice, also:
 The feature's last slice, also:
 
 4. **Traceability.** Each requirement is `met` (all its acceptance checks are green; or a done task that names it locked a test file, which D14 does only for a task that was accepted; or a slice gate carries it), `by eye` (it has only `By eye:` examples or `prose` entries, and no test), `failed` (an acceptance check is red) or `untested` (it has a translated check that did not run). The table is written to `features/<slug>/trace.json` at every close; a requirement with tasks still to build is `pending` there. The last slice card shows it in one line, then up to four "check by eye" lines.
-5. **Unrequested.** After a clean close, on presets with `converge`, one reviewer order reads the feature's diff against the spec and lists only what was built that no requirement asked for. It is the reviewer's only class of finding now.
+5. **Unrequested.** After a clean close, on presets with `unrequested`, one reviewer order reads the feature's diff against the spec and lists only what was built that no requirement asked for. It is the reviewer's only class of finding now.
 
 Red acceptance checks, new ratchet findings, `untested` requirements and unrequested findings go to the planner as a delta (new tasks behind the plan card), at most twice for a slice (the strong-tier cap of 15); after that they are on the slice card as still open, and the operator approves or asks for changes. A delta task that edits a file an earlier task created names that task in `depends_on`, as any task does.
 

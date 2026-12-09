@@ -2,13 +2,13 @@
   "name": "claude-janus",
   "description": "Marketplace for the janus harness plugin.",
   "owner": {
-    "name": "Janus"
+    "name": "Karthik Krishna Subramanian"
   },
   "plugins": [
     {
       "name": "janus",
       "source": "./",
-      "description": "Hook-enforced harness for agent-built software changes: compiled orders for lean role agents, operator-only approval cards, zero footprint in your repositories."
+      "description": "Hook-enforced harness for agent-built software changes: gates you approve on cards, your intent turned into checks, and zero footprint in your repositories."
     }
   ]
 }
