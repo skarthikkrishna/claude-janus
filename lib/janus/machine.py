@@ -178,7 +178,8 @@ def apply(state, ev):
         state["rotation_required"] = None
     elif name == "value_set" and d.get("field") in ("budget_ack", "conductor_drift",
                                                     "knowledge_missing", "retry_note",
-                                                    "migration_note", "designs_asked"):
+                                                    "migration_note", "designs_asked",
+                                                    "knowledge_refresh"):
         state[d["field"]] = d.get("value")
     elif name == "value_set" and d.get("field") == "commit_withheld":
         state["commit_withheld"] = d.get("why") or "withheld"
@@ -1510,7 +1511,25 @@ def feature_token(state, letter):
     return prefix + str(n)
 
 
+def request_knowledge_refresh(state):
+    """13.4: the operator asked for the knowledge cards to be re-derived. The
+    cartographer runs before the next design order, never automatically."""
+    _require_live(state)
+    if not is_feature(state):
+        raise Refused("knowledge cards are re-derived on the feature path only")
+    if state.get("knowledge_refresh"):
+        raise Refused("a re-derivation is already asked for")
+    return [event("value_set", {"field": "knowledge_refresh", "value": True})]
+
+
 def _role_order(state, kind, note=None):
+    if kind in DESIGN_KINDS and state.get("knowledge_refresh") is True:
+        # 13.4: the re-derivation the operator asked for comes first; the design follows
+        held = event("value_set", {"field": "knowledge_refresh",
+                                   "value": {"kind": kind, "note": note}})
+        return [held] + _role_order(_after(state, held), "knowledge", note=(
+            "re-derive the style, rules and reuse cards from the repository as it is now; "
+            "lines whose citations no longer match are withheld"))
     letter = {"challenge": "r", "converge": "r", "knowledge": "c"}.get(kind, "p")
     data = {"token": feature_token(state, letter), "kind": kind,
             "repo": state.get("repo")}
@@ -1565,6 +1584,11 @@ def _feature_next(state, kind, data):
     if kind == "spec":
         return _role_order(state, "challenge") if preset(state).get("challenge") else _approval_card(state)
     if kind == "knowledge":  # cards ingested: the planner designs with them
+        held = state.get("knowledge_refresh")
+        if isinstance(held, dict):  # a re-derivation (13.4): the design it held back
+            done = event("value_set", {"field": "knowledge_refresh", "value": None})
+            return [done] + _role_order(_after(state, done), held.get("kind") or "design",
+                                        note=held.get("note"))
         done = event("value_set", {"field": "knowledge_missing", "value": False})
         return [done] + _role_order(_after(state, done), "design")
     if kind == "challenge":

@@ -944,6 +944,34 @@ class OneShotCoversEverySlice(unittest.TestCase):
         self.assertIn("Approve and run this slice", labels)
 
 
+class KnowledgeRefresh(unittest.TestCase):
+    """13.4: re-derivation is a cartographer order the operator asks for, run before the
+    next design order; the design it held back follows."""
+
+    def test_refresh_runs_the_cartographer_before_the_next_design(self):
+        s = Sim()
+        s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app", preset="prototype")
+        s.do(machine.request_knowledge_refresh)
+        with self.assertRaises(Refused):                                     # once
+            s.do(machine.request_knowledge_refresh)
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done", data={})                 # the spec
+        s.answer("Approve", tid="a1")
+        tok = s.state["authorised"]
+        self.assertEqual((tokens.role_of(tok), s.state["orders"][tok]["kind"]),
+                         ("cartographer", "knowledge"))
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done", data={})
+        tok = s.state["authorised"]
+        self.assertEqual(s.state["orders"][tok]["kind"], "design")           # held back, now
+        self.assertIsNone(s.state["knowledge_refresh"])
+
+    def test_small_path_has_no_refresh(self):
+        with self.assertRaises(Refused):
+            start().do(machine.request_knowledge_refresh)
+
+
 class PropertyTest(unittest.TestCase):
     OPTIONS = ["Approve", "Approve and commit", "Request changes", "Park", "Not now",
                "Resume", "Abandon", None, "[No preference]", "free text", "Try again",

@@ -384,6 +384,7 @@ Whole message, exact grammar, no prefix matching. Read-only verbs block the prom
 | `set <field>: <value>` | Stage an operator-supplied value: repo path, remote, base branch, branch pattern, role, check argv (split with `shlex`, never run through a shell), recipe file, migration note, commit message (`set message: <text>`), discovery list. Shown back on the card that consumes it. A value that changes a pending card's artifact (a commit message on the diff card) bumps its epoch and re-issues the card. | yes, else confirm card |
 | `scope: <text>` | Confirm card; on yes: `scope_changed`, grant ended, spec epoch bumped, stage `spec`, planner delta order, tasks whose `requirement_ids` the delta touches marked stale. | the card is the commitment |
 | `undo <id>`, `defer <id>` | Confirm card. | the card is the commitment |
+| `refresh knowledge` | Confirm card; the cartographer re-derives the knowledge cards before the next design order (13.4). | the card is the commitment |
 | `approve <gate>` | Typed fallback, plan 4.7. Off unless the doctor holds a passing provenance self-test for this surface and version. | yes |
 
 The status line the operator sees always ends with the verbs that make sense now, so nobody has to remember them: for example `…  |  scope: <text> to change scope · stop`.
@@ -672,7 +673,7 @@ The stamp is re-checked inside the release transaction with one tree hash per wo
 
 ### 13.4 Knowledge cards
 
-`knowledge/<repo>/<kind>.md`, kinds `commands`, `tests`, `style`, `rules`, `reuse`; at most 40 lines; every line ends `[path@blob]`. `commands` and `tests` come from manifests and the approved checks. `style`, `rules`, `reuse` are written by the cartographer, whose order is authorised once per repo when a feature-path slice first touches it, before that slice's design. A line without evidence is rejected at ingest; a line whose citation no longer matches is withheld. Re-derivation is a cartographer order the operator asks for from the status line, never automatic.
+`knowledge/<repo>/<kind>.md`, kinds `commands`, `tests`, `style`, `rules`, `reuse`; at most 40 lines; every line ends `[path@blob]`. `commands` and `tests` come from manifests and the approved checks. `style`, `rules`, `reuse` are written by the cartographer, whose order is authorised once per repo when a feature-path slice first touches it, before that slice's design. A line without evidence is rejected at ingest; a line whose citation no longer matches is withheld. Re-derivation is a cartographer order the operator asks for from the status line (the typed verb `refresh knowledge`, confirmed on a card), never automatic; it runs before the next design order, which follows it.
 
 ### 13.5 Fetching (D20)
 

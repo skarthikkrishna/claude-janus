@@ -117,6 +117,23 @@ class Scope(Base):
         self.assertNotIn("spec.md", st.get("approved") or {})
 
 
+class RefreshKnowledge(Base):
+    def test_refresh_knowledge_confirmed_marks_the_next_design(self):
+        out = self.prompt("refresh knowledge")
+        self.assertIn("confirmation", out.output.get("reason", ""))
+        self.assertFalse(self.st().get("knowledge_refresh"))               # the card commits
+        tid = self.b.tool_use_id()
+        q = {"questions": [{"question": "?", "header": "Go", "options": [
+            {"label": "a", "description": ""}, {"label": "b", "description": ""}], "multiSelect": False}]}
+        shown = self.r.feed(self.b.pre_tool("AskUserQuestion", q, tool_use_id=tid)).updated_input
+        q0 = shown["questions"][0]["question"]
+        self.assertIn("Re-derive the knowledge cards", q0)
+        back = {"questions": shown["questions"], "answers": {q0: "Yes, do it"}, "annotations": {}}
+        self.r.feed(self.b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
+        self.assertIs(self.st()["knowledge_refresh"], True)
+        self.gate_unmoved()                                                  # the plan card stays
+
+
 class ReadOnlyAndStop(Base):
     def test_long_scope_is_not_a_verb(self):
         out = self.prompt("scope: " + "x" * 700)  # longer than a card can show in full

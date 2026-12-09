@@ -1,8 +1,8 @@
 """Typed verbs in a bound session (spec 7.4, 7.5, 7.6).
 
 Whole message, exact grammar, no prefix matching. Read-only verbs (`status`,
-`why <id>`) and `stop` act at once. `go`, `scope: <text>`, `undo <id>`, `defer <id>`
-and `/janus leave` raise a confirm card: a hook cannot tell a typed prompt from a
+`why <id>`) and `stop` act at once. `go`, `scope: <text>`, `undo <id>`, `defer <id>`,
+`refresh knowledge` and `/janus leave` raise a confirm card: a hook cannot tell a typed prompt from a
 scheduled one (the transcript row that would say so is not written until after the
 hook runs, on every surface probed), so the card is the commitment, and only the
 operator can answer a card the hook showed. For the same reason typed `approve
@@ -29,6 +29,7 @@ GRAMMAR = [
     ("undo", re.compile(r"undo (d\d{1,6})")),
     ("defer", re.compile(r"defer (d\d{1,6})")),
     ("approve", re.compile(r"approve ([a-z_]{1,20})")),
+    ("refresh", re.compile(r"refresh knowledge")),  # 13.4: re-derive the knowledge cards
 ]
 
 
@@ -92,6 +93,8 @@ CONFIRM_TEXT = {
             "new ruling; finished ones are named as stale on the slice card.",
     "defer": "Defer decision %s? Its topic stays open and blocks the tasks that consume it.",
     "leave": "Leave janus in this session? Nothing will be enforced here until you type /janus again.",
+    "refresh": "Re-derive the knowledge cards? The cartographer runs before the next design; "
+               "until then, lines whose citations no longer match stay withheld.",
 }
 
 
@@ -127,6 +130,8 @@ def on_confirm(environ, home, lease, option, answers, sid, rec):
                 (r.get("topic") for r in s.get("rulings") or [] if r.get("id") == arg), None))))
         elif verb == "defer":
             L.transact(lambda s: machine.defer_decision(s, arg))
+        elif verb == "refresh":
+            L.transact(lambda s: machine.request_knowledge_refresh(s))
     except machine.Refused as e:
         return "%s refused: %s" % (verb, e)
     return "%s done" % verb
@@ -183,7 +188,8 @@ def _remove_lease(environ, sid):
 def status_text(st):
     act = machine.next_action(st)
     park = (" (parked: %s)" % st["park"]["reason"]) if st.get("park") else ""
-    verbs = "scope: <text> to change scope · stop" if machine.is_feature(st) else "stop"
+    verbs = "scope: <text> to change scope · refresh knowledge · stop" if machine.is_feature(st) \
+        else "stop"
     return "janus: %s is at %s%s. Next: %s  |  %s" % (st.get("slug"), st.get("stage"), park,
                                                      act.text, verbs)
 
