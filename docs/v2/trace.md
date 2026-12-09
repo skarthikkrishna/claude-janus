@@ -1,0 +1,179 @@
+# Janus v2: requirements traceability
+
+Every requirement of [spec.md](spec.md), sections 3 to 20, mapped to the code that meets it and the tests that prove it. Written 2026-12-09 against `janus-v2` after the 16 audit gaps were closed. Module names are under `lib/janus/`; tests under `tests/`.
+
+Status:
+- **Built**: code and a test exist.
+- **Partial**: built, but a stated part is missing or untested; the note says what.
+- **Gap**: not built. Each gap is listed again at the end for the operator to build or cut.
+- **Cut**: removed by an operator decision (date given).
+
+## Sections
+
+| § | Requirement | Code | Tests | Status |
+|---|---|---|---|---|
+| 3 | Zero footprint in a main checkout; only the feature refs and config spec 3 allows | `footprint`, `reconcile`, `gitx` | replay footprint layer in every scenario (`support/replay.inventory`), `replay/test_in_place`, `replay/test_doctor` | Built |
+| 4 | Standard library only; seams: paths, platform, subprocess | `paths`, `hostos`, `gitx`, `checks` | `unit/test_seam`, `unit/test_hygiene` | Built |
+| 4 | Module budgets (machine 550 lines, ...) | `machine` is 1,625 lines, `ship` 867, `stop` 582 | `unit/test_hygiene` size caps (machine 1,630, others 700) | Partial: caps enforced, budgets of spec 4 not met |
+| 4 | Agent usage read through one function | `transcript` (2026-12-09) | `unit/test_transcript` | Built |
+| 4 | Nothing outside `paths` joins a path under the state home | `paths` (2026-12-09: all joins moved) | `unit/test_hygiene` `state_paths_only_in_paths` | Built |
+| 5.1 | Workspace record, local paths, registration | `workspace`, `intake` | `replay/test_workspace`, `unit/test_workspace12` | Built |
+| 5.2 | `feature.json` and its repo entries | `intake.record_repo` | `replay/test_multirepo`, `unit/test_machine` | Built |
+| 5.3 | Ledger envelope, `transact`, snapshot cache, torn tail | `ledger`, `fold` | `unit/test_ledger` | Built |
+| 5.3 | Event catalogue names | `fold` | — | Partial: names differ from the spec's catalogue in places |
+| 5.4 | Slices and tasks: schema, validation, pointer stamping | `slices`, `tasks`, `ingest` | `unit/test_slices`, `replay/test_slices` | Built |
+| 5.5 | Machine-local files (leases, heartbeats, agents) | `session`, `paths.PluginData` | `replay/test_binding`, `unit/test_hook_entry` | Built |
+| 6.1 | Small path: intake, setup, prepare, build, diff, ship | `machine`, `intake`, `prepare` | `replay/test_small_path`, `unit/test_machine` (state table) | Built |
+| 6.2 | Feature path: spec, challenge, design, slices, grants, converge, ship, release | `machine`, `planning`, `ship` | `unit/test_machine`, `replay/test_slices`, `replay/test_multirepo` | Built |
+| 6.2 | `Released` waits for a consumer fetch finished after the answer | `machine.release_fetched`, `prepare._release_wait` | `replay/test_multirepo` | Built (2026-12-09) |
+| 6.2 | The pin question alone stays after an automatic release confirmation | — | — | Gap |
+| 6.3 | Parks: each reason's card (rows below) | `parks`, `machine._on_park`, `recover.park_option` | `replay/test_parks`, `unit/test_machine` | Built, one gap below |
+| 7.1 | The shim: POSIX sh, fail-closed exit path | `hooks/shim.sh`, `hook/__init__` | `unit/test_hook_entry` | Built |
+| 7.2 | Handlers per event | `hook/handlers` | `replay/test_binding`, `replay/test_rotation`, `replay/test_continue` | Built |
+| 7.3 | Fail closed | `hook/decision.failure` | `unit/test_hook_entry`, `replay/test_cli` | Built |
+| 7.4 | Provenance: only cards approve; platform-wrapped prompts raise nothing | `verbs`, `cards` | `replay/test_verbs` (NonOperatorPrompts) | Built |
+| 7.5 | Typed verbs (rows below) | `verbs`, `intake` | `replay/test_verbs`, `unit/test_machine` | Built |
+| 7.6 | Main-thread allowlist in a bound session | `mainguard` | `replay/test_recover_and_guard`, `unit/test_scaffold` | Built |
+| 7.7 | Permission prompts; `permission_mode` park for an unprobed mode | `mainguard._uncleared_mode` | `replay/test_small_path` (PermissionModeParkTest) | Built (2026-12-09) |
+| 8.1 | Order tokens | `tokens` | `replay/test_orders` | Built |
+| 8.2 | Authorisation, release, orphan recovery | `orders.request`, `recover` | `replay/test_recover_and_guard`, `replay/test_parks` | Built |
+| 8.3 | Order compilation | `compiler`, `orders`, `planning`, `judge` | `unit/test_compiler`, `replay/test_roles` | Built |
+| 8.4 | Stop pipeline | `stop` | `replay/test_stop`, `unit/test_transcript` | Built |
+| 8.5 | Role files and fences; turn caps | `agents/*.md`, `fences` | `replay/test_fences`, `replay/test_roles` | Built |
+| 9.1 | Card kinds and labels (rows below) | `cards`, `render` | `replay/test_cards`, `unit/test_render` (golden) | Built |
+| 9.2 | Issue, show, capture inside `transact` | `cards.show`, `cards.capture` | `replay/test_cards` | Built |
+| 9.3 | Epochs; approved artifacts re-hashed at release | `machine.bump_card`, `orders.release_parks` | `replay/test_parks` (artifact_edited), `replay/test_cards` | Built |
+| 9.4 | What cannot approve: free text, a voided card, a non-operator prompt | `machine.answer_card` | `replay/test_cards` (ProofTest), `replay/test_verbs` | Built |
+| 10 | Pushback: items, admission, forcing, challenge card, rulings, undo, defer | `pushback`, `decisions`, `machine` | `unit/test_pushback`, `replay/test_planning`, `unit/test_machine` | Built |
+| 11 | Reconciliation, stop and re-evaluation alike | `reconcile`, `stop.verdicts_for` | `unit/test_reconcile`, `replay/test_stop`, `replay/test_parks` | Built (re-evaluation now enforces ownership, 2026-12-09) |
+| 12 | Checks: proposal, approval by hash, slots, run, logs | `checks` | `unit/test_checks`, `replay/test_small_path` | Built |
+| 12 | Environment capture for hooks without the toolchain | — | — | Cut by probe 0.11 (hooks inherit the toolchain; P1-23(a) struck) |
+| 12 | Assertion-presence tripwire | `judge.weak_tests` | `replay/test_judge` | Built |
+| 13.1 | Graph facts | `graph` | `unit/test_graph` | Built |
+| 13.2 | Readers | `readers/` | `unit/test_readers` | Built |
+| 13.3 | `fresh(scope)` and the stamp re-check at release | `fresh` | `replay/test_fresh`, `replay/test_fresh_graph` | Built |
+| 13.4 | Knowledge cards; re-derivation on request | `knowledge`, `machine.request_knowledge_refresh` | `replay/test_knowledge`, `unit/test_machine`, `replay/test_verbs` | Built |
+| 13.5 | Fetching: command, when, wait points | `fetch`, `prepare` | `unit/test_fetch`, `replay/test_multirepo`, `replay/test_small_path` | Built |
+| 14 | Exported surface per ecosystem | `surface` | `unit/test_surface` | Built |
+| 14 | Prediction, arming, discharge (checker, search, consumer build) | `compat`, `checks.discharge_checks` | `replay/test_obligations` | Built |
+| 15 | Usage, prices, month roll-up, 80% and 100% gates | `meter`, `transcript` | `unit/test_meter`, `replay/test_parks` (Budget) | Built |
+| 15 | Projection on the plan card incl. the conductor's share | `meter.projected`, `conductor.share` | `unit/test_conductor` | Built |
+| 15 | Strong-tier runs count-capped per stage (2 challenge rounds at spec, 2 at design, 2 converge per slice) | `machine` (converge only: `MAX_CONVERGE_ROUNDS`) | `unit/test_converge` | Partial: no cap on challenge rounds |
+| 15 | Economy routing at 80% | `machine.routed_model`, `mainguard` | `replay/test_parks`, `replay/test_verbs` | Built |
+| 15 | Context sensor and its fallback; rotation; drift | `conductor` | `unit/test_conductor`, `replay/test_rotation` | Built |
+| 15 | `context_hard` as a park with `Re-check` | `conductor.rotation` + `mainguard` deny spawns instead | `replay/test_rotation` | Gap: implemented as a spawn refusal, not a park (see list) |
+| 16.1 | Dialogue driver: skill size, binding, choosing card, takeover | `skills/`, `session` | `unit/test_scaffold`, `replay/test_binding` | Built |
+| 16.2 | Grant driver: slice.js, restart not resume, one-shot covers every slice | `workflows/slice.js`, `machine.grant_args` | `unit/test_slice_js`, `unit/test_machine` | Built |
+| 17.1 | Never on the default branch; `Move the work to a worktree` | `orders.branch_problem`, `reconcile`, `recover._move` | `replay/test_orders`, `replay/test_in_place` | Built |
+| 17.2 | In-place mode incl. the status line while a builder edits | `inplace`, `provision`, `hook/handlers` | `replay/test_in_place` | Built |
+| 17.3 | `janus prepare`: base at a wait point, recipe, first check, hooksPath | `prepare`, `provision` | `replay/test_provision`, `replay/test_small_path` | Built |
+| 17.4 | Ship prep, commit for me, commit detection | `ship` | `replay/test_ship`, `unit/test_ship` | Built |
+| 17.4 | Compatibility notes in the drafted commit message | `ship` shows them on the card only | — | Partial |
+| 17.5 | Lifecycle: abandon, clean, archive | `ship` | `replay/test_ship` | Built |
+| 18 | Doctor (rows below) | `doctor` | `replay/test_doctor`, `unit/test_hook_entry`, `unit/test_meter` | Built |
+| 19 | Platform forks | `hostos`, `decisions.md` | WSL2 only | Partial: macOS, Linux, Windows are Phase 7 |
+| 20 | Test layers: unit, replay, calibration, live | `tests/` | — | Partial: no live run since the 2026-12-09 cleanup |
+
+## 6.3 park reasons
+
+| Reason | Raised in | Options handled in | Tests | Status |
+|---|---|---|---|---|
+| `check_failed` | `stop`, `ship` | `machine._on_park` | `replay/test_parks`, `replay/test_ship` | Built |
+| `check_hung` | `stop` | `machine._on_park` | `replay/test_parks` | Built |
+| `env_blocked` | `provision`, `prepare` | `machine._on_park` | `replay/test_provision`, `replay/test_parks` | Built |
+| `test_defect` | builder status | `recover.park_option` | `replay/test_parks` | Built |
+| `needs_decision` | builder status | `machine._decision_order` | `replay/test_parks` | Built |
+| `needs_context` | builder status | `machine._on_park` (Add pointers) | `replay/test_parks` | Built |
+| `judge_reject` | `machine.judge_done` | `machine._on_park` (Accept as is) | `replay/test_judge` | Built |
+| `turn_cap` | `stop` | `machine._on_park` (Split the task) | `replay/test_recover_and_guard` | Built |
+| `obligation_armed` | `stop.obligation_check` | `machine._on_park` (Acknowledge with a migration note, Rework) | `replay/test_obligations` | Built |
+| `irreversible` | `reconcile` (push) | `recover.park_option` | `replay/test_parks` | Built |
+| `fresh_unverified`, `repo_missing` | `orders.release_parks` | Re-check | `replay/test_fresh`, `replay/test_parks` | Built |
+| `artifact_edited` | `orders.release_parks` | `machine._on_park`, `recover` | `replay/test_parks` | Built |
+| `scope_changed` | `machine.scope_change` | goes to `spec` | `replay/test_verbs`, `unit/test_live_fixes` | Built |
+| `budget_80` | `orders.release_parks` | Continue, Switch strong roles to economy | `replay/test_parks` | Built |
+| `budget_100` | `orders.release_parks` | Re-check | `replay/test_parks` | Built |
+| `context_hard` | — | — | — | Gap |
+| `permission_mode` | `mainguard` | Re-check | `replay/test_small_path` | Built |
+| `conductor_drift` | `hook/handlers._drift_once` (enforce) | Re-check | `replay/test_parks`, `replay/test_doctor` | Built |
+| `resize` | `machine._task_done` | Raise the cap, Re-size to a feature | `replay/test_small_path`, `unit/test_machine` | Built |
+| `operator_stop`, `denials` | `machine.stop_grant`, `mainguard.count_denial` | Resume | `replay/test_verbs`, `replay/test_recover_and_guard` | Built |
+| `worktree_missing` | `orders.release_parks`, `reconcile` | Re-create at the last snapshot | `replay/test_parks` | Built |
+| `fetch_stale` | `prepare` | Try again, Use the base fetched | `replay/test_small_path`, `replay/test_multirepo` | Built |
+| `default_branch` | `orders`, `reconcile` | Re-check, Move the work to a worktree | `replay/test_orders`, `replay/test_in_place` | Built |
+| `head_moved` | `reconcile` | Adopt, Roll back | `replay/test_parks` | Built |
+| `outside_ownership`, `test_edited` | `reconcile` | Retry, Accept the paths | `unit/test_reconcile`, `replay/test_parks` | Built |
+| `foreign_change` | `reconcile` | Re-check, Adopt it | `replay/test_multirepo`, `replay/test_parks` | Built |
+| `in_place_moved` | `reconcile` | Adopt the new HEAD, Re-check | `replay/test_in_place` | Built |
+| `in_place_foreign` | `orders.release_parks` | They are mine, Roll back those paths | `replay/test_in_place` | Built |
+| `commit_failed` | `ship` | Try again, I'll commit | `replay/test_ship` | Built |
+| `changed_since_evaluation` | `ship` | Re-run checks, They are mine, Restore | `replay/test_in_place`, `replay/test_ship` | Built |
+
+## 7.5 verbs
+
+| Verb | Code | Tests | Status |
+|---|---|---|---|
+| `status`, `why <id>` | `verbs` | `replay/test_verbs` | Built |
+| `stop` | `machine.stop_grant` | `replay/test_verbs` | Built |
+| `go` | `machine.go` | `replay/test_verbs`, `unit/test_machine` | Built |
+| `scope: <text>` | `machine.scope_change` | `replay/test_verbs` | Built |
+| `undo <id>`, `defer <id>` | `machine.undo_decision`, `defer_decision` | `unit/test_machine`, `replay/test_verbs` (UndoAndDefer) | Built |
+| `refresh knowledge` | `machine.request_knowledge_refresh` | `replay/test_verbs`, `unit/test_machine` | Built |
+| `set` repo path, remote, base, branch pattern, role | `workspace.stage_set` | `replay/test_workspace` | Built |
+| `set check:` | `checks.stage_set` | `replay/test_small_path` | Built |
+| `set recipe:` | `checks.stage_recipe` | `replay/test_small_path` | Built |
+| `set note:` | `intake.apply_set` | `replay/test_obligations` | Built |
+| `set message:` | `ship.set_message` | `replay/test_ship` | Built |
+| `set discovery:` | `discovery.add_static` | `unit/test_discovery`, `replay/test_small_path` | Built |
+| `approve <gate>` | refused | `replay/test_verbs` | Cut (operator, 2026-12-08: only a card approves) |
+| `/janus leave` | `verbs.leave_request` | `replay/test_cards` | Built |
+
+## 9.1 cards
+
+| Card | Built in `cards` | Tests | Status |
+|---|---|---|---|
+| `register` | `_register_card` | `replay/test_workspace`, `replay/test_small_path` | Built |
+| `intake` (with `Where`) | `_intake_card` | `replay/test_small_path`, `replay/test_slices` | Built |
+| `setup` | `_setup_card` | `replay/test_small_path` | Built |
+| `diff` (with Checkout) | `_diff_card` | `replay/test_ship`, `unit/test_render` | Built |
+| `park` | `_park_card` | `replay/test_parks` | Built |
+| `spec`, `challenge` | `_spec_card`, `_challenge_card` | `replay/test_planning` | Built |
+| `plan` (Where 1-3, fourth named, intake default) | `_plan_card` | `replay/test_slices`, `unit/test_render` | Built |
+| `slice` | `_slice_card` | `replay/test_slices`, `replay/test_obligations` | Built |
+| `ship`, `release` | `_ship_card`, `_release_card` | `replay/test_ship`, `replay/test_multirepo` | Built |
+| `confirm` (verbs, takeover, choosing) | `_confirm_card` | `replay/test_verbs`, `replay/test_binding` | Built |
+
+## 18 doctor
+
+| Check | Function | Tests | Status |
+|---|---|---|---|
+| Python | `check_python` | `unit/test_hook_entry` | Built |
+| Plugin | `check_plugin` | `unit/test_hook_entry` | Built |
+| State schema (code older than state) | `check_state_schema` | `replay/test_doctor` | Built |
+| Heartbeats | `check_heartbeats` | `unit/test_hook_entry` | Built |
+| Locking, WSL2 drives | `check_locking`, `check_wsl_drive` | `unit/test_hook_entry` | Built |
+| Git, Fetch | `check_git`, `check_fetch` | `replay/test_doctor` | Built |
+| Conductor | `check_conductor` | `replay/test_doctor` | Built |
+| Commit hooks | `check_commit_hooks` | `replay/test_doctor` | Built |
+| Permission mode | `check_permission_mode` | `replay/test_doctor` | Built |
+| Answer timeout | `check_answer_timeout` | `replay/test_cards` | Built |
+| Footprint | `check_footprint` | `replay/test_doctor` | Built |
+| Fixtures | `check_fixtures` | `replay/test_doctor` | Built |
+| Transcript schema, Prices | `check_transcript_schema`, `check_prices` | `unit/test_meter` | Built |
+| Profiles | `check_profiles` | `unit/test_profiles` | Built |
+| Hook errors | `check_errors` | `replay/test_doctor` (HookErrorsTest) | Built |
+| Provenance self-test | — | — | Cut (operator, 2026-12-08, with typed approval) |
+| Managed policy | — | — | Gap (Phase 7) |
+
+## Open: build or cut (for the operator)
+
+| # | Spec | Item | Recommendation |
+|---|---|---|---|
+| 1 | 6.2 | Ask the pin question after an automatic release confirmation | Build: one card when the fetch confirms the release |
+| 2 | 6.3, 15 | `context_hard` as a park with `Re-check` (code refuses spawns and marks `rotation_required` instead) | Cut: change the spec to what the code does; the refusal already stops the work and says why |
+| 3 | 15 | Cap strong-tier challenge rounds at 2 per stage | Build: a counter like converge's |
+| 4 | 17.4 | Compatibility notes in the drafted commit message | Build: one line per acknowledged obligation |
+| 5 | 18 | Managed policy check | Defer to Phase 7, as planned |
+| 6 | 4 | Module line budgets of spec 4 (machine 550) | Cut the budgets from the spec; keep the enforced caps |
+| 7 | 5.3 | Event names that differ from the spec's catalogue | Update the spec's catalogue to the code's names |
+| 8 | 19, 20 | macOS/Linux/Windows; a live run since the cleanup | Phase 7; a live smoke run now |
