@@ -193,6 +193,12 @@ Built in the stages of tasks.md, Phase G; a row is added when its stage lands.
 | 23.3 | Cut: sizes M and L; the one-shot grant is capped at 15 tasks | `machine.task_count`, `machine._approval_card` | `unit/test_machine` (FeaturePath) | Built (G3) |
 | 23.3 | `Replan` on `outside_ownership` and a second `judge_reject` | `parks`, `machine._on_park` | `unit/test_machine` (Replan), `replay/test_gates` | Built (G3) |
 | 23.3 | `Where` on the plan card for every repo entering build | `cards._plan_detail`, `machine._on_plan` | `replay/test_slices` (WherePlan: one repo) | Partial: a second repo's `Where` answer has no replay scenario |
+| 23.4 | Ownership conformance in the stop pipeline and in re-evaluation: block once, then park `outside_ownership`; `Accept the paths` takes them in | `stop.conformance`, `stop.added_definitions`, `owners.conformance`, `recover._accepted_paths` | `unit/test_gate3a`, `replay/test_gates` (Gate3a) | Built (G4) |
+| 23.4, 23.2 | `ctags` reads the changed files that are not Python, when installed | `checks.ctags`, `definitions.from_ctags` | `unit/test_gate3a` (Ctags), `replay/test_gates` (a fake `ctags` on `PATH`) | Built (G4); never run against the real universal-ctags (not installed here) |
+| 23.4 | A source file nothing reads is not checked and the card says so | `hygiene.summary` (`unread`) | `replay/test_gates` | Built (G4) |
+| 23.4 | Diff ratchets: `ratchet` on a check, proposed for the repo's own tools, baseline at prepare, new findings block then park, the baseline lowers | `checks.findings`, `checks.take_baselines`, `checks.ratchet_new`, `checks.run_all` | `unit/test_gate3a` (Findings), `replay/test_gates` (Ratchet) | Built (G4) |
+| 23.4 | The built-in scan is the labelled fallback | `hygiene.LABEL`, `stop.hygiene_scan` | `replay/test_stop` (HygieneTest) | Built (G4) |
+| 23.4 | The judge: the task's map rows, two questions, `uses` evidence | `judge.pack`, `judge.checkable`, `orders._judge_spec` | `unit/test_gate3a` (JudgeUses) | Built (G4); no live judge has been asked the second question |
 
 ## Open: build or cut (for the operator)
 

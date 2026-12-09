@@ -135,17 +135,21 @@ def _judge_spec(home, state, tok, task):
     base_tree = (tb.get("tree") if isinstance(tb, dict) and tb.get("repo") == ctx["repo"] else None) or \
         ev.get("base_tree") or stop.task_base_tree(state, ctx)
     diff = gitx.diff_text(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, ev["tree"])
-    do, block = judge.pack(state, task, diff)
+    rows = {r["concept"]: r for r in tasks_mod.owner_rows(home, state, ctx["repo"])} \
+        if task.get("owner") else {}
+    do, block = judge.pack(state, task, diff, map_rows=[
+        owners.row_text(rows[c]) for c in [task.get("owner")] + list(task.get("uses") or [])
+        if c in rows])
     dups = (ev.get("hygiene") or {}).get("duplicates") or []
     if dups:  # the builder was sent back once and left them
-        do += (" Janus's scan found code this task added that is already in the repository: {}. "
+        do += (" Janus's built-in scan found code this task added that is already in the repository: {}. "
                "If the copy should have reused the original, reject with {{\"duplicate\": "
                "\"<file>\", \"line\": <its first line>}}.".format("; ".join(
                    hygiene.duplicate_text(d) for d in dups[:4])))
     return {"do": do, "code": [block], "checks": [], "previous": None,
             "done_when": "your verdict is in status.json; reject only with a failing approved "
-                         "check command, a requirement id and a file:line inside the diff, or a "
-                         "duplicate janus's scan named",
+                         "check command, a requirement id and a file:line inside the diff, a used "
+                         "owner and a file:line inside the diff, or a duplicate janus's scan named",
             "finish": compiler.finish(draft_dir(home, tok), drafts.JUDGE_SHAPE)}
 
 

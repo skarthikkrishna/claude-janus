@@ -189,7 +189,7 @@ class HygieneTest(Base):
         out = self.r.feed(self.b.pre_tool("AskUserQuestion", {"questions": [
             {"question": "q", "header": "janus", "multiSelect": False,
              "options": [{"label": "OK", "description": "x"}, {"label": "Wait", "description": "y"}]}]}))
-        self.assertIn("Hygiene: duplicated code: src/invoice.py:2-7 repeats src/app.py:6",
+        self.assertIn("built-in scan: duplicated code: src/invoice.py:2-7 repeats src/app.py:6",
                       out.updated_input["questions"][0]["question"])
 
     def test_the_repos_own_duplication_check_stands_in_for_the_scan(self):

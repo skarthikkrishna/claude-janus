@@ -89,6 +89,7 @@ Base: `2e8a503`
 | G1: dogfood the ownership check | `definitions`, `ownership-map` |
 | G2: the map | `definitions`, `ownership-map`, `import-edges`, `graph`, `knowledge-cards`, `planning`, `intake` |
 | G3: gate 2, and the cuts | `ownership-map`, `planning`, `machine`, `orders`, `cards` |
+| G4: gate 3a | `ownership-map`, `definitions`, `checks`, `stop-pipeline`, `git`, `judge` |
 
 ## How to use this map
 

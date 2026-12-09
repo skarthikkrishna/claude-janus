@@ -5,10 +5,13 @@
 with kind `method`, so a map row can cite one. Python is read with the standard `ast`
 module, which is exact. JavaScript, TypeScript, Java, Kotlin and Go are read by patterns
 over lines that start in the first column, where a formatter puts a top-level
-definition: `approximate`, and said so. A file that does not parse, or a language
-nothing here reads, yields `([], "unparsed")`: no definitions is never a guess. Pure.
+definition: `approximate`, and said so. `from_ctags()` reads universal-ctags' output
+for the same languages where the tool is installed (checks.ctags runs it). A file that
+does not parse, or a language nothing here reads, yields `([], "unparsed")`: no
+definitions is never a guess. Pure.
 """
 import ast
+import json
 import re
 
 EXACT, APPROXIMATE, UNPARSED = "exact", "approximate", "unparsed"
@@ -149,6 +152,37 @@ def extract(path, text):
         if path.endswith(suffixes):
             return by_pattern(text, rules, member), APPROXIMATE
     return [], UNPARSED
+
+
+_CTAGS_KINDS = {"function": "function", "func": "function", "method": "method", "class": "class",
+                "interface": "class", "struct": "class", "enum": "class", "typedef": "class",
+                "type": "class", "alias": "class", "namespace": "class", "module": "class"}
+_CTAGS_SCOPES = ("class", "interface", "struct", "enum", "object")
+
+
+def from_ctags(output):
+    """{path: definitions} from universal-ctags' JSON lines (`--output-format=json
+    --fields=+ne`). A tag inside a type is `Type.name`, kind method; anything nested
+    deeper is left out, as it is for Python."""
+    out = {}
+    for line in output.splitlines():
+        try:
+            t = json.loads(line)
+        except ValueError:
+            continue
+        kind = _CTAGS_KINDS.get(t.get("kind")) if isinstance(t, dict) and t.get("_type") == "tag" else None
+        if not kind or not t.get("name") or not t.get("path"):
+            continue
+        scope = t.get("scope")
+        if scope and (t.get("scopeKind") not in _CTAGS_SCOPES or "." in scope or "::" in scope):
+            continue
+        sig = str(t.get("pattern") or t["name"]).strip("/^$").strip().rstrip("{ ")
+        out.setdefault(t["path"].lstrip("./"), []).append(
+            {"name": f"{scope}.{t['name']}" if scope else t["name"],
+             "kind": "method" if scope else ("function" if kind == "method" else kind),
+             "line": t.get("line", 1), "end": t.get("end", t.get("line", 1)),
+             "signature": sig[:SIGNATURE_CHARS]})
+    return out
 
 
 def top_names(defs):

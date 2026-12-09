@@ -35,8 +35,8 @@ DEFAULT_MAX_LINES = 700
 # Function length caps. A function not named gets the default; the named ones are the
 # longest on 2026-12-09, capped at that length: split them, then lower or drop the entry.
 DEFAULT_MAX_FUNCTION_LINES = 60
-MAX_FUNCTION_LINES = {"fold.py:apply": 305, "ship.py:_commit": 138, "stop.py:run": 127,
-                      "machine.py:_on_park": 120, "orders.py:request": 112, "stop.py:role_run": 93,
+MAX_FUNCTION_LINES = {"fold.py:apply": 305, "ship.py:_commit": 138, "stop.py:run": 124,
+                      "machine.py:_on_park": 120, "orders.py:request": 112, "stop.py:role_run": 91,
                       "slices.py:validate_tasks": 83, "mainguard.py:check": 83,
                       "session.py:bind": 82, "recover.py:park_option": 67,
                       "prepare.py:_prepare": 63, "intake.py:apply_set": 63}

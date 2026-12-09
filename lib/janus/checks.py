@@ -14,12 +14,20 @@ longer matches its approved hash does not run.
 Running: in the work tree, its own process group, through hostos.spawn; on
 timeout a polite stop, then a hard kill after 5 s. Output to local/logs/, capped
 at 2 MB; the caller records exit code, duration, tree hash and log hash.
+
+A ratchet (spec 23.4) is a check whose exit code is not its verdict: the repo's own
+linter, copy-paste detector or dead-code finder, which may already fail on code that
+was there before. Its output lines, numbers aside, are findings; it passes when the
+tree has none beyond the baseline taken on the pristine work tree.
 """
+import collections
 import hashlib
 import json
 import os
 import re
 import shlex
+import shutil
+import tempfile
 import time
 import tomllib
 
@@ -40,6 +48,8 @@ class CheckError(ValueError):
 
 def canonical(check):
     keep = {k: check[k] for k in ("id", "repo", "argv", "timeout_s")}
+    if check.get("ratchet"):  # part of what was approved; absent, the hash is as it was
+        keep["ratchet"] = True
     return json.dumps(keep, sort_keys=True, separators=(",", ":"))
 
 
@@ -47,7 +57,7 @@ def check_hash(check):
     return hashlib.sha256(canonical(check).encode("utf-8")).hexdigest()
 
 
-def make(repo, cid, argv, timeout_s=DEFAULT_TIMEOUT_S):
+def make(repo, cid, argv, timeout_s=DEFAULT_TIMEOUT_S, *, ratchet=False):
     if not ID.match(cid or ""):
         raise CheckError(f"check id {cid!r}: lower-case letters, digits, '-', '_'")
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a for a in argv):
@@ -56,7 +66,8 @@ def make(repo, cid, argv, timeout_s=DEFAULT_TIMEOUT_S):
         raise CheckError("the program itself cannot be a slot")
     if not isinstance(timeout_s, int) or not 1 <= timeout_s <= MAX_TIMEOUT_S:
         raise CheckError(f"timeout_s must be 1 to {MAX_TIMEOUT_S}")
-    return {"id": cid, "repo": repo, "argv": list(argv), "timeout_s": timeout_s}
+    out = {"id": cid, "repo": repo, "argv": list(argv), "timeout_s": timeout_s}
+    return dict(out, ratchet=True) if ratchet else out
 
 
 def fill(check, args):
@@ -111,7 +122,8 @@ def propose(repo, path):
         for name in ("test", "lint", "typecheck"):
             if name in scripts:
                 argv = ["npm", "test"] if name == "test" else ["npm", "run", name]
-                out.append(make(repo, name, argv + ([SLOT] if name == "test" else [])))
+                out.append(make(repo, name, argv + ([SLOT] if name == "test" else []),
+                                ratchet=name == "lint"))  # a linter judges the diff, not the repo
     except (OSError, ValueError, AttributeError):
         pass
     if os.path.exists(p("mvnw")):
@@ -158,31 +170,33 @@ def quality_tools(repo, path):
     """Checks for the quality tools a repo has already configured: its own linters and
     duplicate-code detector are better judges of its code than anything built in (a
     token-based detector such as PMD's CPD sees a copy whose names were changed). Only
-    what the build files show is proposed; janus installs nothing."""
+    what the build files show is proposed; janus installs nothing. Each is a ratchet
+    (23.4): on a repo janus did not build, the tool passes when this change adds no
+    new finding."""
     p = lambda *x: os.path.join(path, *x)
     out = []
     pom = _text(p("pom.xml"))
     mvn = "./mvnw" if os.path.exists(p("mvnw")) else "mvn"
     for mark, cid, goals in MAVEN_TOOLS:
         if mark in pom:
-            out.append(make(repo, cid, [mvn, "-q"] + goals))
+            out.append(make(repo, cid, [mvn, "-q"] + goals, ratchet=True))
     gradle = _text(p("build.gradle")) + _text(p("build.gradle.kts"))
     if gradle and os.path.exists(p("gradlew")):
         for pattern, cid, task in GRADLE_TOOLS:
             if re.search(pattern, gradle, re.M):
-                out.append(make(repo, cid, ["./gradlew", task]))
+                out.append(make(repo, cid, ["./gradlew", task], ratchet=True))
     try:
         scripts = json.loads(_text(p("package.json")) or "{}").get("scripts") or {}
         name = next((n for n, cmd in sorted(scripts.items()) if "jscpd" in str(cmd)), None)
         if name:
-            out.append(make(repo, DUPLICATION, ["npm", "run", name]))
+            out.append(make(repo, DUPLICATION, ["npm", "run", name], ratchet=True))
     except (ValueError, AttributeError):
         pass
     tool = _pyproject_tools(p("pyproject.toml"))
     if "ruff" in tool or os.path.exists(p("ruff.toml")):
-        out.append(make(repo, "ruff", ["ruff", "check", "."]))
+        out.append(make(repo, "ruff", ["ruff", "check", "."], ratchet=True))
     if "vulture" in tool:
-        out.append(make(repo, "unused", ["vulture"]))
+        out.append(make(repo, "unused", ["vulture"], ratchet=True))
     return out
 
 
@@ -382,12 +396,19 @@ def discharge_checks(home, repo):
         [c["id"] for c in rec if is_consumer_build(c) and not is_checker(c)]
 
 
-EVENT_FIELDS = ("repo", "id", "exit", "timed_out", "duration_s", "tree", "log_hash")
+EVENT_FIELDS = ("repo", "id", "exit", "timed_out", "duration_s", "tree", "log_hash", "ok")
 
 
-def run_recorded(L, home, repo, cid, worktree, args=(), *, tree, environ, phase, token=None):
-    """Run one approved check and append its `check_run` event. Returns the evidence."""
+def run_recorded(L, home, repo, cid, worktree, args=(), *, tree, environ, phase, token=None,
+                 feature=None):
+    """Run one approved check and append its `check_run` event. Returns the evidence,
+    with `ok`: the exit code's verdict, or for a ratchet judged for `feature`, whether
+    the tree has no finding beyond its baseline (`new_findings` lists them)."""
     ev = run(home, repo, cid, worktree, args, tree=tree, environ=environ)
+    ev["ok"] = ev["exit"] == 0 and not ev["timed_out"]
+    if ev["ratchet"] and feature and not ev["timed_out"]:
+        ev["new_findings"] = ratchet_new(home, feature, repo, cid, ev["log"])
+        ev["ok"] = not ev["new_findings"]
     data = dict({k: ev[k] for k in EVENT_FIELDS}, phase=phase)
     if token:
         data["token"] = token
@@ -397,20 +418,73 @@ def run_recorded(L, home, repo, cid, worktree, args=(), *, tree, environ, phase,
     return ev
 
 
-def run_all(L, home, repo, worktree, *, tree, environ, phase, token=None, skip=()):
+def run_all(L, home, repo, worktree, *, tree, environ, phase, token=None, skip=(), feature=None):
     """Run the repo's runnable checks in order on `tree`, each recorded. Stops at the
     first that fails or times out. Returns (reason, check, evidence): reason is None
-    when all passed, else "check_hung" or "check_failed"."""
+    when all passed, else "check_hung" or "check_failed". Ratchets are judged against
+    `feature`'s baselines."""
     for c in runnable(home, repo):
         if c["id"] in skip:
             continue
         ev = run_recorded(L, home, repo, c["id"], worktree, tree=tree, environ=environ,
-                          phase=phase, token=token)
+                          phase=phase, token=token, feature=feature)
         if ev["timed_out"]:
             return "check_hung", c, ev
-        if ev["exit"] != 0:
+        if not ev["ok"]:
             return "check_failed", c, ev
     return None, None, None
+
+
+# --- ratchets (23.4) ----------------------------------------------------------------
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_NUMBER = re.compile(r"(?<![A-Za-z0-9_])\d+")  # line and column numbers, counts; not `E501`
+MAX_NEW_FINDINGS = 50
+
+
+def findings(text):
+    """A tool's output as a multiset of findings: one per line that says something, with
+    every number that is not part of a rule code replaced, so that a finding which only
+    moved, and a summary line whose count changed, are what they were."""
+    return collections.Counter(_NUMBER.sub("#", " ".join(_ANSI.sub("", line).split()))
+                               for line in text.splitlines() if line.strip())
+
+
+def _log_findings(log):
+    with open(log, "rb") as f:
+        return findings(f.read().decode("utf-8", "replace"))
+
+
+def take_baselines(L, home, repo, worktree, *, tree, environ, feature):
+    """`janus prepare`, on the pristine tree: run every ratchet once and keep what it
+    finds as the feature's baseline. A baseline already kept is left (a resumed run)."""
+    for c in runnable(home, repo):
+        path = home.ratchet_baseline(feature, repo, c["id"])
+        if not c.get("ratchet") or path.exists():
+            continue
+        ev = run_recorded(L, home, repo, c["id"], worktree, tree=tree, environ=environ,
+                          phase="baseline")
+        if ev["timed_out"]:
+            raise CheckError(hung_text(c))
+        found = dict(_log_findings(ev["log"]))
+        store.write_text(path, json.dumps({"origin": found, "now": found}, sort_keys=True))
+
+
+def ratchet_new(home, feature, repo, cid, log, *, against="now"):
+    """The findings in `log` beyond the feature's baseline for this check, at most
+    MAX_NEW_FINDINGS; [] when there are none; None when no baseline was taken (the check
+    is then not judged). A clean run lowers the baseline to what is left. `against`
+    "origin" compares with the pristine tree's findings instead (the whole feature)."""
+    path = home.ratchet_baseline(feature, repo, cid)
+    try:
+        base = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    found = _log_findings(log)
+    new = found - collections.Counter(base[against])
+    if not new and against == "now":
+        store.write_text(path, json.dumps(dict(base, now=dict(found)), sort_keys=True))
+    return sorted(new.elements())[:MAX_NEW_FINDINGS]
 
 
 def hung_text(check):
@@ -423,8 +497,9 @@ def has_approved(home, repo):
 
 
 def first_check(rec):
-    """The check `prepare` runs once on a fresh work tree: the first one that is not setup."""
-    return next((c for c in rec["checks"] if c["id"] != "setup"), None)
+    """The check `prepare` runs once on a fresh work tree: the first one that is not setup
+    and must pass there (a ratchet may fail on the pristine tree; its run is its baseline)."""
+    return next((c for c in rec["checks"] if c["id"] != "setup" and not c.get("ratchet")), None)
 
 
 # --- running ----------------------------------------------------------------------
@@ -455,11 +530,17 @@ def run(home, repo, cid, worktree, args=(), *, tree=None, timeout_s=None, enviro
     store.write_bytes(log, out, durable=False)
     return {"id": cid, "repo": repo, "argv": argv, "exit": exit_code, "timed_out": timed_out,
             "duration_s": round(duration, 3), "tree": tree, "log_hash": log_hash,
-            "log": str(log), "capped": capped}
+            "log": str(log), "capped": capped, "ratchet": bool(check.get("ratchet"))}
 
 
 def excerpt(evidence, limit=600):
-    """The tail of a check's log, for the one retry-with-feedback block (8.4)."""
+    """What a failed check says, for the one retry-with-feedback block (8.4): the tail
+    of its log, or for a ratchet the findings this change added."""
+    new = evidence.get("new_findings")
+    if new:
+        head = "check {}: {} finding(s) this change adds (what was there before does not " \
+               "count):\n".format(evidence["id"], len(new))
+        return (head + "\n".join(new))[:limit]
     try:
         with open(evidence["log"], "rb") as f:
             data = f.read().decode("utf-8", "replace")
@@ -469,3 +550,23 @@ def excerpt(evidence, limit=600):
                                 else "exited {}".format(evidence["exit"]))
     room = max(0, limit - len(head))
     return head + data[-room:]
+
+
+# --- ctags (23.2): definitions of files that are not Python, when the tool is there -------
+
+def ctags(texts, environ=None, timeout_s=20):
+    """universal-ctags' JSON output for `texts` ({relative path: text}), run in a scratch
+    directory; None when ctags is not installed, fails, or is not the universal one."""
+    env = gitx.child_env(environ, ssh_command_set=True)
+    exe = shutil.which("ctags", path=env.get("PATH"))
+    if not exe or not texts:
+        return None
+    with tempfile.TemporaryDirectory(prefix="janus-ctags-") as tmp:
+        for rel, text in texts.items():
+            full = os.path.join(tmp, rel)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as f:
+                f.write(text)
+        r = hostos.spawn([exe, "--output-format=json", "--fields=+ne", "-R", "-f", "-", "."],
+                         cwd=tmp, env=env, timeout=timeout_s, grace=GRACE_S)
+    return r.stdout.decode("utf-8", "replace") if r.exit == 0 and not r.timed_out else None

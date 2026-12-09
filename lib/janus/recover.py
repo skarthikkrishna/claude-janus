@@ -118,7 +118,12 @@ def _last_builder(state):
 
 
 def _accepted_paths(L, tok):
-    """Paths the last stop named (outside ownership or a locked test edited)."""
+    """Paths the last stop named (outside ownership or a locked test edited): those of
+    the park's own card when it names any (definitions outside the owner, 23.4), else
+    those of the last reconciliation verdict."""
+    named = ((L.view().state["cards"].get("park") or {}).get("detail") or {}).get("paths")
+    if named:
+        return list(named)
     for e in reversed(L.events()):
         if e["ev"] == "reconciled" and e["data"].get("verdicts"):
             for v in e["data"]["verdicts"]:

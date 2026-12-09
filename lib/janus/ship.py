@@ -187,7 +187,7 @@ def digest_notes(home, st):
         if r.get("id") != "setup" and ev_tree and r.get("tree") == ev_tree:
             last[r["id"]] = r
     if last:
-        out["checks"] = ", ".join("{} {}".format(i, "passed" if r.get("exit") == 0 and
+        out["checks"] = ", ".join("{} {}".format(i, "passed" if r.get("ok", r.get("exit") == 0) and
                                              not r.get("timed_out") else "failed")
                                   for i, r in sorted(last.items()))
     try:
@@ -302,7 +302,7 @@ def _run_checks(environ, home, L, st, c, tree):
         gitx.rollback(wt, c["objdir"], c["index"], tree)
     try:
         reason, _, ev = checks.run_all(L, home, c["repo"], wt, tree=tree, environ=environ,
-                                       phase="ship")
+                                       phase="ship", feature=L.view().state["slug"])
         return (False, checks.excerpt(ev)) if reason else (True, "")
     finally:
         if moved:

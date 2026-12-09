@@ -25,8 +25,10 @@ FILES = {
 
 
 class Base(unittest.TestCase):
+    files = FILES
+
     def setUp(self):
-        self.ws = Workspace(("app",), files=FILES)
+        self.ws = Workspace(("app",), files=self.files)
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
         use_git_env(self, self.env)

@@ -3,11 +3,14 @@ are checked at ingest, the plan card shows who owns what, the builder's order ca
 the surfaces it must use, the design's challenge is about ownership, and `Replan`
 sends a task back to the planner."""
 import json
+import os
+import stat
+import sys
 
 from janus import checks
 from support.replay import git
 from tests.replay.test_slices import Agent
-from tests.replay.test_small_path import Base
+from tests.replay.test_small_path import FILES, Base
 
 SPEC = "# Retry budget\n\nStop retrying.\n\nR1: a fourth retry is refused.\nR2: greet asks the budget.\n"
 MAP = [{"concept": "Greeting", "paths": ["src/app.py"], "does": "says hello",
@@ -142,3 +145,155 @@ class Gate2Standard(Flow):
         p = self.agent("planner")
         order = p.take()
         self.assertIn("Why: task t01 cannot be built as designed (outside ownership: src/app.py)", order)
+
+
+# --- gate 3a (23.4) -----------------------------------------------------------------
+
+CLOCK = [{"concept": "Clock", "repo": "app", "change": "new", "paths": ["src/clock.py", "src/clock.rb"],
+          "surface": ["now"], "does": "tells the time", "reason": "nothing tells the time today"},
+         {"concept": "App", "repo": "app", "change": "mapped", "paths": ["src/"], "does": "the app"}]
+CLOCK_TASKS = [{"id": "t01", "slice": 1, "title": "a clock", "requirement_ids": ["R1"], "owner": "Clock",
+                "new": ["src/clock.py"], "checks": ["test"]},
+               {"id": "t02", "slice": 1, "title": "greet tells the time", "requirement_ids": ["R2"],
+                "owner": "App", "uses": ["Clock"], "checks": ["test"], "depends_on": ["t01"]}]
+FAKE_CTAGS = """#!{python}
+import json, os, re
+for d, _, fs in os.walk("."):
+    for f in sorted(fs):
+        for n, line in enumerate(open(os.path.join(d, f)), 1):
+            m = re.match(r"def (\\w+)", line)
+            if m:
+                print(json.dumps({{"_type": "tag", "name": m.group(1), "path": os.path.join(d, f),
+                                  "line": n, "kind": "method", "pattern": "/^" + line.strip() + "$/"}}))
+"""
+
+
+class Gate3a(Flow):
+    """A task may edit under its owner's prefix; what it defines must sit in a file its
+    owner has by the longest prefix. `src/clock.*` is Clock's, inside App's `src/`."""
+
+    def to_t02(self):
+        self.to_design()
+        self.design(tasks=CLOCK_TASKS, delta=CLOCK)
+        self.card("Approve and run this slice")
+        self.prepare()
+        self.wt = self.home.worktree(self.st()["slug"], "app")
+        b = self.agent("builder")
+        b.take()
+        b.edit(self.wt / "src" / "clock.py", "def now():\n    return 0\n")
+        b.done()
+        b = self.agent("builder")
+        order = b.take()
+        self.assertIn("YOU MAY EDIT: src/", order)
+        self.assertIn("Clock.now: def now()  [src/clock.py:1]", order)
+        return b
+
+    def stop(self, b, active=False):
+        b.put("status.json", json.dumps({"status": "done", "note": "ok"}))
+        return self.r.feed(self.b.subagent_stop(*b.ids, stop_hook_active=active))
+
+    def test_a_definition_in_another_owners_file_blocks_once_then_parks(self):
+        b = self.to_t02()
+        b.edit(self.wt / "src" / "app.py", "from src.clock import now\n\ndef greet():\n    return now()\n")
+        b.edit(self.wt / "src" / "clock.py", "def now():\n    return 0\n\n\ndef tick():\n    return 1\n")
+        out = self.stop(b)
+        self.assertEqual(out.exit, 2)
+        self.assertIn("new definitions outside this task's owner App: tick in src/clock.py "
+                      "(owned by Clock). Move them into this task's owner", out.stderr)
+        # moved into its own owner's file: the edit to clock.py that defines nothing is fine
+        b.edit(self.wt / "src" / "clock.py", "def now():\n    return 1\n")
+        b.edit(self.wt / "src" / "util.py", "def tick():\n    return 1\n")   # App's, by prefix
+        self.assertEqual(self.stop(b, active=True).exit, 0)
+        self.assertEqual(self.st()["tasks_done"], ["t01", "t02"])
+
+    def test_left_in_place_it_parks_and_the_operator_may_accept_the_path(self):
+        b = self.to_t02()
+        b.edit(self.wt / "src" / "clock.py", "def now():\n    return 0\n\n\ndef tick():\n    return 1\n")
+        self.assertEqual(self.stop(b).exit, 2)
+        self.stop(b, active=True)
+        st = self.st()
+        self.assertEqual(st["park"]["reason"], "outside_ownership")
+        self.assertIn("tick in src/clock.py (owned by Clock)", st["cards"]["park"]["detail"]["text"])
+        self.card("Accept the paths into this task")
+        pre, _ = self.main.bash("janus recover " + st["slug"])
+        self.assertFalse(pre.denied, pre.stderr)
+        st = self.st()
+        self.assertIsNone(st["park"])
+        self.assertEqual(st["tasks_done"], ["t01", "t02"])
+
+    def test_a_language_nothing_reads_is_said_and_ctags_reads_it_when_installed(self):
+        b = self.to_t02()
+        b.edit(self.wt / "src" / "clock.rb", "def tock\n  1\nend\n")
+        self.assertEqual(self.stop(b).exit, 0)                          # not read, so not judged
+        card, _ = self.card("Park")
+        self.assertIn("ownership not checked (no reader for the language): src/clock.rb",
+                      card["questions"][0]["question"])
+
+    def test_with_ctags_on_the_path_its_definitions_are_used(self):
+        bin_dir = self.ws.base / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "ctags").write_text(FAKE_CTAGS.format(python=sys.executable))
+        (bin_dir / "ctags").chmod(stat.S_IRWXU)
+        self.r.env["PATH"] = f"{bin_dir}{os.pathsep}{self.r.env.get('PATH') or os.environ['PATH']}"
+        b = self.to_t02()
+        b.edit(self.wt / "src" / "clock.rb", "def tock\n  1\nend\n")
+        out = self.stop(b)
+        self.assertEqual(out.exit, 2)
+        self.assertIn("tock in src/clock.rb (owned by Clock)", out.stderr)
+
+
+LINT = [sys.executable, "-c",
+        "import glob,sys\n"
+        "bad = [f'{p}:{n}: T100 todo left in' for p in sorted(glob.glob('src/*.py'))\n"
+        "       for n, l in enumerate(open(p), 1) if 'TODO' in l]\n"
+        "print('\\n'.join(bad + [f'Found {len(bad)} problems.']))\nsys.exit(1 if bad else 0)"]
+
+
+class Ratchet(Base):
+    """23.4 (G2): a linter that already fails on the repo judges only what a change adds."""
+    files = dict(FILES, **{"src/old.py": "# TODO an old debt\nx = 1\n"})
+
+    def to_build(self):
+        self.prompt("/janus make greet say hello")
+        self.card("Register these")
+        checks.stage(self.home, "app", [checks.make("app", "test", [sys.executable, "-c", "pass"]),
+                                        checks.make("app", "lint", LINT, ratchet=True)])
+        self.card("Small fix", Preset="Standard", Delegation="Ask me")
+        card, _ = self.card("Approve")                                   # the setup card
+        self.assertIn("(ratchet: passes when a change adds no new finding)",
+                      card["questions"][0]["question"])
+        self.prepare()
+        st = self.st()
+        self.assertEqual(st["stage"], "build", st.get("park"))           # the red linter did not block
+        base = json.loads(self.home.ratchet_baseline(st["slug"], "app", "lint").read_text())
+        self.assertEqual(base["origin"], {"src/old.py:#: T100 todo left in": 1, "Found # problems.": 1})
+
+    def test_a_clean_change_passes_and_the_card_says_the_ratchet_passed(self):
+        self.to_build()
+        self.build("def greet():\n    return 'hello'\n")
+        st = self.st()
+        self.assertEqual(st["stage"], "diff_review")
+        card, _ = self.card("Park")
+        self.assertIn("lint passed", card["questions"][0]["question"])
+
+    def test_a_new_finding_blocks_once_with_only_what_is_new_then_parks(self):
+        self.to_build()
+        tok = self.st()["authorised"]
+        self.r.feed(self.b.pre_tool("Agent", {"subagent_type": "janus:builder", "prompt": tok,
+                                              "description": "build"}))
+        from tests.replay.test_small_path import AGENT
+        from janus import orders
+        from support.replay import FakeActor
+        self.r.feed(self.b.subagent_start(*AGENT))
+        agent = FakeActor(self.r, self.b, agent=AGENT)
+        agent.bash("janus order " + tok)
+        wt = self.home.worktree(self.st()["slug"], "app")
+        agent.write(wt / "src" / "app.py", "def greet():\n    return 'hello'  # TODO tidy\n")
+        agent.write(orders.draft_dir(self.home, tok) / "status.json", json.dumps({"status": "done"}))
+        out = self.r.feed(self.b.subagent_stop(*AGENT))
+        self.assertEqual(out.exit, 2)
+        self.assertIn("check lint: 1 finding(s) this change adds (what was there before does not "
+                      "count):\nsrc/app.py:#: T100 todo left in", out.stderr)
+        self.assertNotIn("old.py", out.stderr)
+        self.r.feed(self.b.subagent_stop(*AGENT, stop_hook_active=True))
+        self.assertEqual(self.st()["park"]["reason"], "check_failed")

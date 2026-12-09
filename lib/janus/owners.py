@@ -158,6 +158,34 @@ def stamped(rows, defines, exists):
     return out, problems
 
 
+# --- gate 3a: what a task added, against its owner (23.4) ----------------------------------
+
+WHOLE_REPO = "."  # the small path's owner: it owns the repository
+
+
+def conformance(tree, owner, added, *, is_test=lambda path: False):
+    """`added` is {path: [top-level names the task added]}. One finding per file whose
+    owner is not the task's: [{file, names, owner}], `owner` None for a file no row
+    covers. Test files are exempt; the whole-repo owner always conforms."""
+    if owner == WHOLE_REPO:
+        return []
+    out = []
+    for path in sorted(added):
+        whose = tree.owner_of(path)
+        if added[path] and not is_test(path) and whose != owner:
+            out.append({"file": path, "names": list(added[path]), "owner": whose})
+    return out
+
+
+def conformance_text(findings, owner, limit=4):
+    """One line for a block or a park card."""
+    parts = ["{} in {} ({})".format(", ".join(f["names"][:4]), f["file"],
+                                    f"owned by {f['owner']}" if f["owner"] else "no owner")
+             for f in findings[:limit]]
+    more = f" +{len(findings) - limit} more" if len(findings) > limit else ""
+    return f"new definitions outside this task's owner {owner}: {'; '.join(parts)}{more}"
+
+
 # --- gate 2: the delta a design brings, and the tasks bound to owners (23.3) ---------------
 
 DELTA_KINDS = ("new", "changed", "mapped")

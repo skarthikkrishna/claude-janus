@@ -218,6 +218,15 @@ def blob_in_tree(worktree, objdir, index, tree, path):
     return out or None
 
 
+def text_in_tree(worktree, objdir, index, tree, path):
+    """The text of `tree:path` from janus's own object directory, or None when the path
+    is not in the tree."""
+    blob = blob_in_tree(worktree, objdir, index, tree, path)
+    if blob is None:
+        return None
+    return run(["cat-file", "blob", blob], worktree, extra_env=_object_env(worktree, objdir, index))
+
+
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 

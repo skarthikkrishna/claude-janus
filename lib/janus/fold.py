@@ -280,7 +280,7 @@ def apply(state, ev):
         state["clean_choice"] = None
     elif name == "task_done":
         state["evaluated"] = {k: d.get(k) for k in ("tree", "files", "lines", "diff", "tests", "base_tree", "weak_tests", "hygiene")}
-        if (d.get("hygiene") or {}).get("duplicates") or (d.get("hygiene") or {}).get("unused"):
+        if any((d.get("hygiene") or {}).get(k) for k in ("duplicates", "unused", "unread")):
             # kept per task for the slice card, which has no diff card before it
             state.setdefault("hygiene_notes", {})[d.get("task") or "t01"] = d["hygiene"]
     elif name == "tests_locked":
@@ -328,7 +328,7 @@ def apply(state, ev):
                                                     "fetched_at": d.get("fetched_at")}
     elif name == "check_run":
         state.setdefault("checks_run", []).append(
-            {k: d.get(k) for k in ("repo", "id", "tree", "exit", "timed_out", "phase")})
+            {k: d.get(k) for k in ("repo", "id", "tree", "exit", "timed_out", "phase", "ok")})
     if d.get("stale"):  # tasks built on a decision undone, or a requirement changed, since
         state["stale_tasks"] = sorted({*(state.get("stale_tasks") or []), *d["stale"]})
     if "stage" in d and name != "parked":

@@ -225,6 +225,9 @@ class StateHome:
         return self.local("owned") / ("{}-{}.json".format(check_name("feature", feature),
                                                     check_name("repo", repo)))
 
+    def ratchet_baseline(self, feature, repo, check_id):
+        return self.local("ratchet", feature, repo) / (check_name("check", check_id) + ".json")
+
     def approved_copy(self, feature, name):
         return self.local("approved", feature) / check_name("artifact", name)
 

@@ -76,14 +76,22 @@ def requirements(state, task):
     return [("R1", (state.get("text") or "").strip())]
 
 
-def pack(state, task, diff_text, out_of_scope=()):
-    """The judge order's DO text and its CONTEXT block (the diff)."""
+def pack(state, task, diff_text, out_of_scope=(), map_rows=()):
+    """The judge order's DO text and its CONTEXT block (the diff). `map_rows` are the
+    task's ownership rows as text (its owner, then each owner it uses): with them the
+    judge answers two questions (23.4), without them the first only."""
     reqs = "; ".join(f"{r}: {t}" if t else r for r, t in requirements(state, task))
     scope = ", ".join(f"{p} ({owner})" for p, owner in out_of_scope) or "nothing listed"
     do = ("Judge task {}'s diff below against its requirements: {}. Out of scope, owned by "
           "later tasks: {}. For each requirement, check the boundaries it names (zero, empty, "
           "out of range, invalid input) against the changed lines.".format(
                   task.get("id", "t01"), reqs, scope))
+    if map_rows:
+        do = ("Two questions. One: {} Two: does the diff call the owners this task must use "
+              "instead of writing their job again? The task changes {}; it must use: {}. Code "
+              "in the diff that does a used owner's job is a reject with {{\"uses\": "
+              "\"<that owner>\", \"file\": \"...\", \"line\": <where>}}.".format(
+                  do, map_rows[0], "; ".join(map_rows[1:]) or "no other owner"))
     rul = active_rulings(state)
     if rul:  # the builder was told them; a judge that is not rejects the ruling (live P5-09)
         do += f" The operator ruled (this overrides the requirements where they conflict): {rul}."
@@ -140,7 +148,7 @@ def _match_check(command, approved):
     except ValueError:
         return None
     for c in approved:
-        if c["id"] == "setup":
+        if c["id"] == "setup" or c.get("ratchet"):  # a ratchet's exit code proves nothing (23.4)
             continue
         fixed = [a for a in c["argv"] if a != checks.SLOT]
         slots = c["argv"].count(checks.SLOT)
@@ -171,11 +179,13 @@ def _arg_ok(arg, changed):
     return arg in names or any(arg.startswith(p + "::") for p in changed)
 
 
-def checkable(evidence, *, changed, approved, run_check, requirement_ids=None, duplicates=()):
+def checkable(evidence, *, changed, approved, run_check, requirement_ids=None, duplicates=(),
+              uses=()):
     """Which evidence items janus could check. `changed` is gitx.changed_lines;
     `run_check(check, args)` returns the exit code on the evaluated tree, or None
     for a timeout (which proves nothing). At most MAX_COMMANDS distinct commands run.
-    `duplicates` are the hygiene scan's findings for the evaluated tree."""
+    `duplicates` are the hygiene scan's findings for the evaluated tree; `uses` the
+    owners the task must call (23.4): a copy of one is cited by a changed line."""
     good, ran = [], set()
     for e in evidence or ():
         if e.get("command"):
@@ -192,9 +202,12 @@ def checkable(evidence, *, changed, approved, run_check, requirement_ids=None, d
         elif e.get("duplicate"):  # one the scan recorded for this very tree
             if any(d["file"] == e["duplicate"] and d["line"] == e.get("line") for d in duplicates):
                 good.append(e)
-        elif e.get("requirement") and e.get("file") in changed and \
+        elif (e.get("requirement") or e.get("uses")) and e.get("file") in changed and \
                 isinstance(e.get("line"), int) and not isinstance(e["line"], bool):
-            if requirement_ids is not None and e["requirement"] not in requirement_ids:
+            if e.get("uses") and e["uses"] not in uses:
+                continue
+            if not e.get("uses") and requirement_ids is not None and \
+                    e["requirement"] not in requirement_ids:
                 continue
             if any(a <= e["line"] <= b for a, b in changed[e["file"]]):
                 good.append(e)

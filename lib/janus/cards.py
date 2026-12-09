@@ -45,7 +45,8 @@ def _setup_detail(environ, home, state):
            "hygiene": (workspace.repo(home, repo) or {}).get("hygiene") is not False and
            not any(c["id"] == checks.DUPLICATION for c in doc["checks"]),
            "tool_notes": checks.tool_notes(workspace.repo_paths(home).get(repo) or ""),
-           "timeouts": [c["timeout_s"] for c in doc["checks"]]}
+           "timeouts": [c["timeout_s"] for c in doc["checks"]],
+           "ratchets": [i for i, c in enumerate(doc["checks"]) if c.get("ratchet")]}
     if note:
         out["note"] = note
     return out
@@ -207,10 +208,10 @@ def _slice_detail(environ, home, state):
             state.get("migration_note") or "none")
     elif (state.get("discharges") or {}).get(key) == {} and (state.get("discharged_by") or {}).get(key):
         findings = "Compatibility: discharged ({}).".format(state["discharged_by"][key])
-    notes = ["{}: {}".format(t, hygiene.summary(f)[len("Hygiene: "):])
-             for t, f in sorted((state.get("hygiene_notes") or {}).items())]
+    notes = ["{}: {}".format(t, hygiene.summary(f)) for t, f in
+             sorted((state.get("hygiene_notes") or {}).items())]
     if notes:
-        findings = "Hygiene, by task: {}{}".format(" ".join(notes[:4]), "\n" + findings if findings else "")
+        findings = "By task: {}{}".format(" ".join(notes[:4]), "\n" + findings if findings else "")
     stale = decisions.stale_done(state)
     if stale:  # 4.6: built on a decision undone since
         findings = "Stale: {} built before a decision was undone or its requirement changed. " \
@@ -327,11 +328,13 @@ def _intake_card(d, state, labels):
 def _setup_card(d, state, labels):
     lines = ["  " + " ".join(checks.display_argv(c))
              + ("   (a task may add test names)" if checks.takes_args(c) else "")
-             for c in d.get("checks") or []] or ["  (none found: stage one with `set check: <argv>`)"]
+             + ("   (ratchet: passes when a change adds no new finding)" if i in d.get("ratchets", ()) else "")
+             for i, c in enumerate(d.get("checks") or [])] or \
+        ["  (none found: stage one with `set check: <argv>`)"]
     if d.get("copy"):
         lines.append("Copied into each work tree from your checkout: " + ", ".join(d["copy"]))
     if d.get("hygiene"):
-        lines.append("No duplicate-code check is configured here, so janus's own plain-text scan "
+        lines.append("No duplicate-code check is configured here, so janus's built-in scan "
                      "stands in: copies of existing code send the builder back once.")
     lines += d.get("tool_notes") or []
     return [_ask("Setup", "Checks janus will run for {}:\n{}\nApprove?".format(

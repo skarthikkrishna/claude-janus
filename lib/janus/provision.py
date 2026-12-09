@@ -153,6 +153,8 @@ def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
             if done:
                 continue  # resumed run: this step already passed on this tree
             _prove(environ, home, L, repo, cid, wt, tree, phase, "the new work tree")
+        # 23.4: what the repo's ratchets find on the pristine tree is the feature's baseline
+        checks.take_baselines(L, home, repo, wt, tree=tree, environ=environ, feature=slug)
     except (ProvisionError, checks.CheckError, gitx.GitError) as e:
         return _blocked(L, repo, str(e))
     return _prepared(home, L, repo)
@@ -220,6 +222,9 @@ def _provision_in_place(environ, home, L, repo, st):
         if cid:
             _prove(environ, home, L, repo, cid, checkout, gitx.rev(checkout, "HEAD^{tree}"),
                    "first", "your checkout")
+        # 23.4: in place the checkout is clean when the feature starts (17.2)
+        checks.take_baselines(L, home, repo, checkout, tree=gitx.rev(checkout, "HEAD^{tree}"),
+                              environ=environ, feature=st["slug"])
     except (ProvisionError, checks.CheckError, gitx.GitError) as e:
         return _blocked(L, repo, str(e))
     return _prepared(home, L, repo)

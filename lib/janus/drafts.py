@@ -34,7 +34,8 @@ EVIDENCE_MAX = 10
 # the three kinds of evidence a reject may cite, each of which janus can check
 JUDGE_SHAPE = ('{"status": "approve | reject | concern", "evidence": [{"command": "..."} or '
                '{"requirement": "R1", "file": "...", "line": 1} or '
-               '{"duplicate": "<file>", "line": 1}], "note": "..."}')
+               '{"duplicate": "<file>", "line": 1} or '
+               '{"uses": "<owner>", "file": "...", "line": 1}], "note": "..."}')
 
 
 def requirements(text):
@@ -84,13 +85,17 @@ def read_status(role, draft):
                   and e["line"] >= 1):
                 clean.append({"requirement": str(e.get("requirement", ""))[:20],
                               "file": e["file"][:300], "line": e["line"]})
+            elif (isinstance(e, dict) and isinstance(e.get("uses"), str) and e["uses"].strip()
+                  and isinstance(e.get("file"), str)
+                  and isinstance(e.get("line"), int) and not isinstance(e["line"], bool)):
+                clean.append({"uses": e["uses"][:40], "file": e["file"][:300], "line": e["line"]})
             elif (isinstance(e, dict) and isinstance(e.get("duplicate"), str) and e["duplicate"]
                   and isinstance(e.get("line"), int) and not isinstance(e["line"], bool)):
                 clean.append({"duplicate": e["duplicate"][:300], "line": e["line"]})
             else:
                 return None, (f"evidence item {i} must be {{\"command\": ...}}, {{\"requirement\": "
-                              f"..., \"file\": ..., \"line\": n}} or {{\"duplicate\": \"<file>\", "
-                              f"\"line\": n}}")
+                              f"..., \"file\": ..., \"line\": n}}, {{\"duplicate\": \"<file>\", "
+                              f"\"line\": n}} or {{\"uses\": \"<owner>\", \"file\": ..., \"line\": n}}")
         out["evidence"] = clean
     return out, None
 

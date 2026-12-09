@@ -11,7 +11,9 @@ passed check:
 1. spend      usage_recorded: tokens by message id, priced into the month file (meter.py)
 2. status     status.json; missing or invalid blocks once
 3. reconcile  against the release baseline (11); ownership and test-lock
-              violations block once; the rest park at once
+              violations block once; the rest park at once. Then ownership
+              conformance (23.4): a definition the task added outside its owner's
+              files blocks once, then parks outside_ownership
 4. checks     the repo's approved checks on the reconciled tree; a failure
               blocks once with at most 600 characters; a timeout parks check_hung
 5. snapshot   re-snapshot, so what a check wrote is not later a hand edit
@@ -23,9 +25,9 @@ the verdict's park (reconcile), or check_failed (checks).
 """
 import json
 
-from janus import checks, compat, drafts, fences, fresh, gitx, hygiene, ingest, inplace, judge, \
-    ledger, machine, meter, orders, provision, reconcile, session, ship, store, tokens, transcript, \
-    workspace
+from janus import checks, compat, compiler, definitions, drafts, fences, fresh, gitx, hygiene, ingest, \
+    inplace, judge, ledger, machine, meter, orders, owners, provision, reconcile, session, ship, slices, \
+    store, tokens, transcript, workspace
 from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
 
@@ -203,18 +205,7 @@ def run(environ, home, L, tok, payload):
         if now["tree"] and base.get("tree") else []
     here, foreign, rec_tree = provision.in_place(st), [], now["tree"]
     if here and now["exists"]:  # 11 in place: ownership is what the builder wrote
-        inplace.record(home, st, inplace.valid_created(home, st, ctx,
-                                                        inplace.created_from_note(note)))
-        mine = inplace.mine(home, st)
-        # an operator edit is anything changed against the base commit that is not the
-        # builder's or excluded, whenever it was made (17.2: withholds Commit for me)
-        bc = st["bases"].get(ctx["repo"], {}).get("commit") or base["head"]
-        since_base = gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"],
-                                     gitx.rev(ctx["worktree"], bc + "^{tree}"), now["tree"])
-        foreign = sorted(p for _, p in since_base
-                         if p not in set(mine) | set(inplace.excluded(home, st)))
-        diff = [(s_, p) for s_, p in diff if p in set(mine)]
-        rec_tree = inplace.snapshot(home, st, ctx)
+        diff, foreign, rec_tree = in_place_view(home, st, ctx, base, now, note, diff)
     verdicts = verdicts_for(home, st, ctx, base, now, diff)
     if not _mine(seen, tok, "reconciled", phase="stop", tree=rec_tree):
         L.transact(lambda s: ledger.event("reconciled", {
@@ -233,6 +224,13 @@ def run(environ, home, L, tok, payload):
     if status != "done":
         return finish(lambda s: machine.order_done(s, tok, status=status, note=note or ""))
 
+    # 3b. 23.4: what the task defined sits in its owner's files
+    outside, unread = conformance(environ, home, st, ctx, now["tree"])
+    if outside:
+        return block_or("reconcile", f"janus: {outside['text']}. Move them into this task's owner, "
+                        "or call the owner that has them, then stop.", lambda: finish(
+                            lambda s: machine.order_parked(s, tok, "outside_ownership", outside)))
+
     # 14: the task's real exported-surface change, against what the plan card acknowledged
     if machine.is_feature(st) and not _mine(seen, tok, "obligation_checked", tree=rec_tree):
         armed = obligation_check(home, L, st, tok, ctx, base["tree"], diff, rec_tree)
@@ -241,9 +239,10 @@ def run(environ, home, L, tok, payload):
 
     # 4. checks, on the reconciled tree; a resumed run skips those that passed on it
     passed = {r["id"] for r in st.get("checks_run", []) if r.get("tree") == now["tree"]
-              and r.get("exit") == 0 and not r.get("timed_out")}
+              and r.get("ok", r.get("exit") == 0) and not r.get("timed_out")}
     reason, check, ev = checks.run_all(L, home, ctx["repo"], ctx["worktree"], tree=now["tree"],
-                                       environ=environ, phase="stop", token=tok, skip=passed)
+                                       environ=environ, phase="stop", token=tok, skip=passed,
+                                       feature=st["slug"])
     st = L.view().state
     if reason == "check_hung":
         snap_parked(home, L, tok, ctx)
@@ -264,7 +263,7 @@ def run(environ, home, L, tok, payload):
     if found.get("duplicates") and blocks == 0:
         L.transact(lambda s: ledger.event("stop_blocked", {"token": tok, "step": "hygiene"}))
         return Decision.block(
-            "janus: you added code that is already in this repository: {}. Call or move the "
+            "janus: built-in scan: you added code that is already in this repository: {}. Call or move the "
             "existing code instead of repeating it, then stop again. If it has to stay, stop "
             "again as it is and say why in your status note.".format(
                     "; ".join(hygiene.duplicate_text(d) for d in found["duplicates"][:4])))
@@ -280,9 +279,22 @@ def run(environ, home, L, tok, payload):
 
     # 6. advance
     size = evaluated(home, ctx, st["bases"].get(ctx["repo"], {}).get("commit") or base["head"],
-                     after, note, found)
+                     after, note, dict(found, unread=unread) if unread else found)
     return finish(lambda s: machine.order_done(s, tok, status="done", checks_green=True,
                                                reconciled=True, **size))
+
+
+def in_place_view(home, st, ctx, base, now, note, diff):
+    """11, in place: (the builder's part of `diff`, the operator's edits, the tree to
+    record). An operator edit is anything changed against the base commit that is not
+    the builder's or excluded, whenever it was made (17.2: withholds Commit for me)."""
+    inplace.record(home, st, inplace.valid_created(home, st, ctx, inplace.created_from_note(note)))
+    mine = inplace.mine(home, st)
+    bc = st["bases"].get(ctx["repo"], {}).get("commit") or base["head"]
+    since_base = gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"],
+                                 gitx.rev(ctx["worktree"], bc + "^{tree}"), now["tree"])
+    foreign = sorted(p for _, p in since_base if p not in set(mine) | set(inplace.excluded(home, st)))
+    return [(s_, p) for s_, p in diff if p in set(mine)], foreign, inplace.snapshot(home, st, ctx)
 
 
 def evaluated_tree(home, st, ctx):
@@ -307,6 +319,54 @@ def verdicts_for(home, st, ctx, base, now, diff, accept=()):
                            new=tuple(task.get("new") or ()),
                            mode="in_place" if provision.in_place(st) else "worktree",
                            ship_record=st["ship"].get(ctx["repo"], "none"))
+
+
+def added_definitions(environ, ctx, base, tree):
+    """({path: [top-level names added between two trees]}, [changed source files no
+    extractor reads]). Python by `ast`; other languages by universal-ctags when it is
+    installed (before and after read alike), else by pattern (23.2)."""
+    python = (".py", ".pyi")
+    texts = {p: (gitx.text_in_tree(ctx["worktree"], ctx["objdir"], ctx["index"], base, p),
+                 compiler.work_text(ctx["worktree"], p) or "")
+             for s_, p in gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"], base, tree)
+             if s_ in ("A", "M") and p.endswith(hygiene.CODE)}
+    other = {f"{side}/{p}": t[i] for p, t in texts.items() if not p.endswith(python)
+             for i, side in enumerate(("before", "after")) if t[i] is not None}
+    out = checks.ctags(other, environ) if other else None
+    tagged = definitions.from_ctags(out) if out is not None else None
+    added, unread = {}, []
+    for p, (before, after) in texts.items():
+        if tagged is not None and not p.endswith(python):
+            old = tagged.get(f"before/{p}", []) if before is not None else None
+            new, how = tagged.get(f"after/{p}", []), definitions.EXACT
+        else:
+            new, how = definitions.extract(p, after)
+            old = definitions.extract(p, before)[0] if before is not None else None
+        if how == definitions.UNPARSED:
+            unread.append(p)
+        elif definitions.added(old, new):
+            added[p] = definitions.added(old, new)
+    return added, unread
+
+
+def conformance(environ, home, st, ctx, tree, accept=()):
+    """23.4: (the park detail or None, [files not read]) for the current feature task: a
+    definition it added must be in a file its owner has (owners.conformance). The small
+    path, and a task with no owner (a design from before the map), always conform.
+    `accept`: paths the operator accepted into the task."""
+    task = tasks_mod.current(home, st)
+    if not machine.is_feature(st) or not task.get("owner"):
+        return None, []
+    try:
+        added, unread = added_definitions(environ, ctx, task_base_tree(st, ctx), tree)
+    except gitx.GitError:
+        return None, ["(the task's diff could not be read)"]
+    roots = workspace.declared_test_roots(home, ctx["repo"])
+    added = {p: n for p, n in added.items() if not any(slices.covers(a, p) for a in accept)}
+    found = owners.conformance(owners.Tree(tasks_mod.owner_rows(home, st, ctx["repo"])), task["owner"],
+                               added, is_test=lambda p: judge.is_test_path(p, roots))
+    return ({"text": owners.conformance_text(found, task["owner"]),
+             "paths": [f["file"] for f in found]} if found else None), unread
 
 
 def violation_text(bad):
@@ -416,12 +476,16 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
         return L.view().state
     if bad:
         return end(ok=False, park_reason=bad.park, detail={"text": violation_text(bad)})
+    outside, unread = conformance(environ, home, st, ctx, now["tree"], accept)
+    if outside:  # 23.4: re-evaluation holds the work to its owner as the stop does
+        return end(ok=False, park_reason="outside_ownership", detail=outside)
     if machine.is_feature(st):
         armed = obligation_check(home, L, L.view().state, tok, ctx, base["tree"], diff, now["tree"])
         if armed:
             return end(ok=False, park_reason="obligation_armed", detail=armed)
     reason, check, ev = checks.run_all(L, home, ctx["repo"], ctx["worktree"], tree=now["tree"],
-                                       environ=environ, phase="recover", token=tok)
+                                       environ=environ, phase="recover", token=tok,
+                                       feature=st["slug"])
     if reason:
         snap_parked(home, L, tok, ctx)
         return end(ok=False, park_reason=reason, detail={
@@ -432,7 +496,8 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
                                                          "tree": after}))
     return end(ok=True, **evaluated(home, ctx, base_commit, after,
                                     "re-evaluated after: {}".format(st.get("park_choice")),
-                                    hygiene_scan(home, L, st, tok, ctx, now["tree"])))
+                                    dict(hygiene_scan(home, L, st, tok, ctx, now["tree"]),
+                                         **({"unread": unread} if unread else {}))))
 
 
 # --- other roles (8.4 steps 1-3 and 7; P2-04) ---------------------------------------
@@ -553,7 +618,8 @@ def judge_verdict(environ, home, L, tok, doc):
         task = st.get("task") or {}
         good = judge.checkable(evidence, changed=changed, approved=approved, run_check=run_check,
                                requirement_ids={r for r, _ in judge.requirements(st, task)},
-                               duplicates=(ev.get("hygiene") or {}).get("duplicates") or ())
+                               duplicates=(ev.get("hygiene") or {}).get("duplicates") or (),
+                               uses=tasks_mod.current(home, st).get("uses") or ())
         if not good:
             verdict, demoted = "concern", True
         else:

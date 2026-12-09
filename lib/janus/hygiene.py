@@ -1,4 +1,6 @@
 """The built-in hygiene scan: structure checks on what a task added, with no toolchain.
+It is the fallback (spec 23.4): a repo's own copy-paste detector, approved as a check,
+replaces it, and every line it puts on a card or in an order starts `built-in scan:`.
 
 Two findings, both read from the work tree's files as text:
 
@@ -130,8 +132,13 @@ def duplicate_text(d):
     return "%s:%d-%d repeats %s:%d" % (d["file"], d["line"], d["to"], d["of_file"], d["of_line"])
 
 
+LABEL = "built-in scan"  # 23.4: the fallback where a repo has no tool of its own, and said so
+
+
 def summary(found, limit=3):
-    """One or two lines for a card, or '' when there is nothing to say."""
+    """One or two lines for a card, or '' when there is nothing to say. `unread` rides
+    with the scan's findings: source files whose definitions nothing here reads, so
+    ownership (23.4) was not checked in them."""
     parts = []
     dups, unused = found.get("duplicates") or [], found.get("unused") or []
     if dups:
@@ -144,4 +151,8 @@ def summary(found, limit=3):
             f" +{len(unused) - limit} more" if len(unused) > limit else ""))
     if found.get("skipped"):
         parts.append("not scanned: {}".format(found["skipped"]))
-    return "Hygiene: " + ". ".join(parts) + "." if parts else ""
+    out = f"{LABEL}: " + ". ".join(parts) + "." if parts else ""
+    if found.get("unread"):
+        out += "{}ownership not checked (no reader for the language): {}.".format(
+            " " if out else "", ", ".join(found["unread"][:limit]))
+    return out
