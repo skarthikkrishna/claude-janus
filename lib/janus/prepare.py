@@ -14,7 +14,7 @@ register card.
 import calendar
 import time
 
-from janus import fetch, gitx, intake, knowledge, machine, provision, session, workspace
+from janus import fetch, gitx, intake, knowledge, machine, provision, requests, session, workspace
 from janus.hook.decision import Decision
 
 
@@ -34,8 +34,7 @@ def request(payload, ctx, args):
     if not st["park"] and st["stage"] == "awaiting_external" and st.get("release_wait"):
         return Decision(), _release_wait(ctx.environ, home, L, st, lease)
     if st["park"] or st["stage"] != "prepare":
-        return Decision.deny("janus: nothing to prepare (stage %s%s). Next: %s." % (
-            st["stage"], ", parked" if st["park"] else "", machine.next_action(st).text)), ""
+        return requests.refused_here(st, "prepare"), ""
     return Decision(), _prepare(ctx.environ, home, L, st, lease)
 
 
@@ -69,7 +68,7 @@ def _release_wait(environ, home, L, st, lease):
     chose_old = (st.get("park_choice") or "").startswith("Use the base fetched")
     if spec is None or not spec.enabled or chose_old:
         L.transact(lambda s: machine.release_fetched(s, used_old=chose_old))
-        return _out(L, "janus: release of %s taken%s" % (
+        return requests.outcome(L, "janus: release of %s taken%s" % (
             repo_id, " on the older base" if chose_old else " (fetching is off; base as on disk)"))
     res = fetch.wait(home, lease.get("workspace"), [spec], environ=environ)[repo_id]
     v, age = fetch.verdict(res, max_age_s=fetch.settings(home)["max_age_s"],
@@ -78,9 +77,9 @@ def _release_wait(environ, home, L, st, lease):
         L.transact(lambda s: machine.park(s, "fetch_stale", {
             "age": fetch.human_age(age) if age is not None else "an unknown time",
             "repo": repo_id, "text": res.get("err") or "no fetch finished after your answer"}))
-        return _out(L, "janus: no fetch of %s finished after the release answer" % repo_id)
+        return requests.outcome(L, "janus: no fetch of %s finished after the release answer" % repo_id)
     L.transact(lambda s: machine.release_fetched(s, fetched_at=res.get("last_ok")))
-    return _out(L, "janus: release of %s fetched %s ago" % (repo_id, fetch.human_age(age)))
+    return requests.outcome(L, "janus: release of %s fetched %s ago" % (repo_id, fetch.human_age(age)))
 
 
 def _prepare(environ, home, L, st, lease):
@@ -94,7 +93,7 @@ def _prepare(environ, home, L, st, lease):
         why = str(e)
         L.transact(lambda s: machine.prepared(s, repo=repo_id, ok=False, reason="env_blocked",
                                               detail={"text": why}))
-        return _out(L, "janus: %s" % e)
+        return requests.outcome(L, "janus: %s" % e)
     if provision.in_place(st):
         base = None  # 17.2: the operator's branch HEAD, taken by provision
     elif repo_id not in st.get("bases", {}):
@@ -109,7 +108,7 @@ def _prepare(environ, home, L, st, lease):
                     s, repo=repo_id, ok=False, reason="fetch_stale",
                     detail={"age": fetch.human_age(age) if age is not None else "an unknown time",
                             "text": res.get("err") or ""}))
-                return _out(L, "janus: no successful fetch of %s within the allowed age" % repo_id)
+                return requests.outcome(L, "janus: no successful fetch of %s within the allowed age" % repo_id)
             lines.append("base fetched %s ago" % fetch.human_age(age))
         ref = workspace.base_ref(r)
         base = gitx.rev(checkout, ref)
@@ -118,7 +117,7 @@ def _prepare(environ, home, L, st, lease):
             L.transact(lambda s: machine.prepared(s, repo=repo_id, ok=False, reason=reason,
                                                   detail={"text": "%s does not resolve" % ref,
                                                           "age": "?"}))
-            return _out(L, "janus: base %s does not resolve in %s" % (ref, repo_id))
+            return requests.outcome(L, "janus: base %s does not resolve in %s" % (ref, repo_id))
     else:
         base = st["bases"][repo_id]["commit"]
     provision.provision(environ, home, L, repo_id, base, fetched_at=fetched_at)
@@ -145,10 +144,4 @@ def _prepare(environ, home, L, st, lease):
                                excluded=[])
             lines.append("work tree %s on %s at %s" % (home.worktree(after["slug"], repo_id),
                                                        branch, (b.get("commit") or "")[:12]))
-    return _out(L, "janus: prepared %s: %s" % (repo_id, "; ".join(lines) or "done"))
-
-
-def _out(L, head):
-    st = L.view().state
-    park = " (parked: %s)" % st["park"]["reason"] if st["park"] else ""
-    return "%s\nstage %s%s\nnext: %s\n" % (head, st["stage"], park, machine.next_action(st).text)
+    return requests.outcome(L, "janus: prepared %s: %s" % (repo_id, "; ".join(lines) or "done"))

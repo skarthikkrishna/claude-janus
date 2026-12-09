@@ -260,7 +260,7 @@ def check_commit_hooks(environ):
                 continue
             wt_root = home.path / "wt"
             for wt in sorted(wt_root.glob("*/%s" % r["id"])) if wt_root.is_dir() else ():
-                if not (wt / ".git").exists():
+                if not gitx.is_work_tree(wt):
                     continue
                 n += 1
                 ok, why = provision.hooks_path_ok(p, wt)

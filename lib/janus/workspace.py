@@ -35,7 +35,7 @@ def scan(dirs, *, exclude=()):
         except OSError:
             continue
         for cand in [d] + children:
-            if os.path.isdir(os.path.join(cand, ".git")) and cand not in seen \
+            if gitx.is_checkout(cand) and cand not in seen \
                     and not any(paths.is_within(cand, x) for x in exclude):
                 seen.add(cand)
                 out.append(cand)
@@ -287,7 +287,7 @@ def stage_set(home, field, value, repo=None, *, network=True):
     draft = load_draft(home)
     if field == "path":
         p = os.path.realpath(os.path.expanduser(value))
-        if not os.path.isdir(os.path.join(p, ".git")):
+        if not gitx.is_checkout(p):
             raise SetRefused("%s is not a repository's main checkout" % value)
         rows = [d for d in draft["detected"] if d["path"] == p]
         if not rows:
@@ -441,7 +441,7 @@ def repo_status(home):
     out = {}
     for r in read(home).get("repos", []):
         p = local.get(r["id"])
-        if not p or not os.path.isdir(os.path.join(p, ".git")):
+        if not p or not gitx.is_checkout(p):
             out[r["id"]] = "missing"
             continue
         if r.get("remote_name"):

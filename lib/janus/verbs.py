@@ -12,7 +12,7 @@ shown back on, and committed by, the card that consumes it.
 import os
 import re
 
-from janus import cards, doctor, intake, machine, paths, session, slices
+from janus import cards, doctor, intake, machine, paths, render, session, slices
 from janus.hook.decision import Decision
 
 READ_ONLY = ("status", "why")
@@ -186,12 +186,8 @@ def _remove_lease(environ, sid):
 # --- read-only text -------------------------------------------------------------------
 
 def status_text(st):
-    act = machine.next_action(st)
-    park = (" (parked: %s)" % st["park"]["reason"]) if st.get("park") else ""
-    verbs = "scope: <text> to change scope · refresh knowledge · stop" if machine.is_feature(st) \
-        else "stop"
-    return "janus: %s is at %s%s. Next: %s  |  %s" % (st.get("slug"), st.get("stage"), park,
-                                                     act.text, verbs)
+    """The typed `status` verb: the same line the status channel shows (7.5)."""
+    return render.status_line(st, machine.next_action(st).text)
 
 
 def why_text(st, ident):

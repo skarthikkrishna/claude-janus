@@ -211,13 +211,18 @@ def verbs_for(state):
     return VERBS.get("parked" if state.get("park") else state.get("stage"), ["status", "stop"])
 
 
+def where(state):
+    """Where a feature stands, in one phrase: its stage, and its park if any."""
+    park = " (parked: %s)" % state["park"]["reason"] if state.get("park") else ""
+    return "%s%s" % (state.get("stage"), park)
+
+
 def status_line(state, next_text):
     """One line; always ends with the verbs that make sense now (7.5)."""
     if state.get("feature") is None:
         head = "janus: no feature"
     else:
-        where = "parked (%s)" % state["park"]["reason"] if state.get("park") else state["stage"]
-        head = "janus %s · %s · next: %s" % (state["slug"], where, next_text)
+        head = "janus %s · %s · next: %s" % (state["slug"], where(state), next_text)
     return "%s  |  %s" % (head, " · ".join(verbs_for(state)))
 
 
@@ -230,9 +235,8 @@ def status_text(features, workspace_name, next_of, pending=None):
             workspace_name, nxt)
     out = []
     for slug, st in features:
-        park = "  parked: %s" % st["park"]["reason"] if st.get("park") else ""
-        out.append("%s (%s)  stage %s%s\n  next: %s\n  verbs: %s\n" % (
-            slug, st["feature"], st["stage"], park, next_of(st), " · ".join(verbs_for(st))))
+        out.append("%s (%s)  stage %s\n  next: %s\n  verbs: %s\n" % (
+            slug, st["feature"], where(st), next_of(st), " · ".join(verbs_for(st))))
     return "".join(out)
 
 

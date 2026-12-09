@@ -6,7 +6,8 @@ same request and is fresh. A hook that did not run leaves nothing fresh to print
 import re
 import time
 
-from janus import machine, orders, paths, planning, prepare, recover, session, ship, store
+from janus import machine, orders, paths, planning, prepare, recover, render, session, ship, \
+    store
 from janus.hook.decision import Decision
 
 VERBS = ("order", "prepare", "commit", "ship", "clean", "recover", "restore", "grep", "show")
@@ -53,6 +54,21 @@ def open_main(payload, ctx, args, verb, usage, nargs):
         return Decision.deny("janus: usage `janus %s %s`." % (verb, usage))
     home = session.home_of(lease, ctx.environ)
     return lease, home, machine.feature_ledger(home, lease["feature"], session=sid)
+
+
+def outcome(L, head, lines=()):
+    """What a request verb prints when it is done: its head line, any detail lines, then
+    where the feature stands and the one next action."""
+    st = L.view().state
+    body = "".join("  %s\n" % l for l in lines)
+    return "%s\n%sstage %s\nnext: %s\n" % (head, body, render.where(st),
+                                           machine.next_action(st).text)
+
+
+def refused_here(st, what):
+    """The deny text for a request verb that has nothing to do at this stage."""
+    return Decision.deny("janus: nothing to %s (stage %s). Next: %s." % (
+        what, render.where(st), machine.next_action(st).text))
 
 
 def parse(command):

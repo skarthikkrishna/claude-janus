@@ -173,5 +173,21 @@ class DigestTest(Base):
         self.assertEqual(f0["head"], f1["head"])
 
 
+
+class RepoPredicates(unittest.TestCase):
+    def test_checkout_and_work_tree(self):
+        import tempfile
+        from pathlib import Path
+        d = Path(tempfile.mkdtemp())
+        (d / "main" / ".git").mkdir(parents=True)
+        (d / "linked").mkdir()
+        (d / "linked" / ".git").write_text("gitdir: elsewhere\n")
+        (d / "plain").mkdir()
+        self.assertEqual([gitx.is_checkout(d / n) for n in ("main", "linked", "plain")],
+                         [True, False, False])
+        self.assertEqual([gitx.is_work_tree(d / n) for n in ("main", "linked", "plain")],
+                         [True, True, False])
+        self.assertFalse(gitx.is_checkout(None))
+
 if __name__ == "__main__":
     unittest.main()

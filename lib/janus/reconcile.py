@@ -47,8 +47,7 @@ class Verdict:
 def gather(*, checkout, worktree, branch, remotes, objdir, index, others=(),
            in_place=False):
     """A record of everything judge() compares, read from git now."""
-    rec = {"exists": os.path.isdir(os.path.join(os.fspath(worktree), ".git")) or
-           os.path.isfile(os.path.join(os.fspath(worktree), ".git")),
+    rec = {"exists": gitx.is_work_tree(worktree),
            "branch": None, "head": None, "tree": None,
            "refs": gitx.ref_digest(checkout, [branch], remotes),
            "others": {}, "main": None}

@@ -146,7 +146,7 @@ def fresh(home, state):
         tree = None
         if repo in own:
             wt = _workdir(home, state, repo)
-            if (wt / ".git").exists():
+            if gitx.is_work_tree(wt):
                 try:
                     tree = snapshot_tree(home, state["slug"], repo, wt)
                     anchor = ((state.get("bases") or {}).get(repo) or {}).get("commit")

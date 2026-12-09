@@ -10,7 +10,7 @@ import os
 import re
 import time
 
-from janus import __version__, hostos, ledger, machine, paths, store
+from janus import __version__, hostos, ledger, machine, paths, render, store
 
 STALE_S = 15 * 60  # spec 3 "live agent" and 16.1 lease transfer
 # "/janus" as typed; "/janus:janus" if the plugin-namespaced form arrives
@@ -337,9 +337,8 @@ def rehydrate(st, limit=3000):
     """4.12: what a new session needs, from the ledger alone (no model writes a
     handoff): the feature, where it stands, what was decided, the one next action."""
     a = machine.next_action(st)
-    lines = ["janus: feature %s (%s, %s preset), stage %s%s." % (
-        st.get("slug"), st.get("size"), st.get("preset"), st.get("stage"),
-        " (parked: %s)" % st["park"]["reason"] if st.get("park") else "")]
+    lines = ["janus: feature %s (%s, %s preset), stage %s." % (
+        st.get("slug"), st.get("size"), st.get("preset"), render.where(st))]
     if machine.is_feature(st):
         g = st.get("grant") or {}
         lines.append("Slice %s of %s; grant %s; tasks done: %s; current task: %s." % (

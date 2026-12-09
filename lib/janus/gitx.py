@@ -91,6 +91,16 @@ def detach_janus(module, args, *, environ=None):
 
 # --- small reads ----------------------------------------------------------------
 
+def is_checkout(path):
+    """A main checkout: `.git` is a directory (a linked work tree's is a file)."""
+    return bool(path) and os.path.isdir(os.path.join(os.fspath(path), ".git"))
+
+
+def is_work_tree(path):
+    """A main checkout or a linked work tree (its `.git` is a directory or a file)."""
+    return bool(path) and os.path.exists(os.path.join(os.fspath(path), ".git"))
+
+
 def rev(cwd, name):
     """The object name of `name`, or None."""
     out = run(["rev-parse", "--verify", "--quiet", name + "^{object}"], cwd, check=False).strip()

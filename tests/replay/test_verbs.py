@@ -165,7 +165,7 @@ class ReadOnlyAndStop(Base):
     def test_status_why_and_stop(self):
         out = self.prompt("status")
         self.assertTrue(out.output.get("suppressOriginalPrompt"))
-        self.assertIn("feat is at design", out.output["reason"])
+        self.assertIn("janus feat · design · next:", out.output["reason"])
         out = self.prompt("why f1.s1.t00.p1")
         self.assertIn("order f1.s1.t00.p1", out.output["reason"])
         out = self.prompt("stop")

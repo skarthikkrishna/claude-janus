@@ -76,7 +76,7 @@ def request(payload, ctx, args):
         said = ""
         if isinstance(done, tuple):  # an option with something to tell the operator
             done, said = done
-        return done, said + _summary(L)
+        return done, said + requests.outcome(L, "janus: done")
     if not live:
         return Decision.deny("janus: no order is waiting to be recovered."), ""
     tok = live[0]
@@ -90,8 +90,7 @@ def request(payload, ctx, args):
         st = L.view().state
         L.transact(lambda s: ledger.event("recovered", {"token": tok, "how": "finish"})
                    if s.get("recover_choice") else None)
-        return Decision(), "janus: finished the stop pipeline for %s; stage %s%s.\n" % (
-            tok, st["stage"], (", parked: %s" % st["park"]["reason"]) if st["park"] else "")
+        return Decision(), requests.outcome(L, "janus: finished the stop pipeline for %s" % tok)
     if choice == ROLLBACK:
         ctx_ = stop.repo_context(home, st)
         try:
@@ -133,13 +132,6 @@ def _accepted_paths(L, tok):
                 if v.get("kind") in ("outside_ownership", "test_edited"):
                     return list(v.get("paths") or [])
     return []
-
-
-def _summary(L):
-    st = L.view().state
-    a = machine.next_action(st)
-    return "janus: stage %s%s. Next: %s\n" % (
-        st["stage"], (", parked: %s" % st["park"]["reason"]) if st["park"] else "", a.text)
 
 
 def park_option(environ, home, L, st):

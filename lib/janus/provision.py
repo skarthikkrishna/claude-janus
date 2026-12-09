@@ -34,7 +34,7 @@ def branch_for(home, repo, slug):
 
 def checkout_of(home, repo):
     p = workspace.repo_paths(home).get(repo)
-    if not p or not os.path.isdir(os.path.join(p, ".git")):
+    if not p or not gitx.is_checkout(p):
         raise ProvisionError("repo %s has no checkout on this machine" % repo)
     return p
 
@@ -133,7 +133,7 @@ def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
             L.transact(lambda s: ledger.event("base_taken", {"repo": repo, "mode": "worktree",
                                                              "commit": base_commit,
                                                              "fetched_at": fetched_at}))
-        if (wt / ".git").exists():
+        if gitx.is_work_tree(wt):
             if gitx.head_branch(wt) != branch:
                 raise ProvisionError("work tree %s is not on %s" % (wt, branch))
         else:
@@ -173,7 +173,7 @@ def move_to_worktree(environ, home, L, st, tree):
     base = st["bases"][repo]["commit"]
     branch, _ = branch_for(home, repo, slug)
     wt = home.worktree(slug, repo)
-    if (wt / ".git").exists():
+    if gitx.is_work_tree(wt):
         raise ProvisionError("work tree %s already exists" % wt)
     if gitx.rev(checkout, "refs/heads/" + branch):
         raise ProvisionError("branch %s already exists in %s" % (branch, repo))

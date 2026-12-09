@@ -143,7 +143,7 @@ def release_parks(home, state, worktree):
         return "repo_missing", {"text": "repo %s is missing from its recorded path" % state["repo"]}
     # before the plan card a feature has no work tree: its planner and reviewer read
     # code at the base through `janus show` / `janus grep` (P3-02)
-    if state.get("stage") not in machine.F_STAGES and not (worktree / ".git").exists():
+    if state.get("stage") not in machine.F_STAGES and not gitx.is_work_tree(worktree):
         return "worktree_missing", {"text": "work tree %s does not exist" % worktree}
     g = meter.gate(home)
     if g == "budget_100" or (g == "budget_80" and state.get("budget_ack") != meter.month_of()):

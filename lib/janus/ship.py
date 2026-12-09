@@ -246,7 +246,7 @@ def eval_text(home, st):
             "checkout_changed": list(st.get("checkout_changed") or []),
             "uncalibrated": _uncalibrated(home, st),
             "weak_tests": (st.get("evaluated") or {}).get("weak_tests") or [],
-            "cleaned": bool(st.get("cleaned")) or not (wt / ".git").exists()})
+            "cleaned": bool(st.get("cleaned")) or not gitx.is_work_tree(wt)})
     except Exception:
         return ""
 
@@ -271,14 +271,6 @@ def _with_eval(home, L, text):
 
 
 # --- request verbs: shared -------------------------------------------------------------
-
-def _out(L, head, lines=()):
-    st = L.view().state
-    park = " (parked: %s)" % st["park"]["reason"] if st["park"] else ""
-    body = "".join("  %s\n" % l for l in lines)
-    return "%s\n%sstage %s%s\nnext: %s\n" % (head, body, st["stage"], park,
-                                            machine.next_action(st).text)
-
 
 class OutOfTime(Exception):
     """A step does not fit in the handler's remaining time; the next run resumes."""
@@ -332,7 +324,7 @@ def restore_pending(home, L):
     if not pend or st["feature"] is None or not st.get("repo"):
         return False
     c = stop.repo_context(home, st)
-    if (c["worktree"] / ".git").exists():
+    if gitx.is_work_tree(c["worktree"]):
         gitx.rollback(c["worktree"], c["objdir"], c["index"], pend["point"])
     L.transact(lambda s: ledger.event("reconciled", {"phase": "verify", "tree": pend["point"],
                                                      "how": "work tree put back after a kill"})
@@ -400,7 +392,7 @@ def commit_request(payload, ctx, args):
             except (KeyError, StopIteration, OSError) as e:
                 raise machine.Refused("repo %s is not set up on this machine (%s)" % (repo, e)) \
                     from None
-            if not (c["worktree"] / ".git").exists():
+            if not gitx.is_work_tree(c["worktree"]):
                 raise machine.Refused("the work tree %s is missing" % c["worktree"])
             b = gitx.head_branch(c["worktree"])
             if b is None or b == c["default"] or b != c["branch"]:
@@ -415,7 +407,7 @@ def commit_request(payload, ctx, args):
         return Decision(), _with_eval(home, L, _commit(ctx.environ, home, L, L.view().state,
                                                        box["c"], ctx.remaining))
     except OutOfTime as e:
-        return Decision(), _out(L, "janus: stopped before %s to stay inside the hook's time box; "
+        return Decision(), requests.outcome(L, "janus: stopped before %s to stay inside the hook's time box; "
                                 "run `janus commit %s %s` again to continue" % (e, args[0], repo))
 
 
@@ -428,7 +420,7 @@ def _commit(environ, home, L, st, c, remaining):
         by = "janus" if st["commit_inflight"] else "operator"
         lines.append("commit %s is already on %s (by %s)" % (tip[:12], c["branch"], by))
         _record(environ, home, L, c, tip, by, remaining, lines)
-        return _out(L, "janus: found the commit on %s" % c["branch"], lines)
+        return requests.outcome(L, "janus: found the commit on %s" % c["branch"], lines)
     lock = gitx.git_path(wt, "index.lock")
     if os.path.exists(lock):
         try:
@@ -440,8 +432,8 @@ def _commit(environ, home, L, st, c, remaining):
                     "process was killed and left it. If no git command is running in that work "
                     "tree, delete the file, then choose Try again." % (lock, age))[:EXCERPT]
             _commit_failed(L, c, text)
-            return _out(L, "janus: a stale index lock blocks the commit", [text])
-        return _out(L, "janus: a git process holds the work tree's index (an earlier commit may "
+            return requests.outcome(L, "janus: a stale index lock blocks the commit", [text])
+        return requests.outcome(L, "janus: a git process holds the work tree's index (an earlier commit may "
                     "still be running); run `janus commit %s %s` again in a minute" % (
                         st["slug"], c["repo"]))
     # the message must be the one the approved diff card showed (9.3)
@@ -450,7 +442,7 @@ def _commit(environ, home, L, st, c, remaining):
     shown = ((st["cards"].get(gate) or {}).get("artifacts") or {}).get("message")
     if shown is None or store.file_sha(msg) != shown:
         L.transact(machine.message_changed)
-        return _out(L, "janus: the commit message is not the one the diff card showed; the diff "
+        return requests.outcome(L, "janus: the commit message is not the one the diff card showed; the diff "
                     "card is issued again, nothing committed")
     choice = st.get("park_choice")
     if choice == parks.RESTORE:  # the changed_since_evaluation card's answer
@@ -477,7 +469,7 @@ def _commit(environ, home, L, st, c, remaining):
         if not green:
             L.transact(lambda s: machine.commit_blocked(s, repo=c["repo"], reason="check_failed",
                                                         detail={"text": text}))
-            return _out(L, "janus: the checks failed on the changed tree; nothing committed")
+            return requests.outcome(L, "janus: the checks failed on the changed tree; nothing committed")
         base_tree = gitx.rev(wt, base + "^{tree}")
         rows = gitx.numstat(wt, c["objdir"], c["index"], base_tree, now)
         files, nlines = len(rows), sum(a + r for _, a, r in rows)
@@ -492,7 +484,7 @@ def _commit(environ, home, L, st, c, remaining):
                 files, nlines, caps["files"], caps["lines"])
             L.transact(lambda s: machine.commit_blocked(s, repo=c["repo"], reason="resize", detail={
                 "over_caps": True, "files": files, "lines": nlines, "text": text}))
-            return _out(L, "janus: the changed tree is over the small-fix caps; nothing committed")
+            return requests.outcome(L, "janus: the changed tree is over the small-fix caps; nothing committed")
         ev_tree = now
         lines.append("checks green on the changed tree; it is the evaluated tree now")
         if mine_now:  # 17.4: janus commits only in a checkout that holds nothing but the change
@@ -500,7 +492,7 @@ def _commit(environ, home, L, st, c, remaining):
                     "checkout that holds your own edits: commit the change yourself (`janus ship "
                     "%s` prints the message and the commands)." % (", ".join(named), st["slug"]))
             _commit_failed(L, c, text[:EXCERPT])
-            return _out(L, "janus: your paths are left out; the commit is yours", lines + [text])
+            return requests.outcome(L, "janus: your paths are left out; the commit is yours", lines + [text])
     # 2. the tree to commit is the evaluated tree
     now = stop.evaluated_tree(home, st, c)
     if now != ev_tree:
@@ -510,7 +502,7 @@ def _commit(environ, home, L, st, c, remaining):
         L.transact(lambda s: machine.commit_blocked(s, repo=c["repo"],
                                                     reason="changed_since_evaluation",
                                                     detail={"text": text, "paths": changed}))
-        return _out(L, "janus: the work tree is not the evaluated tree; nothing committed", lines)
+        return requests.outcome(L, "janus: the work tree is not the evaluated tree; nothing committed", lines)
     floor = min(MIN_COMMIT_S, commit_timeout(home, c["repo"]))
     _need(remaining, 60 + floor + KILL_GRACE_S, "staging and the commit")
     # 3. stage, in the work tree's own index. In place: nothing but the change (17.2):
@@ -522,7 +514,7 @@ def _commit(environ, home, L, st, c, remaining):
                     "change. Unstage them or commit them yourself, then choose Try again."
                     % ", ".join(staged[:8]))
             _commit_failed(L, c, text)
-            return _out(L, "janus: staged changes in your checkout; nothing committed", [text])
+            return requests.outcome(L, "janus: staged changes in your checkout; nothing committed", [text])
         mine = inplace.mine(home, st)
         if mine:
             try:
@@ -530,7 +522,7 @@ def _commit(environ, home, L, st, c, remaining):
             except gitx.GitError as e:
                 text = ("staging the change failed: %s" % e)[:EXCERPT]
                 _commit_failed(L, c, text)
-                return _out(L, "janus: could not stage the change; nothing committed", [text])
+                return requests.outcome(L, "janus: could not stage the change; nothing committed", [text])
     else:
         gitx.run(["add", "-A", "--", "."], wt, timeout=60)
     # the commit's time box is what is left after staging (add + commit + grace fit, 7.1)
@@ -550,13 +542,13 @@ def _commit(environ, home, L, st, c, remaining):
         excerpt = ("timed out after %d s\n" % timeout if timed_out else "") + output.strip()
         excerpt = (excerpt or "git commit exited %s" % code)[:EXCERPT]
         _commit_failed(L, c, excerpt)
-        return _out(L, "janus: the commit did not go through", [excerpt.splitlines()[0]])
+        return requests.outcome(L, "janus: the commit did not go through", [excerpt.splitlines()[0]])
     _record(environ, home, L, c, new, "janus", remaining, lines)
     who = gitx.config_get(wt, "user.name") or "your git identity"
     if c["remotes"] and L.view().state["stage"] != "done":  # done: the eval card says it
         lines.append("janus never pushes; when ready: git push -u %s %s" % (c["remotes"][0],
                                                                            c["branch"]))
-    return _out(L, "janus: committed %s as %s on %s" % (new[:12], who, c["branch"]), lines)
+    return requests.outcome(L, "janus: committed %s as %s on %s" % (new[:12], who, c["branch"]), lines)
 
 
 def _commit_failed(L, c, text):
@@ -603,8 +595,8 @@ def _verify(environ, home, L, st, remaining):
             s, repo=c["repo"], commit=tv["commit"], tree_matches=False, checks_green=green,
             tree=tv["tree"], detail={"text": text}, by=tv.get("by") or "operator"))
     except machine.Refused as e:
-        return _out(L, "janus: commit %s not recorded: %s" % (tv["commit"][:12], e))
-    return _out(L, "janus: checks on commit %s: %s" % (tv["commit"][:12], "green" if green else "red"))
+        return requests.outcome(L, "janus: commit %s not recorded: %s" % (tv["commit"][:12], e))
+    return requests.outcome(L, "janus: checks on commit %s: %s" % (tv["commit"][:12], "green" if green else "red"))
 
 
 # --- commit detection (UserPromptSubmit) ---------------------------------------------------
@@ -653,8 +645,7 @@ def ship_request(payload, ctx, args):
     lease, home, L = got
     st = L.view().state
     if st["park"] or st["stage"] not in ("diff_review", "ship_prep") or not st.get("evaluated"):
-        return Decision.deny("janus: nothing to ship yet (stage %s%s). Next: %s." % (
-            st["stage"], ", parked" if st["park"] else "", machine.next_action(st).text)), ""
+        return requests.refused_here(st, "ship yet"), ""
     st = prep(ctx.environ, home, L, ctx.remaining)
     c = stop.repo_context(home, st)
     path = message_path(home, st)
@@ -767,7 +758,7 @@ def _clean_repo(home, L, st, abandon, lines):
     c = stop.repo_context(home, st)
     wt, kept = c["worktree"], None
     # 1. the work tree (idempotent: absent is done)
-    if (wt / ".git").exists():
+    if gitx.is_work_tree(wt):
         try:
             gitx.worktree_remove(c["checkout"], wt, force=abandon)
         except gitx.GitError as e:
