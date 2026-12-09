@@ -1,0 +1,2 @@
+Parked at prepare: No recent successful fetch of the base.
+Last good fetch: 3h ago.

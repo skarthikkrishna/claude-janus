@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 122" width="720" height="122" role="img" aria-label="Three status lines: the builder is working; the diff card is waiting for an answer; the run is parked because the change is over the small-fix limit">
+  <!-- Terminal card. Text from tests/golden/render/status_lines.txt. -->
+  <style>
+    text { font: 500 11.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+  <rect x="0.5" y="0.5" width="719" height="121" rx="14" fill="#0a0a0b" stroke="#26262a"/>
+  <text x="24" y="40"><tspan fill="#d97757">janus</tspan><tspan fill="#c4c1ba"> fix · build · next: wait for the builder (f1.s0.t01.b1)</tspan><tspan fill="#8a8780">  |  status · stop</tspan></text>
+  <text x="24" y="66"><tspan fill="#d97757">janus</tspan><tspan fill="#c4c1ba"> fix · diff_review · next: answer the diff card</tspan><tspan fill="#8a8780">  |  set message: &lt;text&gt; · scope: &lt;text&gt; · stop</tspan></text>
+  <text x="24" y="92"><tspan fill="#d97757">janus</tspan><tspan fill="#c4c1ba"> fix · parked (resize) · next: answer the park card</tspan><tspan fill="#8a8780">  |  status</tspan></text>
+</svg>

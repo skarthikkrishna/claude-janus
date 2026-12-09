@@ -1,0 +1,2 @@
+app · github.com/acme/app · base main · service · set: role
+ops · no remote · base ? · infra  NEEDS `set base: <repo> <value>`

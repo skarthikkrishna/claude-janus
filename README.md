@@ -1,147 +1,99 @@
-<img src="assets/lockup.svg" alt="janus — stage-gated SDLC harness. The mark: two pipeline stages done, held at the gate; three dim until sign-off." width="430">
+<img src="assets/lockup.svg" alt="janus logo: a row of pipeline stages, two done and held at an orange gate, three dimmed until sign-off" width="430">
 
-Janus is a stage-gated SDLC harness for Claude Code. It runs feature work through a fixed pipeline — **requirements → design → build → verify → ship** — and enforces the gates between stages with deterministic shell hooks.
+Janus, named after the Roman god of transitions, is a Claude Code plugin I'm trying to build that moves agent-written changes through a fixed set of deterministic and cognitive gates that require operator review and control. The broader intent here is to have a harness that I can reliably lean on when trying to do agentic development.
 
-The name is inspired by the Roman god of beginnings, gates, transitions, and time — two faces looking opposite ways across one line. I thought it would be fitting here: the model on one side of the threshold doing the work, but gate-kept by the operator on the other holding the sign-off.
+## Motivation
 
-- **Sign-offs are operator-only.** Approval happens off your literal keystrokes (`approve <stage>`), applied by a hook before any model sees the prompt; a parked gate denies writes mechanically, so "the model decided to skip the gate" is not a failure mode.
-- **Rigor is chosen per feature.** Presets (`prototype` / `standard` / `strict`) set the gate policies — a throwaway UI spike and a payment path can run different rules in the same repo.
-- **Every stage leaves a legible trail** under `.janus/` in your repo: requirements, design decisions, a task ledger, a divergence log, and an append-only, hook-written audit log.
+I tried several agent harnesses before writing this one. They used more tokens than I wanted. The last one I used loaded about 11k tokens of instructions into every session.
 
-## Bootstrap
+They also didn't fit how I work. I think about changes at two sizes: a quick fix, and a feature I want designed before it's built. My work spans several repositories, and I want to decide when anything gets committed.
 
-You need Claude Code (plugin support preferred — copy mode below covers the rest), POSIX `sh`, and `jq` (hooks warn loudly and fail open without it).
+Some of the more robust harnesses had a heavier reliance on prose. And a model can talk itself out of a verbal instruction (as I saw time and again). I wanted gates that hooks and tools check, so approvals don't depend on the model.
+
+I was also curious how complex a harness like this gets when one person builds it.
+
+## Prior art
+
+I borrowed ideas from these projects:
+
+- [Spec Kit](https://github.com/github/spec-kit): one clarifying question at a time, and four ways a build can diverge from its spec.
+- [Squad](https://github.com/github/squad): approvals bound to a hash, and a reviewer who is never the author.
+- [AWS AI-DLC](https://github.com/awslabs/aidlc-workflows): an engine that returns one next step, and verification commands a person approves.
+- [Superpowers](https://github.com/obra/superpowers): one implementer per task, followed by a fresh reviewer.
+- [bmad-loop](https://github.com/bmad-code-org/bmad-loop): a task is done only when an event and passing checks say so.
+
+## Getting started
+
+### Install
+
+You need the following:
+
+| Requirement | Version |
+|---|---|
+| Claude Code | With plugin and hook support |
+| Python | 3.11 or later, standard library only |
+| git | 2.29 or later |
+| Operating system | Linux. Tested only under WSL2. |
+
+[universal-ctags](https://github.com/universal-ctags/ctags) is optional. The plugin installs nothing. On WSL2, keep your repositories on the Linux file system, not under `/mnt/c`.
+
+From a clone of this repository, run:
 
 ```sh
-git clone <this-repo> && cd <this-repo>
-./bootstrap.sh /path/to/your/project
+claude plugin marketplace add /path/to/claude-janus
+claude plugin install janus@claude-janus --scope user
+janus doctor
 ```
 
-`bootstrap.sh` is idempotent, uses no sudo, and writes only to the target project and (after a y/N confirm) your Claude Code user config. It picks a mode automatically:
+### Quickstart
 
-- **plugin** (preferred): registers this repo as marketplace `claude-janus`
-  and installs the plugin at user scope. Equivalent by hand:
-
-  ```sh
-  claude plugin marketplace add /path/to/this/repo
-  claude plugin install janus@claude-janus --scope user
-  ```
-
-- **copy** (fallback for environments without plugin install): copies the plugin into `<project>/.claude/skills/janus/`. Claude Code loads it — skills and hooks — only in a **trusted** workspace: accept the trust dialog at the project root, then run `/reload-plugins` (or restart) once, since plugins are scanned before trust is granted. Sessions in a never-trusted workspace (e.g. a fresh headless `claude -p`) skip project plugins silently; for those, load it per session with `claude --plugin-dir /path/to/this/repo`. Verify either way with `claude plugin list` (shows `janus@skills-dir`).
-
-Then, in a fresh Claude Code session at your project root:
+Start Claude Code in a repository, or in a folder that holds several. Then type:
 
 ```
-/janus:init my-feature standard
+/janus make greet return hello instead of hi
 ```
 
-Confirm the slug and preset — janus asks only for whatever you did not pass as arguments — and you are at the requirements stage. `/janus:status` at any time shows where you are and what is gated.
+Answer the cards as they appear:
 
-## First feature run
+1. On the register card, choose `Register these`.
+2. On the intake card, choose `Small fix`.
+3. On the setup card, review the proposed checks and choose `Approve`.
+4. On the diff card, choose `Approve and commit`.
 
-<img src="assets/pipeline.svg" alt="The pipeline: requirements held at its gate until you type approve requirements; design held until approve design; build exits when the ledger is done; verify and ship each held until you approve; then commit / PR." width="720">
+Type `status` to see where the change stands, or `stop` to end the run.
 
-*Build is the only ungated stage — its exit is the ledger, every box ticked. How strict the other gates are comes from your preset (see [Presets](#presets)); the `requirements` gate is always `confirm`.*
+## Workflow
 
-The one thing to internalize: **the pipeline pauses at gates until *you* type the approval.** The model cannot approve for you, and a paused pipeline is working as designed, not stuck.
+<img src="assets/feature-path.svg" alt="Feature workflow: spec, then the challenge and spec cards; one design, then the plan card; each slice builds its tasks through builder, checks, and judge, then close runs the acceptance checks and ratchets; the slice card opens the next slice or leads to the commit" width="720">
 
-1. `/janus:init my-feature standard` — creates `.janus/` state.
-2. `/janus:requirements` — the model interviews *you* (what must it do? how fast? for whom?), writing `requirements.md` as you answer. It pushes you to pick a small **core set** of FRs — the default is 3, but the size is yours to set, and "all five are core" is a legitimate answer — and parks the rest below the line. Scope decisions stay with you throughout: the model asks, it never answers its own scope questions.
-3. It presents the file and waits. Type **`approve requirements`** as a plain message, and a hook records your sign-off before any model sees it.
-4. `/janus:design` — produces `design.md` (architecture, decisions, a *requirements coverage* list saying how each requirement is addressed, and an impact map) plus `tasks.md`, an ordered checklist where every task has a `done-when`: a command whose output proves the task works. Every task is tagged with the requirement it `guards:`, and a task guarding a core requirement gets its check written as a small script in `scripts/checks/` — a file you can review, rather than prose. The first task is always a **walking skeleton**, the thinnest slice that builds and runs end-to-end, so toolchain failures surface at minute 5 instead of minute 40. Its check, `scripts/checks/t1.sh`, doubles as the one idempotent command that boots or refreshes the running instance from then on.
-5. Under `standard`, design now **parks**: the model can still edit docs and tests, but source writes are denied until you type `approve design`. If it seems idle, look at the banner — it names the gate it is waiting on.
-6. `/janus:build` — one task at a time: implement, run the done-when check, show the real PASS/FAIL output, tick the box. Each tick comes with a one-line eval card telling you what landed, what is now testable, and the exact probe command. Under `standard` the model then stops and you start the next task — task by task, or grant a batch ("run through T8").
-7. `/janus:verify` — runs the tests and produces an evidence block: actual command output against each requirement, never "should pass".
-8. `approve verify`, `/janus:ship`, `approve ship` — done.
+Orange bars are gates. Agents do the work between them. A gate waits for your answer on a card, or passes on criteria you approved earlier.
 
-Changed your mind after a sign-off? Edit the artifact — the next banner shows `⚠ amended since sign-off`, and re-typing `approve <stage>` re-signs it. See [Amending after sign-off](INSTRUCTIONS.md#amending-after-sign-off).
+- A **small fix** goes from the intake card to a builder, the repository's checks, and the diff card.
+- A **feature** gets a spec, one design, and one or more slices. A slice is a group of tasks in one repository.
+- If something fails, the run stops with a card of options.
 
-### The files janus writes
+The plugin keeps its state under `~/.janus`, never in your repository. It never pushes.
 
-```
-.janus/
-├── state.json          # machine state — hooks write it, models are denied
-├── .gitignore          # written at init: keeps per-checkout state out of merges
-├── surfaces.md         # ≤15 lines: your system's user-facing surfaces
-├── env.md              # boot prereqs (env vars, service commands) — travels with the repo
-└── my-feature/
-    ├── requirements.md # what to build (you approved it)
-    ├── design.md       # how + why, decisions, requirements coverage
-    ├── tasks.md        # the ledger: ordered tasks, each tagged guards: FRn/NFRn/—
-    ├── log.md          # one-line notes whenever reality diverged from plan
-    ├── handoff.md      # session snapshot for cheap /clear + restart
-    └── audit.log       # hook-written record of every write — not editable
-```
+## Evaluation
 
-Plus `scripts/checks/tN.sh` in your repo: the done-when checks of tasks that guard a core requirement, written at design time (parkAllow covers them). `t1.sh` is always among them — the walking skeleton's check lives as a file whatever it guards, because build, verify's demo mode, and you all reuse it as the boot/refresh command.
+The plugin checks the work at three points:
 
-### Reading the banner
+| When | What runs |
+|---|---|
+| Before any code is written | Each acceptance check runs on the untouched code. A check for new behavior must fail there. |
+| After each task | The approved checks, a file-ownership check, and a judge agent if the preset uses one |
+| When a slice closes | The acceptance checks, linters as ratchets over the whole change, and a table of requirements met |
 
-Every prompt carries a one-line state banner. It is how you (and the model) always know where the pipeline is without asking.
+A ratchet passes when a change adds no new finding, even if the repository already has some.
 
-<img src="assets/terminal-banner.svg" alt="Terminal: $ janus init my-feature standard → [janus] my-feature ▸ DESIGN ⏸ park — awaiting sign-off, operator: approve design" width="430">
+Each agent was calibrated on problems with known answers. The judge scored 20 of 20 in three runs. One live feature run went from the intake card to the commit in about 8 minutes, for 0.83 USD. [Benchmarks](BENCHMARKS.md) has the details.
 
-Four you'll actually see:
+## Documentation
 
-```
-[janus] my-feature ▸ BUILD (task 7/12) — one ledger task at a time · ⏱ 47m
-[janus] my-feature ▸ DESIGN ⏸ park (awaiting sign-off) — operator: approve design · ⏱ 12m
-[janus] my-feature ▸ BUILD (task 3/9) ⚠ design amended since sign-off — operator: approve design (re-sign) or revert · ⏱ 33m
-[janus] my-feature ▸ BUILD (tasks 9/9 done) — next: /janus:verify ⏸ handoff written — awaiting /clear (no new ledger tasks; operator may say continue) · ⏱ 58m
-```
-
-In order: healthy and working; paused for your keystroke; something changed after you approved it; and a session boundary in progress — snapshot written, waiting for your `/clear`. The trailing `⏱` is wall-clock since `init`. Whenever the banner asks for something, it names the exact thing to type.
-
-## Who decides what
-
-Everything you just walked through boils down to one contract. Each "you" row below is held in place by a hook or a hard stop in a skill, so none of it depends on the model remembering to ask.
-
-| Decision | Whose | Held by |
-|----------|-------|---------|
-| Stage sign-offs | **You** — `approve <stage>` | hook applies your literal keystroke; model writes to sign-offs are denied |
-| Scope: add, cut, defer | **You** | skills stop and ask; deferrals use a fixed ledger vocabulary downstream stages parse |
-| "The check is wrong, not my code" | **You**, for any task guarding a requirement | task blocks until your ack; verify fails an un-acked check correction |
-| Loosening a gate | **You** — `gates <stage>=<policy>` | the model may tighten freely; loosening only off your keystroke |
-| What the system's surfaces are | **You** | design shows `surfaces.md` and ends its turn before designing against it |
-| Starting the next build task (`standard`/`strict`) | **You** | build ends its turn after each ticked task |
-| Answering an open question in `handoff.md` | **You** | recorded questions are operator-owned; a batch grant never subsumes one — if it's arguable, the model asks |
-| Everything else — code, plumbing harness fixes, divergence from plan | The model | every write audited, every divergence logged, verify reconciles |
-
-## Commands
-
-| Command | What it does |
-|---------|--------------|
-| `/janus:init` | Initialize the pipeline for a feature (choose preset) |
-| `/janus:status` | Current state, gate table, enforcement mode, capabilities |
-| `/janus:requirements` | Structured FR/NFR/entities/API elicitation → `requirements.md` |
-| `/janus:design` | Architecture + decision log + task ledger → `design.md`, `tasks.md` |
-| `/janus:build` | Implement one ledger task at a time, with done-when evidence |
-| `/janus:verify` | Tests + end-to-end evidence against requirements (`demo`: boots the system for you to probe first, runs its own suite in the background) |
-| `/janus:ship` | Pre-flight for commit/PR: diff summary, log reconciliation |
-| `/janus:gates` | View or change gate policies (loosening is operator-only) |
-| `/janus:handoff` | Snapshot session context so `/clear` and model swaps are cheap |
-| `approve <stage>` | Operator-typed sign-off — the only way to satisfy park/confirm gates |
-
-## Presets
-
-| Stage | `prototype` | `standard` | `strict` |
-|--------------|-----------|----------|---------|
-| requirements | confirm | confirm | confirm |
-| design | remind | park | confirm |
-| verify | remind | park | confirm |
-| ship | park | park | confirm |
-
-Presets are per feature: a throwaway UI spike can run `prototype` while the payment path in the same repo runs `strict`. Artifact depth scales with the preset too — `prototype` requirements are ~10 lines, not a spec document.
-
-## Going deeper
-
-- **[INSTRUCTIONS.md](INSTRUCTIONS.md)** — the operating reference: gate semantics, amending after sign-off, how build stays paced to you, time-boxed sessions, parallel features via worktrees, what each hook enforces, degraded mode, and troubleshooting.
-- **[DESIGN.md](DESIGN.md)** — why it's built this way: the context-economics rationale (with the measured before/after that motivated it) and the known limits.
-
-## Hacking on janus, and feedback
-
-`tests/` holds the mechanical baseline — run `sh tests/rehearsal.sh` after touching anything in `hooks/scripts/`, and update the affected checks in the same commit (`tests/README.md` has the discipline). The most valuable bug report is a transcript where a guarantee didn't hold: a write that landed through a parked gate, a sign-off the model forged, a banner that lied.
+- [How it works](HOW-IT-WORKS.md) covers stages, cards, checks, and the state the plugin keeps.
+- [Benchmarks](BENCHMARKS.md) reports the most recent calibration and live run.
+- [Contributing](CONTRIBUTING.md) covers the test suite and code conventions.
 
 ## License
 
-MIT
+MIT. Created by Karthik Krishna Subramanian ([skarthikkrishna](https://github.com/skarthikkrishna)). See [LICENSE](LICENSE).

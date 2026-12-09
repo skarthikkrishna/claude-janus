@@ -1,0 +1,14 @@
+{
+  "name": "janus-probe-kit",
+  "description": "Janus probe kit, for the operator probe sitting (tests/probes/operator-sheet.md). Inert unless armed.",
+  "owner": {
+    "name": "Janus"
+  },
+  "plugins": [
+    {
+      "name": "probe",
+      "source": "./plugin",
+      "description": "Records every hook payload while armed by tests/probes/operator.sh start."
+    }
+  ]
+}

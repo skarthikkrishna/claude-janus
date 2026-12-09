@@ -1,0 +1,18 @@
+{
+  "id": "js-04-routes",
+  "lang": "js",
+  "summary": "Teach matchRoute in router.js about :name parameters.",
+  "requirements": {
+    "R1": "A pattern segment ':name' matches one non-empty path segment; matchRoute returns an object of the captured params ({} when the pattern has none).",
+    "R2": "The pattern and the path must have the same number of '/'-separated segments and equal literal segments, else matchRoute returns null (a trailing slash is an extra empty segment).",
+    "R3": "Captured values are URI-decoded with decodeURIComponent.",
+    "R4": "createRouter().find keeps returning the first added route that matches, with its params."
+  },
+  "owns": ["router.js"],
+  "new": ["test/params.test.js"],
+  "pointers": [{"path": "router.js", "lines": [1, 22], "why": "the router"}],
+  "checks": [{"id": "tests", "argv": ["node", "--test"]}],
+  "hidden": {"copy": {"hidden/zz_hidden.test.js": "test/zz_hidden.test.js"},
+             "argv": ["node", "--test", "test/zz_hidden.test.js"]},
+  "defect": {"breaks": "R3", "file": "router.js", "line": 11}
+}

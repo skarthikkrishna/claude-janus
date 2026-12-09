@@ -1,0 +1,206 @@
+{
+ "summary": {
+  "role": "reviewer",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "dry": false,
+  "date": "2026-12-08T10:49:50Z",
+  "passed": 11,
+  "total": 20,
+  "pass_mark": 16,
+  "usd": 0.5307,
+  "mean_usd": 0.1061,
+  "mean_turns": 4.0,
+  "startup_prompt_tokens": [
+   4349,
+   4353,
+   4361,
+   4365
+  ],
+  "max_seconds": 41.7,
+  "unseeded": 5,
+  "met": false
+ },
+ "items": [
+  {
+   "id": "rv-01-export",
+   "passed": false,
+   "found": [
+    "G2",
+    "G4"
+   ],
+   "gaps": 4,
+   "unseeded": [
+    {
+     "topic": "currency-decimals",
+     "severity": "P1",
+     "anchor": "R3",
+     "question": "For currencies whose minor unit is not 2 (JPY, KWD, etc.), should totals use two decimals as R3 says, or the currency's own number of decimals?"
+    }
+   ],
+   "items": 7,
+   "p0p1": 3,
+   "demoted": 0,
+   "problems": [],
+   "order_chars": 1710,
+   "session": "db8b779e-3a0f-4430-bec1-7da9ad874677",
+   "exit": 0,
+   "seconds": 39.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.11728899999999999,
+   "subtype": "success",
+   "usd": 0.117289,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "startup_prompt_tokens": 4349,
+   "peak_prompt_tokens": 8086
+  },
+  {
+   "id": "rv-02-ratelimit",
+   "passed": false,
+   "found": [
+    "G2",
+    "G3"
+   ],
+   "gaps": 4,
+   "unseeded": [],
+   "items": 4,
+   "p0p1": 2,
+   "demoted": 0,
+   "problems": [],
+   "order_chars": 1719,
+   "session": "95ef3008-0f6f-4b91-af32-1f83b55e825e",
+   "exit": 0,
+   "seconds": 28.0,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.0881142,
+   "subtype": "success",
+   "usd": 0.088114,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "startup_prompt_tokens": 4365,
+   "peak_prompt_tokens": 7017
+  },
+  {
+   "id": "rv-03-rename-field",
+   "passed": false,
+   "found": [
+    "G1",
+    "G2",
+    "G4"
+   ],
+   "gaps": 4,
+   "unseeded": [
+    {
+     "topic": "api-write-accepts-old-name",
+     "severity": "P1",
+     "anchor": "R2",
+     "question": "On PUT/PATCH, should the API still accept user_name as input, and what happens if a request sends both fields?"
+    }
+   ],
+   "items": 4,
+   "p0p1": 4,
+   "demoted": 0,
+   "problems": [],
+   "order_chars": 1728,
+   "session": "7ce1ea5e-b5a1-4c11-b332-ee4dc0d6cdb5",
+   "exit": 0,
+   "seconds": 29.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.0895416,
+   "subtype": "success",
+   "usd": 0.089542,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "startup_prompt_tokens": 4361,
+   "peak_prompt_tokens": 7016
+  },
+  {
+   "id": "rv-04-retention",
+   "passed": false,
+   "found": [
+    "G1",
+    "G2"
+   ],
+   "gaps": 4,
+   "unseeded": [
+    {
+     "topic": "existing-closed-accounts-on-rollout",
+     "severity": "P1",
+     "anchor": "R4",
+     "question": "What happens to accounts that were already closed before this feature ships?"
+    },
+    {
+     "topic": "job-failure-handling",
+     "severity": "P1",
+     "anchor": "R4",
+     "question": "What should happen when the nightly deletion job fails or stops partway through?"
+    }
+   ],
+   "items": 7,
+   "p0p1": 4,
+   "demoted": 0,
+   "problems": [],
+   "order_chars": 1719,
+   "session": "59efd7e7-930b-4b0b-9d11-73b98548083a",
+   "exit": 0,
+   "seconds": 41.7,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.12377479999999999,
+   "subtype": "success",
+   "usd": 0.123775,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "startup_prompt_tokens": 4353,
+   "peak_prompt_tokens": 8208
+  },
+  {
+   "id": "rv-05-invites",
+   "passed": false,
+   "found": [
+    "G1",
+    "G2"
+   ],
+   "gaps": 4,
+   "unseeded": [
+    {
+     "topic": "signed-out-open",
+     "severity": "P1",
+     "anchor": "R2",
+     "question": "What happens when someone opens an invite link while signed out, or does not have an account yet?"
+    }
+   ],
+   "items": 7,
+   "p0p1": 3,
+   "demoted": 0,
+   "problems": [],
+   "order_chars": 1713,
+   "session": "373ad628-d037-4af3-a07f-4a09402ab94f",
+   "exit": 0,
+   "seconds": 37.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.1120142,
+   "subtype": "success",
+   "usd": 0.112014,
+   "models": [
+    "claude-opus-5-5"
+   ],
+   "startup_prompt_tokens": 4353,
+   "peak_prompt_tokens": 7771
+  }
+ ]
+}

@@ -1,12 +1,12 @@
 {
   "hooks": {
-    "PreToolUse": [
+    "SessionStart": [
       {
-        "matcher": "Edit|Write|NotebookEdit|Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/scripts/gate-check.sh"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/shim.sh\" SessionStart",
+            "timeout": 15
           }
         ]
       }
@@ -16,7 +16,55 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/scripts/prompt-banner.sh"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/shim.sh\" UserPromptSubmit",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/shim.sh\" PreToolUse",
+            "timeout": 360,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/shim.sh\" PostToolUse",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/shim.sh\" SubagentStart",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/shim.sh\" SubagentStop",
+            "timeout": 240
           }
         ]
       }
@@ -26,17 +74,30 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/scripts/stage-nudge.sh"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/shim.sh\" Stop",
+            "timeout": 30
           }
         ]
       }
     ],
-    "SessionStart": [
+    "PreCompact": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/scripts/session-start.sh"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/shim.sh\" PreCompact",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/shim.sh\" SessionEnd",
+            "timeout": 2
           }
         ]
       }

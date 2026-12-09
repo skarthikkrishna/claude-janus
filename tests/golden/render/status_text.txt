@@ -1,0 +1,6 @@
+fix (f1)  stage diff_review
+  next: send any prompt to see the diff card again
+  verbs: set message: <text> · scope: <text> · stop
+other (f2)  stage prepare
+  next: run `janus prepare other`
+  verbs: status · stop

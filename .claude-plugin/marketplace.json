@@ -1,14 +1,14 @@
 {
   "name": "claude-janus",
-  "description": "Marketplace for the janus stage-gated SDLC harness plugin.",
+  "description": "Marketplace for the janus harness plugin.",
   "owner": {
-    "name": "Janus"
+    "name": "Karthik Krishna Subramanian"
   },
   "plugins": [
     {
       "name": "janus",
       "source": "./",
-      "description": "Stage-gated SDLC harness: deterministic hook-enforced gates, operator-only sign-offs, and a legible per-feature record of requirements, design decisions, and verification evidence."
+      "description": "Hook-enforced harness for agent-built software changes: gates you approve on cards, your intent turned into checks, and state kept outside your repositories."
     }
   ]
 }

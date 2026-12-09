@@ -1,0 +1,19 @@
+{
+  "id": "js-03-retry",
+  "lang": "js",
+  "summary": "Add an async retry helper to async.js.",
+  "requirements": {
+    "R1": "Export async retry(fn, options): calls fn(attempt) with attempt numbered from 1 and resolves with the first value fn resolves to.",
+    "R2": "options.attempts (default 3) is the most calls made; after the last failure retry rejects with that last error.",
+    "R3": "Between attempts it waits options.delayMs (default 100), multiplied by options.factor (default 2) after each wait.",
+    "R4": "options.shouldRetry(err) (default: always true) returning false rejects at once with that error.",
+    "R5": "attempts that is not a positive integer rejects with a RangeError before fn is called."
+  },
+  "owns": ["async.js"],
+  "new": ["test/retry.test.js"],
+  "pointers": [{"path": "async.js", "lines": [1, 15], "why": "the module to extend; reuse sleep"}],
+  "checks": [{"id": "tests", "argv": ["node", "--test"]}],
+  "hidden": {"copy": {"hidden/zz_hidden.test.js": "test/zz_hidden.test.js"},
+             "argv": ["node", "--test", "test/zz_hidden.test.js"]},
+  "defect": {"breaks": "R2", "file": "async.js", "line": 24}
+}

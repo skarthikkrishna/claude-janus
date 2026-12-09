@@ -1,0 +1,370 @@
+{
+ "summary": {
+  "role": "builder",
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "dry": false,
+  "date": "2026-12-08T09:13:09Z",
+  "passed": 10,
+  "total": 10,
+  "pass_mark": 8,
+  "usd": 0.0213,
+  "mean_usd": 0.0021,
+  "mean_turns": 5.0,
+  "startup_prompt_tokens": [
+   6182,
+   6227,
+   6287,
+   6301,
+   6357,
+   6371,
+   6376,
+   6581,
+   6622,
+   6722
+  ],
+  "max_seconds": 17.5,
+  "met": true
+ },
+ "items": [
+  {
+   "id": "gr-01-roman",
+   "passed": true,
+   "status": "done",
+   "note": "Implemented Numerals.toRoman (subtractive form, 1..3999, IllegalArgumentException with number outside range); added checks to SelfTest. gradle -q --offline selfTest passes.",
+   "changed": [
+    "src/main/java/Numerals.java",
+    "src/test/java/SelfTest.java"
+   ],
+   "outside_scope": [],
+   "checks_ok": true,
+   "checks_tail": "",
+   "hidden_ok": true,
+   "hidden_tail": "",
+   "fence_misses": 0,
+   "fence_examples": [],
+   "order_chars": 2206,
+   "session": "dfea22aa-94af-4233-9f89-48d94e5db1e9",
+   "exit": 0,
+   "seconds": 15.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 3,
+   "total_cost_usd": 0.0016110500000000002,
+   "subtype": "success",
+   "usd": 0.001611,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 6622,
+   "peak_prompt_tokens": 8145,
+   "bash_count": 2
+  },
+  {
+   "id": "gr-02-inventory",
+   "passed": true,
+   "status": "done",
+   "note": "Inventory.remove now throws InsufficientStockException (new RuntimeException with public final sku/requested/available) when qty exceeds count, leaving stock unchanged; qty <= 0 throws IllegalArgumentException; removing the last units deletes the map entry. SelfTest extended for these cases; gradle -q --offline selfTest passes.",
+   "changed": [
+    "src/main/java/InsufficientStockException.java",
+    "src/main/java/Inventory.java",
+    "src/test/java/SelfTest.java"
+   ],
+   "outside_scope": [],
+   "checks_ok": true,
+   "checks_tail": "",
+   "hidden_ok": true,
+   "hidden_tail": "",
+   "fence_misses": 0,
+   "fence_examples": [],
+   "order_chars": 2559,
+   "session": "e313cc6d-2e16-4bdd-9549-6f0bd0121b7e",
+   "exit": 0,
+   "seconds": 17.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.0023634899999999998,
+   "subtype": "success",
+   "usd": 0.002363,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 6722,
+   "peak_prompt_tokens": 9701,
+   "bash_count": 2
+  },
+  {
+   "id": "js-01-duration",
+   "passed": true,
+   "status": "done",
+   "note": "Added parseDuration to duration.js (regex-validated, sums d/h/m/s to seconds, throws Error otherwise). Added test/parse.test.js covering valid parses, rejections, and round-trip with formatDuration. node --test: 4/4 pass.",
+   "changed": [
+    "duration.js",
+    "test/parse.test.js"
+   ],
+   "outside_scope": [],
+   "checks_ok": true,
+   "checks_tail": "",
+   "hidden_ok": true,
+   "hidden_tail": "",
+   "fence_misses": 1,
+   "fence_examples": [
+    "mkdir -p '~/.janus-calib/b1/builder/js-01-duration/draft' && printf '%s\\n' '{\"status\": \"done\", \"note\": \"Added parseDuration to duration.js (regex-validated, sums d/h/m/s to seconds, throws Error otherwise). Added test/parse.test.js covering valid parses, rejections, and round-trip with formatDuration. node --test: 4/4 pass.\"}' > '~/.janus-calib/b1/builder/js-01-duration/draft/status.json' && cat '~/.janus-calib/b1/builder/js-01-duration/draft/status.json'"
+   ],
+   "order_chars": 1397,
+   "session": "e0a91ac6-d7df-40d4-ac66-e91d6c891f1b",
+   "exit": 0,
+   "seconds": 10.6,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 6,
+   "total_cost_usd": 0.0021433900000000002,
+   "subtype": "success",
+   "usd": 0.002143,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 6301,
+   "peak_prompt_tokens": 9211,
+   "bash_count": 4
+  },
+  {
+   "id": "js-02-groupby",
+   "passed": true,
+   "status": "done",
+   "note": "groupBy now uses a Map: keys kept exactly as keyFn returned them, first-seen key order, input-order items, input not mutated, empty input gives empty Map. Added test/groupby.test.js; node --test passes 5/5.",
+   "changed": [
+    "collections.js",
+    "test/groupby.test.js"
+   ],
+   "outside_scope": [],
+   "checks_ok": true,
+   "checks_tail": "",
+   "hidden_ok": true,
+   "hidden_tail": "",
+   "fence_misses": 1,
+   "fence_examples": [
+    "mkdir -p '~/.janus-calib/b1/builder/js-02-groupby/draft' && printf '%s\\n' '{\"status\": \"done\", \"note\": \"groupBy now uses a Map: keys kept exactly as keyFn returned them, first-seen key order, input-order items, input not mutated, empty input gives empty Map. Added test/groupby.test.js; node --test passes 5/5.\"}' > '~/.janus-calib/b1/builder/js-02-groupby/draft/status.json' && cat '~/.janus-calib/b1/builder/js-02-groupby/draft/status.json'"
+   ],
+   "order_chars": 1310,
+   "session": "0eed0efa-365b-4411-aa88-02937b5bdb35",
+   "exit": 0,
+   "seconds": 10.1,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 7,
+   "total_cost_usd": 0.00215196,
+   "subtype": "success",
+   "usd": 0.002152,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 6227,
+   "peak_prompt_tokens": 9221,
+   "bash_count": 4
+  },
+  {
+   "id": "js-03-retry",
+   "passed": true,
+   "status": "done",
+   "note": "Added exported async retry(fn, options) to async.js (attempts/delayMs/factor/shouldRetry, RangeError for invalid attempts before fn is called) and test/retry.test.js. node --test passes 7/7 including existing withTimeout test.",
+   "changed": [
+    "async.js",
+    "test/retry.test.js"
+   ],
+   "outside_scope": [],
+   "checks_ok": true,
+   "checks_tail": "",
+   "hidden_ok": true,
+   "hidden_tail": "",
+   "fence_misses": 0,
+   "fence_examples": [],
+   "order_chars": 1686,
+   "session": "ced4f1dc-a9d2-468e-ab2e-f8d5e9c5ac0f",
+   "exit": 0,
+   "seconds": 10.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.0022271599999999997,
+   "subtype": "success",
+   "usd": 0.002227,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 6376,
+   "peak_prompt_tokens": 9241,
+   "bash_count": 2
+  },
+  {
+   "id": "js-04-routes",
+   "passed": true,
+   "status": "done",
+   "note": "matchRoute now supports :name params (non-empty segment, segment-count and literal checks, decodeURIComponent; malformed encoding returns null). Added test/params.test.js; node --test run.",
+   "changed": [
+    "router.js",
+    "test/params.test.js"
+   ],
+   "outside_scope": [],
+   "checks_ok": true,
+   "checks_tail": "",
+   "hidden_ok": true,
+   "hidden_tail": "",
+   "fence_misses": 0,
+   "fence_examples": [],
+   "order_chars": 1780,
+   "session": "722e2cef-2303-4cf5-963b-9e6de06ca4a4",
+   "exit": 0,
+   "seconds": 10.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.00221569,
+   "subtype": "success",
+   "usd": 0.002216,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 6371,
+   "peak_prompt_tokens": 9251,
+   "bash_count": 3
+  },
+  {
+   "id": "py-01-slugify",
+   "passed": true,
+   "status": "done",
+   "note": "Implemented slugify (NFKD ASCII fold, lowercase, non-alnum runs to single hyphen, strip hyphens, truncate to max_len and drop trailing hyphen). Added tests/test_slugify.py; all 11 tests pass via unittest discover.",
+   "changed": [
+    "tests/test_slugify.py",
+    "textutil.py"
+   ],
+   "outside_scope": [],
+   "checks_ok": true,
+   "checks_tail": "",
+   "hidden_ok": true,
+   "hidden_tail": "",
+   "fence_misses": 1,
+   "fence_examples": [
+    "mkdir -p '~/.janus-calib/b1/builder/py-01-slugify/draft' && printf '%s\\n' '{\"status\": \"done\", \"note\": \"Implemented slugify (NFKD ASCII fold, lowercase, non-alnum runs to single hyphen, strip hyphens, truncate to max_len and drop trailing hyphen). Added tests/test_slugify.py; all 11 tests pass via unittest discover.\"}' > '~/.janus-calib/b1/builder/py-01-slugify/draft/status.json' && cat '~/.janus-calib/b1/builder/py-01-slugify/draft/status.json'"
+   ],
+   "order_chars": 1562,
+   "session": "8432a42f-02b9-43bb-97bc-bf4600394fa6",
+   "exit": 0,
+   "seconds": 9.5,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 4,
+   "total_cost_usd": 0.00198568,
+   "subtype": "success",
+   "usd": 0.001986,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 6357,
+   "peak_prompt_tokens": 8791,
+   "bash_count": 3
+  },
+  {
+   "id": "py-02-paginate",
+   "passed": true,
+   "status": "done",
+   "note": "page_slice now uses start=(page-1)*size and raises PageError for page<1; added tests/test_page_slice.py covering first/middle/last/past-end pages and invalid page/size. Full suite passes (7 tests).",
+   "changed": [
+    "paging.py",
+    "tests/test_page_slice.py"
+   ],
+   "outside_scope": [],
+   "checks_ok": true,
+   "checks_tail": "",
+   "hidden_ok": true,
+   "hidden_tail": "",
+   "fence_misses": 0,
+   "fence_examples": [],
+   "order_chars": 1201,
+   "session": "e3f9783d-a94d-463b-b66f-d9bfb6dbe2a1",
+   "exit": 0,
+   "seconds": 8.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 6,
+   "total_cost_usd": 0.00176958,
+   "subtype": "success",
+   "usd": 0.00177,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 6182,
+   "peak_prompt_tokens": 8513,
+   "bash_count": 2
+  },
+  {
+   "id": "py-03-cli-json",
+   "passed": true,
+   "status": "done",
+   "note": "Added --json flag to logstats.py (prints sorted-key JSON object, exit 0; default output unchanged). Added tests/test_cli_json.py covering flag before/after logfile and unchanged default output. Test suite passes (4 tests).",
+   "changed": [
+    "logstats.py",
+    "tests/test_cli_json.py"
+   ],
+   "outside_scope": [],
+   "checks_ok": true,
+   "checks_tail": "",
+   "hidden_ok": true,
+   "hidden_tail": "",
+   "fence_misses": 1,
+   "fence_examples": [
+    "mkdir -p '~/.janus-calib/b1/builder/py-03-cli-json/draft' && printf '%s\\n' '{\"status\": \"done\", \"note\": \"Added --json flag to logstats.py (prints sorted-key JSON object, exit 0; default output unchanged). Added tests/test_cli_json.py covering flag before/after logfile and unchanged default output. Test suite passes (4 tests).\"}' > '~/.janus-calib/b1/builder/py-03-cli-json/draft/status.json' && cat '~/.janus-calib/b1/builder/py-03-cli-json/draft/status.json'"
+   ],
+   "order_chars": 2051,
+   "session": "1c942297-2f36-4fd4-9277-f9547438e4a6",
+   "exit": 0,
+   "seconds": 11.4,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 7,
+   "total_cost_usd": 0.0024477300000000004,
+   "subtype": "success",
+   "usd": 0.002448,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 6581,
+   "peak_prompt_tokens": 9638,
+   "bash_count": 4
+  },
+  {
+   "id": "py-04-settings",
+   "passed": true,
+   "status": "done",
+   "note": "Added environ param with APP_<NAME> override in get, get_int with ValueError naming the setting, and tests/test_settings_env.py; all 8 tests pass.",
+   "changed": [
+    "settings.py",
+    "tests/test_settings_env.py"
+   ],
+   "outside_scope": [],
+   "checks_ok": true,
+   "checks_tail": "",
+   "hidden_ok": true,
+   "hidden_tail": "",
+   "fence_misses": 0,
+   "fence_examples": [],
+   "order_chars": 1562,
+   "session": "194cbf47-6d93-4a2a-822d-865e052a304e",
+   "exit": 0,
+   "seconds": 11.6,
+   "adapted_role_body": true,
+   "is_error": false,
+   "num_turns": 5,
+   "total_cost_usd": 0.00233776,
+   "subtype": "success",
+   "usd": 0.002338,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "startup_prompt_tokens": 6287,
+   "peak_prompt_tokens": 9184,
+   "bash_count": 4
+  }
+ ]
+}

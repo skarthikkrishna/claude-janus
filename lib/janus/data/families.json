@@ -1,0 +1,5 @@
+{
+  "note": "Characters per token by model family, used to turn token budgets into character budgets until a model profile measures its own factor (spec 8.3, 15). Estimates, kept low so a budget errs on the small side.",
+  "checked_on": "2026-12-08",
+  "chars_per_token": {"haiku": 3.5, "sonnet": 3.5, "opus": 3.5, "default": 3.0}
+}

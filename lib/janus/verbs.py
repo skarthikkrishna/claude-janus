@@ -1,0 +1,200 @@
+"""Typed verbs in a bound session (spec 7.4, 7.5, 7.6).
+
+Whole message, exact grammar, no prefix matching. Read-only verbs (`status`,
+`why <id>`) and `stop` act at once. `go`, `scope: <text>`, `undo <id>`, `defer <id>`,
+`refresh knowledge` and `/janus leave` raise a confirm card: a hook cannot tell a typed prompt from a
+scheduled one (the transcript row that would say so is not written until after the
+hook runs, on every surface probed), so the card is the commitment, and only the
+operator can answer a card the hook showed. For the same reason typed `approve
+<gate>` is refused. `set` is staging (intake.handle_set): the staged value is
+shown back on, and committed by, the card that consumes it.
+"""
+import os
+import re
+
+from janus import cards, doctor, intake, machine, paths, render, session, tasks
+from janus.hook.decision import Decision
+
+READ_ONLY = ("status", "why")
+CONFIRM_GATE = "verb"
+CONFIRM_LABELS = ("Yes, do it", "No")
+ID = r"[A-Za-z0-9_.-]{1,40}"
+GRAMMAR = [
+    ("status", re.compile(r"status")),
+    ("why", re.compile(rf"why ({ID})")),
+    ("stop", re.compile(r"stop")),
+    ("go", re.compile(r"go")),
+    # short enough that the confirm card shows all of it (900 characters a question)
+    ("scope", re.compile(r"scope: (\S.{0,599})", re.S)),
+    ("undo", re.compile(r"undo (d\d{1,6})")),
+    ("defer", re.compile(r"defer (d\d{1,6})")),
+    ("approve", re.compile(r"approve ([a-z_]{1,20})")),
+    ("refresh", re.compile(r"refresh knowledge")),  # 13.4: re-derive the knowledge cards
+]
+
+
+def parse(prompt):
+    """(verb, argument or None) for a whole-message verb, else None."""
+    text = (prompt or "").strip()
+    for verb, rx in GRAMMAR:
+        m = rx.fullmatch(text)
+        if m:
+            return verb, (m.group(1).strip() if m.groups() else None)
+    return None
+
+
+def handle(environ, lease, payload):
+    """Returns a hook Decision for a verb prompt, or None if the prompt is not one."""
+    parsed = parse(payload.get("prompt"))
+    if parsed is None:
+        return None
+    verb, arg = parsed
+    sid = payload.get("session_id")
+    prompt = (payload.get("prompt") or "").strip()
+    if not lease.get("feature"):
+        if verb in READ_ONLY:
+            return Decision.block("janus: no feature is bound; type /janus <what to change>.")
+        return None
+    home = session.home_of(lease, environ)
+    L = machine.feature_ledger(home, lease["feature"], session=sid)
+    st = L.view().state
+
+    def show(text):
+        d = Decision.block(text)
+        d.suppress = True
+        return d
+
+    if verb == "status":
+        return show(status_text(st))
+    if verb == "why":
+        return show(why_text(st, arg))
+    if verb == "stop":
+        try:
+            L.transact(lambda s: machine.stop_grant(s))
+        except machine.Refused as e:
+            return show(f"janus: stop: {e}")
+        except Exception as e:  # noqa: BLE001 - fail-safe: say plainly that nothing was parked
+            return show(f"janus: stop was NOT applied ({type(e).__name__}); type stop again.")
+        return show("janus: stopped; the feature is parked (operator_stop). Resume it on its card.")
+    if verb == "approve":
+        return show("janus: typed approve is off: only an answer on a card approves.")
+    if verb == "go" and (st.get("grant") or {}).get("kind") != "stepwise":
+        return show("janus: go: no stepwise grant is running.")
+    if prompt.startswith("<"):  # a platform-wrapped prompt raises nothing
+        return show(f"janus: ignored a {verb} from a platform message.")
+    return show(raise_confirm(L, verb, arg))
+
+
+CONFIRM_TEXT = {
+    "go": "Authorise the next task of the stepwise grant?",
+    "scope": "Change the scope to: %s\nThis ends the current grant, re-opens the spec and asks the "
+             "planner for a delta. Go ahead?",
+    "undo": "Undo decision %s? Its topic re-opens. Tasks not yet built that consume it wait for a "
+            "new ruling; finished ones are named as stale on the slice card.",
+    "defer": "Defer decision %s? Its topic stays open and blocks the tasks that consume it.",
+    "leave": "Leave janus in this session? Nothing will be enforced here until you type /janus again.",
+    "refresh": "Re-derive the knowledge cards? The cartographer runs before the next design; "
+               "until then, lines whose citations no longer match stay withheld.",
+}
+
+
+def raise_confirm(L, verb, arg):
+    text = CONFIRM_TEXT[verb] % arg if "%s" in CONFIRM_TEXT[verb] else CONFIRM_TEXT[verb]
+    try:
+        L.transact(lambda s: machine.issue_card(s, CONFIRM_GATE, kind="confirm",
+                                                labels=CONFIRM_LABELS,
+                                                detail={"verb": verb, "arg": arg, "text": text}))
+    except machine.Refused as e:
+        return f"janus: {verb}: {e}"
+    return f"janus: {verb} needs your confirmation on a card; the session will show it."
+
+
+def on_confirm(environ, home, lease, option, answers, sid, rec):
+    """The verb confirm card's answer (cards.GATES): do what the confirmed verb says."""
+    if option != CONFIRM_LABELS[0]:
+        return "not done"
+    d = rec.get("detail") or {}
+    verb, arg = d.get("verb"), d.get("arg")
+    if verb == "leave":
+        return leave(environ, home, lease, sid)
+    if verb == "set":  # the confirmed `set` line (7.5)
+        return intake.apply_set(environ, lease, sid, arg)
+    L = machine.feature_ledger(home, lease["feature"], session=sid)
+    try:
+        if verb == "go":
+            L.transact(lambda s: machine.go(s))
+        elif verb == "scope":
+            L.transact(lambda s: machine.scope_change(s, arg))
+        elif verb == "undo":  # consumers read inside the lock (no race with a new design)
+            L.transact(lambda s: machine.undo_decision(s, arg, consumers_of(home, s, next(
+                (r.get("topic") for r in s.get("rulings") or [] if r.get("id") == arg), None))))
+        elif verb == "defer":
+            L.transact(lambda s: machine.defer_decision(s, arg))
+        elif verb == "refresh":
+            L.transact(lambda s: machine.request_knowledge_refresh(s))
+    except machine.Refused as e:
+        return f"{verb} refused: {e}"
+    return f"{verb} done"
+
+
+def consumers_of(home, st, topic):
+    return [t["id"] for t in tasks.rows(home, st) if topic in (t.get("consumes_topics") or [])]
+
+
+def leave_request(environ, lease, sid):
+    """`/janus leave` (7.6): refused while an order is live; else a confirm card."""
+    if not lease.get("feature"):  # still a card: a scheduled `/janus leave` is bare text
+        home = session.home_of(lease, environ)
+        try:
+            cards.issue_generic(home, CONFIRM_GATE, "confirm", CONFIRM_LABELS,
+                                {"verb": "leave", "arg": None, "text": CONFIRM_TEXT["leave"]},
+                                session=sid)
+        except machine.Refused as e:
+            return f"leave: {e}"
+        return "leave needs your confirmation on a card; the session will show it."
+    home = session.home_of(lease, environ)
+    L = machine.feature_ledger(home, lease["feature"], session=sid)
+    st = L.view().state
+    if machine.live_orders(st):
+        return f"refused: an order is running ({machine.live_orders(st)[0]}); wait for it or type stop"
+    if st.get("workflow"):  # 7.6: a grant's workflow is running
+        return "refused: a grant's workflow is running; type stop first"
+    return raise_confirm(L, "leave", None)
+
+
+def leave(environ, home, lease, sid):
+    if lease.get("feature") and machine.live_orders(machine.feature_ledger(home, lease["feature"], session=sid).view().state):
+        return "refused: an order is running"  # 7.6: refused while an order is released
+    return _remove_lease(environ, sid)
+
+
+def _remove_lease(environ, sid):
+    removed = False
+    for d in doctor.plugin_data_dirs(environ):
+        p = os.path.join(os.fspath(d.path), "sessions", f"{paths.check_session(sid)}.json")
+        if os.path.exists(p):
+            os.unlink(p)
+            removed = True
+    return "left; this session is no longer bound" if removed else "no lease to remove"
+
+
+# --- read-only text -------------------------------------------------------------------
+
+def status_text(st):
+    """The typed `status` verb: the same line the status channel shows (7.5)."""
+    return render.status_line(st, machine.next_action(st).text)
+
+
+def why_text(st, ident):
+    for r in st.get("rulings") or []:
+        if r.get("id") == ident:
+            flags = [f for f in ("undone", "deferred") if r.get(f)]
+            if r.get("superseded_by"):
+                flags.append("superseded by {}".format(r["superseded_by"]))
+            return "janus: {}: topic {}, ruled {!r} ({}){}. {}".format(
+                ident, r.get("topic"), r.get("answer"), r.get("origin"),
+                (" [" + ", ".join(flags) + "]") if flags else "", (r.get("question") or "")[:300])
+    o = st["orders"].get(ident)
+    if o:
+        return "janus: order {}: {}, {}.".format(ident, o.get("kind") or "builder", o.get("status"))
+    return f"janus: nothing is called {ident} here."

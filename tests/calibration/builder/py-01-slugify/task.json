@@ -1,0 +1,17 @@
+{
+  "id": "py-01-slugify",
+  "lang": "python",
+  "summary": "Implement slugify(text, max_len=60) in textutil.py.",
+  "requirements": {
+    "R1": "slugify lowercases and replaces every run of characters outside a-z and 0-9 with a single hyphen, with no leading or trailing hyphen.",
+    "R2": "Accented letters are folded to ASCII (NFKD, then drop non-ASCII), so 'Crème' becomes 'creme'; characters with no ASCII form are dropped.",
+    "R3": "The result is at most max_len characters; when cutting, drop any hyphen left at the end."
+  },
+  "owns": ["textutil.py"],
+  "new": ["tests/test_slugify.py"],
+  "pointers": [{"path": "textutil.py", "lines": [1, 17], "why": "the stub to implement"}],
+  "checks": [{"id": "tests", "argv": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]}],
+  "hidden": {"copy": {"hidden/test_zz_hidden.py": "tests/test_zz_hidden.py"},
+             "argv": ["python3", "-m", "unittest", "tests.test_zz_hidden"]},
+  "defect": {"breaks": "R3", "file": "textutil.py", "line": 16}
+}
