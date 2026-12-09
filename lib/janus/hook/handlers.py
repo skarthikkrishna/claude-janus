@@ -7,7 +7,10 @@ state-home rule, card display and request verbs. PostToolUse captures card
 answers. SubagentStop runs the stop pipeline. Stop meters the main session and
 keeps it moving while the next action is its own. SessionStart rehydrates a
 resumed session from the ledger."""
-from janus import fences, paths, requests, session
+import json
+import os
+from janus import cards, conductor, fences, hostos, intake, ledger, machine, mainguard, meter, \
+    paths, render, requests, session, ship, stop, store, verbs
 from janus.hook.decision import Decision
 
 
@@ -27,7 +30,6 @@ def user_prompt_submit(payload, ctx):
     if text.strip() == "leave":  # 7.6: a confirm card, refused while an order is live
         lease = _lease(payload, ctx)
         if lease and lease.get("state") == "active":
-            from janus import verbs
             msg = verbs.leave_request(ctx.environ, lease, payload.get("session_id"))
         else:
             msg = "this session holds no active janus lease; nothing to leave"
@@ -36,13 +38,11 @@ def user_prompt_submit(payload, ctx):
         return d
     sid = paths.check_session(payload.get("session_id"))
     b = session.bind(ctx.environ, sid, text, cwd=payload.get("cwd"))
-    from janus import intake, render
     nxt = intake.next_for(ctx.environ, b.lease).text if b.lease.get("state") == "active" \
         else "stop; this session is read-only"
     line = "janus: %s · next: %s" % (b.message, nxt)
     if b.lease.get("state") == "active" and b.lease.get("workspace"):
         try:  # 15: the conductor's profile is created at bind (it is never spawned)
-            from janus import conductor
             home = session.home_of(b.lease, ctx.environ)
             if home.workspace_json.exists():
                 conductor.profile(home)
@@ -58,7 +58,6 @@ def user_prompt_submit(payload, ctx):
 
 
 def _feature_state(ctx, lease):
-    from janus import machine
     return machine.feature_ledger(session.home_of(lease, ctx.environ), lease["feature"]).view().state
 
 
@@ -69,13 +68,11 @@ def _bound_prompt(payload, ctx):
     lease = _lease(payload, ctx)
     if not lease or lease.get("state") != "active":
         return Decision()
-    from janus import cards, intake, render
     sid = payload.get("session_id")
     prompt = (payload.get("prompt") or "").strip()
     said = None
     if prompt.startswith("<task-notification>") and lease.get("feature"):
         _workflow_may_have_ended(ctx, lease, sid)
-    from janus import verbs  # 7.5: whole-message verbs; a verb
     # takes precedence over staging a note (type a longer sentence to say "stop" as a note)
     if verbs.parse(prompt) is not None:
         if verbs.parse(prompt)[0] != "stop":
@@ -84,7 +81,6 @@ def _bound_prompt(payload, ctx):
         if routed is not None:
             return routed
     if not prompt.startswith("<"):  # platform-wrapped prompts stage and re-ask nothing
-        from janus import ship
         seen = ship.detect(ctx.environ, lease, sid) or \
             ship.release_check(ctx.environ, lease, sid)  # 17.4; 6.2 provider released
         said = intake.handle_set(ctx.environ, lease, sid, prompt) or \
@@ -109,7 +105,6 @@ def _workflow_may_have_ended(ctx, lease, sid):
     notification. Whatever it says, janus forgets the run; if work remains, `janus
     next` offers the workflow again with args rebuilt from the ledger (restart, not
     resume). A notification for something else costs one re-offer at most."""
-    from janus import ledger, machine
     L = machine.feature_ledger(session.home_of(lease, ctx.environ), lease["feature"], session=sid)
     try:
         L.transact(lambda s: [ledger.event("workflow_finished", {"grant": s.get("workflow")})]
@@ -122,7 +117,6 @@ def _rotation(ctx, lease, payload):
     """15: the cold-gap rotation advice (status only) and the hard threshold."""
     if not lease.get("feature"):
         return None
-    from janus import conductor, ledger, machine
     home = session.home_of(lease, ctx.environ)
     try:
         kind, text = conductor.rotation(home, payload.get("transcript_path"))
@@ -147,7 +141,6 @@ def post_tool_use(payload, ctx):
     lease = _lease(payload, ctx)
     if not lease:
         return Decision()
-    from janus import cards
     return cards.capture(payload, ctx, lease)
 
 
@@ -164,14 +157,12 @@ def pre_tool_use(payload, ctx):
         return Decision.deny("janus: this session's lease is detached; type /janus to re-bind. "
                              "Stop now.")
     if lease and not payload.get("agent_id") and lease.get("state") == "active":
-        from janus import mainguard
         d = mainguard.check(payload, ctx, lease)
         if d is not None:
             if d.kind == "deny" and d.log:
                 mainguard.count_denial(ctx.environ, lease, payload, d.log[0])
             return d
     if lease and not payload.get("agent_id") and payload.get("tool_name") == "AskUserQuestion":
-        from janus import cards
         return cards.show(payload, ctx, lease)
     if lease and payload.get("agent_id"):
         # an agent in a bound session: the fences decide; their worktree and draft
@@ -216,26 +207,22 @@ def subagent_stop(payload, ctx):
     lease = _lease(payload, ctx)
     if not (lease and payload.get("agent_id")):
         return Decision()
-    from janus import stop
     d = stop.subagent_stop(payload, ctx, lease)
     if d.kind != "block":
         session.agent_stopped(ctx.plugin_data, payload["session_id"], payload["agent_id"])
     return d
 
 
-def stop(payload, ctx):
+def main_stop(payload, ctx):
     """Main-thread Stop in a bound session: meter the main transcript (spec 15)."""
     lease = _lease(payload, ctx)
     if not lease or payload.get("agent_id") or not lease.get("feature"):
         return Decision()
-    from janus import meter
     home = session.home_of(lease, ctx.environ)
-    import os
     if not payload.get("transcript_path") or not os.path.exists(payload["transcript_path"]):
         return _continue(ctx, home, lease, payload) or Decision()  # nothing to meter yet
     try:  # for the doctor's transcript-schema check (machine-local)
-        from janus import store as _store
-        _store.write_text(ctx.plugin_data.path / "transcripts" / (payload["session_id"] + ".txt"),
+        store.write_text(ctx.plugin_data.path / "transcripts" / (payload["session_id"] + ".txt"),
                           payload["transcript_path"], durable=False)
     except Exception:
         pass
@@ -249,7 +236,6 @@ def stop(payload, ctx):
     if cont:
         return cont
     if status:
-        from janus import render
         where = render.surface(ctx.environ, payload.get("transcript_path"))
         return Decision(status=render.status_message(where, status))
     return Decision()
@@ -261,8 +247,6 @@ MAX_CONTINUES = 5  # 7.2: per operator prompt
 def _continue(ctx, home, lease, payload):
     """7.2, 4.4: keep the main session moving while `next` is its own job (not "wait
     for the operator", not "wait for an agent"), at most five times per prompt."""
-    import json
-    from janus import hostos, intake
     try:
         act = intake.next_for(ctx.environ, lease)
     except Exception:
@@ -270,7 +254,6 @@ def _continue(ctx, home, lease, payload):
     if act.who != "main" or lease.get("state") != "active":
         return None
     try:  # past the hard threshold spawns are denied: continuing would only collect denials
-        from janus import machine
         st = machine.feature_ledger(home, lease["feature"]).view().state
         if st.get("rotation_required") in (True, payload.get("session_id")):
             return None
@@ -296,7 +279,6 @@ def _continue(ctx, home, lease, payload):
 def _drift_once(ctx, home, lease, payload):
     """15: at the first Stop after binding, compare model and effort with `conductor`;
     one line, recorded for the next card's digest; with enforce, park."""
-    from janus import conductor, ledger, machine, store as _store
     mark = ctx.plugin_data.path / "drift" / (payload["session_id"] + ".txt")
     if mark.exists():
         return None
@@ -307,7 +289,7 @@ def _drift_once(ctx, home, lease, payload):
         return None
     if conductor.last_row(payload.get("transcript_path")) is None:
         return None  # no assistant row yet: the first Stop with one decides
-    _store.write_text(mark, text or "ok", durable=False)
+    store.write_text(mark, text or "ok", durable=False)
     if not text:
         return None
     L = machine.feature_ledger(home, lease["feature"],
@@ -327,7 +309,7 @@ def _drift_once(ctx, home, lease, payload):
 
 
 DEFAULT = {
-    "Stop": stop,
+    "Stop": main_stop,
     "UserPromptSubmit": user_prompt_submit,
     "SessionStart": session_start,
     "PreToolUse": pre_tool_use,

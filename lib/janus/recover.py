@@ -15,8 +15,9 @@ The card's answer is only recorded in PostToolUse; the work runs on the next
 `janus recover`, under the long Bash hook entry. Refused while the holder is live.
 """
 import json
+import shutil
 
-from janus import gitx, ledger, machine, session, stop
+from janus import doctor, fresh, gitx, inplace, ledger, machine, session, stop
 from janus.hook.decision import Decision
 
 FINISH, ROLLBACK, NOT_NOW = "Finish the stop pipeline", "Roll back and retry", "Not now"
@@ -40,7 +41,6 @@ def holder_live(environ, L, tok, plugin_datas):
 
 
 def plugin_datas(environ):
-    from janus import doctor
     return doctor.plugin_data_dirs(environ)
 
 
@@ -55,7 +55,6 @@ def _finish_offered(home, L, state, tok):
     if not stops:
         return True
     ctx = stop.repo_context(home, state)
-    from janus import fresh
     return fresh.snapshot_tree(home, state["slug"], ctx["repo"], ctx["worktree"]) == stops[-1]["tree"]
 
 
@@ -97,7 +96,6 @@ def request(payload, ctx, args):
             base = json.loads(stop.baseline_path(home, tok).read_text())
         except (OSError, ValueError):
             return Decision.deny("janus: no release baseline for %s; cannot roll back." % tok), ""
-        from janus import fresh
         point = fresh.snapshot_tree(home, st["slug"], ctx_["repo"], ctx_["worktree"])
         L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx_["repo"], "tree": point,
                                                              "token": tok}))
@@ -148,7 +146,6 @@ def park_option(environ, home, L, st):
     """Do the work the chosen park option names; the work tree changes only here."""
     choice, tok = st["park_choice"], _last_builder(st)
     ctx = stop.repo_context(home, st)
-    from janus import fresh
     if choice in ("Roll back the task", "Roll back to the base"):
         point = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
         L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx["repo"], "tree": point,
@@ -186,12 +183,10 @@ def park_option(environ, home, L, st):
             return Decision.deny("janus: no approved copy of %s is kept; choose `Re-open the "
                                  "gate with my edit` or Abandon." % (name or "the artifact"))
         if a:
-            import shutil
             shutil.copyfile(src, home.feature(st["slug"]).dir / a["path"])
             L.transact(lambda s: ledger.event("artifact_restored", {"name": name, "path": a["path"]}))
         L.transact(lambda s: machine.recovered(s, choice))
     elif choice in ("They are mine: leave them out", "Roll back those paths"):
-        from janus import inplace
         named = list((st["cards"]["park"].get("detail") or {}).get("paths") or st.get("foreign") or [])
         if choice == "They are mine: leave them out":
             inplace.exclude(home, st, named)
@@ -224,7 +219,6 @@ def approved_copy(home, slug, name):
 
 
 def keep_approved(home, slug, name, src):
-    import shutil
     dst = approved_copy(home, slug, name)
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, dst)
@@ -261,7 +255,6 @@ def restore_request(payload, ctx, args):
         return Decision.deny("janus: no rollback point %s in this feature." % args[1]), ""
     tree = points[-1]["tree"]
     ctx_ = stop.repo_context(home, st)
-    from janus import fresh
     c = st["cards"].get(RESTORE_GATE) or {}
     d = c.get("detail") or {}
     done = any(e["ev"] == "artifact_restored" and e["data"].get("tree") == tree and

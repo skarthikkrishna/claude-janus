@@ -6,7 +6,7 @@ same request and is fresh. A hook that did not run leaves nothing fresh to print
 import re
 import time
 
-from janus import paths, store
+from janus import orders, paths, planning, prepare, recover, ship, store
 
 VERBS = ("order", "prepare", "commit", "ship", "clean", "recover", "restore", "grep", "show")
 # One `janus` command line and nothing else: literal spaces only (no tab, CR or
@@ -30,7 +30,6 @@ HANDLERS = {}
 
 
 def _builtin():
-    from janus import orders, planning, prepare, recover, ship
     return {"order": orders.request, "recover": recover.request, "prepare": prepare.request,
             "commit": ship.commit_request, "ship": ship.ship_request, "clean": ship.clean_request,
             "restore": recover.restore_request, "grep": planning.grep_request,

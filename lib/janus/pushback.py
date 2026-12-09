@@ -7,7 +7,9 @@ becomes P2, marked `demoted`) and irreversible forcing (an item in an irreversib
 class gets `reversible: false`, and with it loses `You decide`). Pure apart from the
 anchor resolver the caller passes in.
 """
+import glob
 import json
+import os
 import re
 
 SEVERITIES = ("P0", "P1", "P2")
@@ -312,8 +314,6 @@ def rulings_from(detail, answers, option):
 def metrics(feature_dir, state):
     """4.6 per feature: asked, demoted, dropped, auto-ruled, delegated, accepted,
     overridden (the operator chose other than the recommendation), undone."""
-    import glob
-    import os
     asked = demoted = dropped = 0
     for p in sorted(glob.glob(os.path.join(os.fspath(feature_dir), "challenge-*.json"))):
         try:

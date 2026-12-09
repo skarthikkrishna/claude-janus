@@ -12,6 +12,7 @@ that triple. Edges are the join of one repo's `requires.key` to another repo's
 """
 import hashlib
 import json
+import re
 
 from janus import gitx, store
 from janus.readers import match, reader_versions
@@ -179,7 +180,6 @@ def resolve(facts_by_repo):
         return merged
 
     def fill(key, props):
-        import re
         return re.sub(r"\$\{([^}]+)\}", lambda m: props.get(m.group(1), m.group(0)), key)
 
     out = {}

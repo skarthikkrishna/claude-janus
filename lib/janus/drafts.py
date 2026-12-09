@@ -12,7 +12,7 @@ import json
 import os
 import re
 
-from janus import slices, store
+from janus import pushback, slices, store
 
 STATUS = {
     "builder": ("done", "needs_decision", "needs_context", "test_defect", "env_blocked"),
@@ -215,7 +215,6 @@ def validate_knowledge(draft, ctx):
 
 
 def validate_challenge(draft, ctx):
-    from janus import pushback
     raw = _read(draft, "items.json")
     if raw is None:
         return {}, ["items.json is missing (write [] if nothing matters)"]

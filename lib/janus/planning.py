@@ -11,8 +11,10 @@ released order in this feature can run them.
 """
 import re
 
-from janus import compiler, gitx, workspace
+from janus import checks, compiler, gitx, graph, machine, provision, pushback, session, tokens, \
+    workspace
 from janus.drafts import SPEC_CAPS
+from janus.hook.decision import Decision
 
 STOP_WORDS = frozenset("""about after again also because before being between both could
 does doing each from have having into just like make more most must only other over
@@ -174,12 +176,10 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
 def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
     """DO and FINISH for a reviewer's challenge order (spec 10), or for turning a
     builder's needs_decision note into one item."""
-    from janus import pushback
     repo = state.get("repo") or "?"
     if kind == "converge":
         wt = None
         try:
-            from janus import provision
             wt = provision.workdir(home, state)
         except Exception:
             pass
@@ -226,7 +226,6 @@ def cartographer_spec(home, state, tok, draft):
     repo = state.get("repo") or "?"
     try:
         checkout, commit = base_commit(home, state, repo)
-        from janus import graph
         t = graph.tree(checkout, commit)
     except (LookupError, gitx.GitError) as e:
         t, commit = {}, "?"
@@ -249,7 +248,6 @@ def cartographer_spec(home, state, tok, draft):
 
 
 def _check_ids(home):
-    from janus import checks
     parts = []
     for r in workspace.read(home).get("repos", []):
         try:
@@ -286,8 +284,6 @@ def _spec_words(feature_dir):
 # --- request verbs: janus grep / janus show -------------------------------------------
 
 def _reader(payload, ctx, args, usage):
-    from janus import machine, orders, session
-    from janus.hook import Decision
     if not payload.get("agent_id"):
         return None, Decision.deny("janus: only a planner or reviewer holding an order runs this.")
     lease = session.read_lease(ctx.plugin_data, payload.get("session_id"))
@@ -297,7 +293,7 @@ def _reader(payload, ctx, args, usage):
     st = machine.feature_ledger(home, lease["feature"]).view().state
     held = [t for t, o in st["orders"].items() if o["status"] == "released"
             and o.get("agent") == payload["agent_id"]]
-    if not held or orders.parse_token(held[0])["role"] not in ("planner", "reviewer", "cartographer"):
+    if not held or tokens.role_of(held[0]) not in ("planner", "reviewer", "cartographer"):
         return None, Decision.deny("janus: only a planner or reviewer holding an order runs this.")
     try:
         checkout, commit = base_commit(home, st, args[0])
@@ -307,7 +303,6 @@ def _reader(payload, ctx, args, usage):
 
 
 def grep_request(payload, ctx, args):
-    from janus.hook import Decision
     got, deny = _reader(payload, ctx, args, "`janus grep <repo> <word>`")
     if deny:
         return deny, ""
@@ -316,7 +311,6 @@ def grep_request(payload, ctx, args):
 
 
 def show_request(payload, ctx, args):
-    from janus.hook import Decision
     got, deny = _reader(payload, ctx, args, "`janus show <repo> <path>[:<from>-<to>]`")
     if deny:
         return deny, ""

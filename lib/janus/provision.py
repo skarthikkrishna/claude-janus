@@ -81,7 +81,6 @@ def in_place_eligible(home, repo):
         doc = store.read_json(f) or {}
         rec = (doc.get("repos") or {}).get(repo) or {}
         if rec.get("mode") == "in_place" and not doc.get("closed"):
-            from janus import machine
             st = machine.feature_ledger(home, f.parent.name).view().state
             if st["stage"] not in machine.TERMINAL:
                 return None, "feature %s is already in place there" % f.parent.name

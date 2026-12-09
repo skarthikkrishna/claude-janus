@@ -11,7 +11,7 @@ Re-derivation is a cartographer order the operator asks for; never automatic.
 import json
 import re
 
-from janus import gitx, store
+from janus import gitx, graph, store, workspace
 
 KINDS = ("commands", "tests", "style", "rules", "reuse")
 CARTOGRAPHER_KINDS = ("style", "rules", "reuse")
@@ -28,7 +28,6 @@ def has_cartographer_cards(home, repo):
 
 
 def _tree(checkout, commit):
-    from janus import graph
     return graph.tree(checkout, commit)
 
 
@@ -54,7 +53,6 @@ def derive(home, repo, checkout, commit):
     if "pyproject.toml" in t:
         cmds.append("- Python tests: `python3 -m pytest` (or the repo's approved check) %s"
                     % cite("pyproject.toml"))
-    from janus import workspace
     for root in workspace.test_roots(sorted(t)):
         first = next(p for p in sorted(t) if p.startswith(root))
         tests.append("- tests live under `%s` %s" % (root, cite(first)))

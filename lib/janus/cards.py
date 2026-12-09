@@ -14,8 +14,8 @@ Cards before any feature (register, intake) live in the workspace ledger.
 import json
 import os
 
-from janus import ledger, machine, render, store, workspace
-from janus import checks as checks_mod
+from janus import checks, drafts, fresh, gitx, inplace, intake, ledger, machine, provision, \
+    recover, render, session, ship, stop, store, verbs, workspace
 from janus.hook.decision import Decision
 
 # gate -> fn(environ, home, state) -> {name: hash}: what a card is about. A change
@@ -27,7 +27,6 @@ ON_ANSWER = {}
 
 
 def _workdir(home, state):
-    from janus import provision
     return provision.workdir(home, state)
 
 
@@ -43,14 +42,12 @@ def _repo_path(home, repo):
 
 
 def _setup_artifacts(environ, home, state):
-    from janus import checks
     return {"checks": checks.proposal_hash(home, state["repo"])}
 
 
 def _setup_detail(environ, home, state):
     """The checks the card shows: the staged proposal, staged from the repo's
     manifests the first time (12)."""
-    from janus import checks
     repo = state["repo"]
     note = None
     if state.get("park_choice") == "Raise the time box":  # check_hung (6.3): re-stage longer
@@ -71,14 +68,12 @@ def _setup_detail(environ, home, state):
 
 def _setup_answered(environ, home, lease, state, option, answers):
     if option == "Approve":
-        from janus import checks
         checks.approve(home, state["repo"], state["cards"]["setup"]["artifacts"].get("checks"))
 
 
 def _diff_detail(environ, home, state):
     """The evaluated diff (task_done evidence), the branch it is on, and the drafted
     commit message's first line (ship.prep, run just before)."""
-    from janus import provision
     ev = state.get("evaluated") or {}
     try:
         branch, _ = provision.branch_for(home, state["repo"], state["slug"])
@@ -86,7 +81,6 @@ def _diff_detail(environ, home, state):
         branch = "?"
     if provision.in_place(state):  # 17.2: the operator's own branch
         branch = state.get("in_place_branch") or branch
-    from janus import ship
     return dict({"files": [list(r) for r in (ev.get("diff") or [])], "branch": branch,
                  "message": state.get("message_first_line", ""),
                  "checkout_changed": list(state.get("checkout_changed") or []),
@@ -98,13 +92,10 @@ def _diff_detail(environ, home, state):
 def _diff_artifacts(environ, home, state):
     """The work tree and the commit message as they are at show time: an edit to
     either before the answer voids the card."""
-    from janus import fresh, gitx
     wt = _workdir(home, state)
     msg = store.file_sha(home.ship_message(state["slug"], state["repo"]))
     try:
-        from janus import provision
         if provision.in_place(state):  # in place only the builder's paths are the artifact
-            from janus import inplace, stop
             return {"tree": inplace.snapshot(home, state, stop.repo_context(home, state)),
                     "message": msg}
         return {"tree": fresh.snapshot_tree(home, state["slug"], state["repo"], wt), "message": msg}
@@ -113,7 +104,6 @@ def _diff_artifacts(environ, home, state):
 
 
 def _diff_before_show(environ, home, L, remaining=None):
-    from janus import ship
     ship.prep(environ, home, L, remaining)
 
 
@@ -124,17 +114,14 @@ ARTIFACTS["slice"] = _diff_artifacts  # or on the last slice card (Approve and c
 
 
 def _register_detail(environ, home, state):
-    from janus import intake
     return intake.register_detail(environ, home, state)
 
 
 def _on_register(*a):
-    from janus import intake
     return intake.on_register(*a[:6])
 
 
 def _on_intake(*a):
-    from janus import intake
     return intake.on_intake(*a)
 
 
@@ -148,7 +135,6 @@ BEFORE_SHOW = {"diff": _diff_before_show, "ship": _diff_before_show,  # 17.4: th
 # side effects of an answer that the pure machine cannot do
 def _hand_edit_artifacts(environ, home, state):
     """The work tree at show time: a further edit before the answer voids the card."""
-    from janus import fresh, gitx
     try:
         return {"tree": fresh.snapshot_tree(home, state["slug"], state["repo"],
                                             _workdir(home, state))}
@@ -160,7 +146,6 @@ def _hand_edit_answered(environ, home, lease, state, option, answers):
     """Exclude: rollback point, then the work tree goes back to the last snapshot (11)."""
     if option != machine.EXCLUDE_EDIT:
         return
-    from janus import fresh, gitx, stop
     d = state["cards"]["hand_edit"].get("detail") or {}
     ctx = stop.repo_context(home, state)
     L = machine.feature_ledger(home, state["slug"])
@@ -188,7 +173,6 @@ def _gate_artifacts(gate):
 
 
 def _spec_detail(environ, home, state):
-    from janus import drafts
     path = home.feature(state["slug"]).spec
     try:
         text = path.read_text(encoding="utf-8")
@@ -210,7 +194,6 @@ def _plan_detail(environ, home, state):
     repo = state.get("repo")
     if repo and repo not in (state.get("bases") or {}):  # 17.2: a repo entering build for the first time
         try:
-            from janus import provision
             branch, _ = provision.in_place_eligible(home, repo)
         except Exception:
             branch = None
@@ -228,7 +211,6 @@ def _keep_approved(environ, home, lease, state, option, answers):
     gate = "spec" if option == "Approve" and state["stage"] == "spec" else         "plan" if option in machine.GRANTS else None
     if gate is None:
         return
-    from janus import recover
     fdir = home.feature(state["slug"]).dir
     for name, a in (state["cards"][gate].get("artifacts") or {}).items():
         # only the bytes that were approved: an edit since the answer is not kept
@@ -240,7 +222,6 @@ def _keep_approved(environ, home, lease, state, option, answers):
 ARTIFACTS["spec"] = _gate_artifacts("spec")
 ARTIFACTS["plan"] = _gate_artifacts("plan")
 def _slice_detail(environ, home, state):
-    from janus import provision
     try:
         branch, _ = provision.branch_for(home, state["repo"], state["slug"])
     except Exception:
@@ -278,7 +259,6 @@ def _ship_detail(environ, home, state):
 DETAIL.update(spec=_spec_detail, plan=_plan_detail, slice=_slice_detail, ship=_ship_detail)
 
 def _on_verb(*a):
-    from janus import verbs
     return verbs.on_confirm(*a)
 
 
@@ -296,8 +276,7 @@ def build(rec, state):
     kind, d, labels = rec["kind"], rec.get("detail") or {}, rec["labels"]
     opts = lambda ls, desc=None: [(l, (desc or {}).get(l, "")) for l in ls]
     if kind == "register":
-        from janus import render as r
-        text = "Janus found these repositories:\n%s\nRegister them?" % r.digest_repos(d.get("rows", []))
+        text = "Janus found these repositories:\n%s\nRegister them?" % render.digest_repos(d.get("rows", []))
         if d.get("note"):
             text = d["note"] + "\n" + text
         qs = [render.question("Register", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
@@ -319,10 +298,9 @@ def build(rec, state):
             qs.append(render.question("Where", "Where should the change be made?",
                                       opts(["Here, on %s" % d["in_place_branch"], "New worktree"])))
     elif kind == "setup":
-        checks = d.get("checks") or []
-        lines = ["  " + " ".join(checks_mod.display_argv(c))
-                 + ("   (a task may add test names)" if checks_mod.takes_args(c) else "")
-                 for c in checks] or ["  (none found: stage one with `set check: <argv>`)"]
+        lines = ["  " + " ".join(checks.display_argv(c))
+                 + ("   (a task may add test names)" if checks.takes_args(c) else "")
+                 for c in d.get("checks") or []] or ["  (none found: stage one with `set check: <argv>`)"]
         if d.get("copy"):
             lines.append("Copied into each work tree from your checkout: " + ", ".join(d["copy"]))
         text = "Checks janus will run for %s:\n%s\nApprove?" % (
@@ -448,7 +426,6 @@ def build(rec, state):
 
 def ledgers(environ, lease):
     """(id, Ledger) for the bound feature's ledger, then the workspace ledger."""
-    from janus import session
     home = session.home_of(lease, environ)
     out = []
     if lease.get("feature"):

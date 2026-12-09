@@ -10,7 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from janus import MIN_PYTHON, hostos, paths, store, workspace
+from janus import MIN_PYTHON, cards, fetch, footprint, gitx, hostos, meter, paths, profiles, \
+    provision, store, workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, WARN, FAIL = "ok", "warn", "fail"
@@ -146,7 +147,6 @@ def check_wsl_drive(home_path, *, wsl=None):
 
 
 def check_answer_timeout(environ):
-    from janus import cards
     where = cards.answer_timeout(environ)
     if where:
         return FAIL, ("askUserQuestionTimeout is set in %s: a timed-out dialog cannot be told "
@@ -205,7 +205,6 @@ def check_git(environ, version=None):
     v = ".".join(map(str, version))
     if version[:2] < GIT_FLOOR:
         return FAIL, "git %s is older than %d.%d (needs --no-write-fetch-head)" % ((v,) + GIT_FLOOR)
-    from janus import footprint, gitx
     bad = []
     n = 0
     for home in workspaces(environ):
@@ -232,7 +231,6 @@ def check_git(environ, version=None):
 
 def check_fetch(environ):
     """Per repo: the last fetch failed (its first stderr line); disabled is reported."""
-    from janus import fetch
     bad, notes, n = [], [], 0
     for home in workspaces(environ):
         for r in _repos(home):
@@ -254,7 +252,6 @@ def check_fetch(environ):
 
 def check_commit_hooks(environ):
     """A repo's core.hooksPath must resolve inside each of its work trees (17.3)."""
-    from janus import footprint, provision
     bad, n = [], 0
     for home in workspaces(environ):
         for r in _repos(home):
@@ -321,7 +318,6 @@ def check_footprint(environ, *, rebaseline=False, budget_s=FOOTPRINT_BUDGET_S):
     A missing baseline is reported, never adopted silently; only the operator's
     `janus doctor --rebaseline` (refused in a bound session) records the current
     state. The doctor cannot tell the operator's own edits from anyone else's."""
-    from janus import footprint
     deadline = time.monotonic() + budget_s
     recorded, missing, bad, slow, n = [], [], [], [], 0
     for home in workspaces(environ):
@@ -417,7 +413,6 @@ def last_transcript(environ):
 
 
 def check_transcript_schema(environ):
-    from janus import meter
     t = last_transcript(environ)
     if not t:
         return OK, "no bound session metered yet"
@@ -426,7 +421,6 @@ def check_transcript_schema(environ):
 
 
 def check_prices(environ):
-    from janus import meter
     ok, text = meter.check_prices()
     if not ok:
         return WARN, text
@@ -443,7 +437,6 @@ def check_prices(environ):
 
 
 def check_profiles(environ):
-    from janus import profiles
     bad = []
     for ws in workspaces(environ):
         bad += [p["model"] for p in profiles.all_profiles(ws) if p.get("unpriced")]

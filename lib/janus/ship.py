@@ -39,8 +39,8 @@ import shlex
 import shutil
 import textwrap
 
-from janus import checks, fetch, fresh, gitx, ledger, machine, provision, render, session, \
-    stop, store, workspace
+from janus import checks, fetch, fresh, gitx, inplace, intake, ledger, machine, profiles, \
+    provision, render, session, stop, store, tokens, workspace
 from janus.hook.decision import Decision
 
 COMMIT_TIMEOUT_S = 300   # 17.4: a first pre-commit run installs its environments
@@ -253,8 +253,7 @@ def eval_text(home, st):
 def _uncalibrated(home, st):
     """Roles that ran on this feature whose (model, effort) has no passing
     calibration (spec 15)."""
-    from janus import orders, profiles
-    roles = sorted({orders.parse_token(t)["role"] for t in st.get("orders") or {}})
+    roles = sorted({tokens.role_of(t) for t in st.get("orders") or {}})
     out = []
     for role in roles:
         model, effort = profiles.role_model(role)
@@ -303,7 +302,6 @@ def _need(remaining, seconds, what):
 
 def _snapshot(home, st, c):
     if provision.in_place(st):
-        from janus import inplace
         return inplace.snapshot(home, st, c)
     return _snapshot_full(home, st, c)
 
@@ -490,7 +488,6 @@ def _commit(environ, home, L, st, c, remaining):
         L.transact(lambda s: ledger.event("rollback_point", {"repo": c["repo"], "tree": point,
                                                              "why": "restore the evaluated tree"}))
         if provision.in_place(st):  # only the builder's paths go back (11)
-            from janus import inplace
             gitx.restore_paths(wt, c["objdir"], c["index"], ev_tree, inplace.mine(home, st))
         else:
             gitx.rollback(wt, c["objdir"], c["index"], ev_tree)
@@ -537,7 +534,6 @@ def _commit(environ, home, L, st, c, remaining):
     # 3. stage, in the work tree's own index. In place: nothing but the change (17.2):
     # the operator's own staged work is never committed with it
     if provision.in_place(st):
-        from janus import inplace
         staged = gitx.staged_changes(wt)
         if staged:
             text = ("your checkout has staged changes (%s); janus commits nothing but the "
@@ -723,7 +719,6 @@ def clean_request(payload, ctx, args):
             c = st["cards"].get(IN_PLACE_GATE) or {}
             if c.get("status") != "passed":
                 if machine.pending_gate(st) != IN_PLACE_GATE:
-                    from janus import inplace
                     mine = inplace.mine(home, st)
                     text = ("Abandoned in place in your checkout. The builder's changes: %s. Keep "
                             "them, or roll them back (a rollback point is taken first)? Your "
@@ -793,7 +788,6 @@ IN_PLACE_LABELS = ("Keep the changes", "Roll back the change")
 
 def _clean_in_place(home, L, st, lines):
     """17.2 in-place abandon: the branch is the operator's and is never touched."""
-    from janus import inplace
     c = stop.repo_context(home, st)
     choice = (st["cards"].get(IN_PLACE_GATE) or {}).get("option")
     if choice == IN_PLACE_LABELS[1]:
@@ -891,7 +885,6 @@ def _archive(environ, home, st, lease, sid, lines):
 
 
 def _unbind(environ, sid, lease):
-    from janus import intake
     intake._set_lease(environ, sid, lease, feature=None)
 
 

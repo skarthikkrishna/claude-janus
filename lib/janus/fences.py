@@ -18,7 +18,9 @@ String rules are a guard rail in front of reconciliation, not a boundary.
 import os
 import re
 
-from janus import hostos, machine, orders, paths, provision, requests, session, store
+from janus import hostos, inplace, machine, orders, paths, provision, requests, session, store, \
+    tokens
+from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
 
 D13_WORDS = ("push", "commit", "gh", "remote", "fetch", "pull")
@@ -101,7 +103,7 @@ def check(payload, ctx, lease):
         return Decision.deny("janus: you hold no order. Your first action is `janus order "
                              "<the token in your prompt>`. Stop now if you have none.")
 
-    role = orders.parse_token(tok)["role"]
+    role = tokens.role_of(tok)
     draft = orders.draft_dir(home, tok)
     worktree = provision.workdir(home, st)
     if count_turn(home, tok) > TURN_CAPS[role]:
@@ -115,7 +117,6 @@ def check(payload, ctx, lease):
 
 
 def _builder(payload, tool, ti, home, lease, st, worktree, draft):
-    from janus import tasks as tasks_mod
     t = tasks_mod.current(home, st)  # S task: owns "." (6.1); a feature task its own (5.4)
     owns, new = list(tasks_mod.owned(t)), list(t.get("new") or [])
     here = provision.in_place(st)
@@ -125,7 +126,6 @@ def _builder(payload, tool, ti, home, lease, st, worktree, draft):
             return Decision.allow()
         if p and _within_scope(p, worktree, owns, new):
             if here:  # 11: ownership in place is what the builder wrote
-                from janus import inplace
                 rel = os.path.relpath(paths.real(p), paths.real(worktree)).replace(os.sep, "/")
                 if rel in inplace.excluded(home, st):
                     return Decision.deny("janus: %s is the operator's (excluded); leave it." % rel)
@@ -147,7 +147,6 @@ def _builder(payload, tool, ti, home, lease, st, worktree, draft):
             return Decision.deny("janus: `%s` is not allowed for a builder: janus commits and "
                                  "talks to remotes, never an agent." % m.group(1))
         if here:
-            from janus import inplace
             m = inplace.DENY.search(cmd[len(prefix):]) or inplace.DENY_FORMS.search(cmd[len(prefix):])
             if m:
                 return Decision.deny("janus: `%s` is not allowed here: this is the operator's "

@@ -111,7 +111,7 @@ class BlockTest(Base):
     def test_missing_status_blocks_once_then_wrong_output(self):
         out = self.stop()
         self.assertEqual(out.exit, 2)
-        self.assertIn('"status": "done"', out.stderr)
+        self.assertIn('"status": "done | needs_decision', out.stderr)
         out = self.stop(active=True)
         self.assertEqual(out.exit, 0)
         self.assertEqual(self.st()["park"]["reason"], "wrong_output")

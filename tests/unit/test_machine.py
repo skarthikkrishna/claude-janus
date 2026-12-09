@@ -7,7 +7,7 @@ import random
 import tempfile
 import unittest
 
-from janus import ledger, machine, paths
+from janus import ledger, machine, paths, tokens
 from janus.machine import Refused
 
 
@@ -927,7 +927,7 @@ class PropertyTest(unittest.TestCase):
             (.3, ("park", machine.park, (rng.choice(["operator_stop", "denials", "nope"]),), {})),
         ]
         if live:  # the live order's own stop is the likely next cause
-            role = machine._role_of(live[0])
+            role = tokens.role_of(live[0])
             boost = {"builder": ("order_done",), "judge": ("judge_done",)}.get(role, ("role_done",))
             causes = [(w * (4 if c[0] in boost else 1), c) for w, c in causes]
         elif st["authorised"] and not st["park"]:

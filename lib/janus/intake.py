@@ -16,7 +16,8 @@ the confirmation 7.5 asks for.
 """
 import re
 
-from janus import checks, ledger, machine, paths, session, store, workspace
+from janus import cards, checks, fetch, footprint, knowledge, ledger, machine, paths, \
+    provision, recover, session, ship, store, verbs, workspace
 
 REGISTER_LABELS = ("Register these", "Not now")
 SIZE_LABELS = ("Small fix", "Feature")
@@ -40,7 +41,6 @@ def next_for(environ, lease):
     """The next action for a bound session (feature or workspace level)."""
     home = session.home_of(lease, environ)
     if lease.get("feature"):
-        from janus import recover
         L = machine.feature_ledger(home, lease["feature"])
         st = L.view().state
         return machine.next_action(st, orphaned=recover.orphaned(environ, L, st))
@@ -88,7 +88,6 @@ def on_register(environ, home, lease, option, answers, sid):
     except workspace.SetRefused as e:
         ensure_register_card(home, sid, note="Not registered: %s" % e)
         return "not registered: %s" % e
-    from janus import footprint
     footprint.record_registered(home)  # spec 18: before janus first touches a repo
     text = lease.get("intake")
     if text:
@@ -124,7 +123,6 @@ def issue_intake(environ, home, text, sid=None, *, repo=None, note=None):
     if note:
         detail["note"] = note
     if repo is not None:
-        from janus import provision
         branch, why = provision.in_place_eligible(home, repo)
         if branch:
             detail["in_place_branch"] = branch
@@ -187,7 +185,6 @@ def on_intake(environ, home, lease, option, answers, sid, rec):
         return "%s is missing" % repo
     if option == "Feature":
         return _start_feature(environ, home, lease, answers, sid, text, repo)
-    from janus import provision
     slug = slug_for(home, text)
     branch, r = provision.branch_for(home, repo, slug)
     if branch == r.get("default_branch"):  # 17.1, belt and braces after `set` validation
@@ -214,7 +211,6 @@ def _start_feature(environ, home, lease, answers, sid, text, repo):
     authorised. Its repos enter build only after the plan card (17.3), so nothing is
     prepared here; the base is read from the repo's base ref until then."""
     slug = slug_for(home, text)
-    from janus import knowledge
     missing = not knowledge.has_cartographer_cards(home, repo)
     _create(environ, home, lease, answers, sid, slug, repo, "feature",
             lambda s, **common: machine.intake_feature(s, knowledge_missing=missing, **common), text)
@@ -237,7 +233,6 @@ def _create(environ, home, lease, answers, sid, slug, repo, size, intake, text):
         "delegation": {"standing": [] if delegation == "Ask me" else ["reversible"]}})
     L.transact(lambda s: ledger.event("bound", {"by": "intake"}))
     _set_lease(environ, sid, lease, feature=slug, intake=None)
-    from janus import fetch
     fetch.start_all(home, lease.get("workspace"), [repo], environ=environ)
 
 
@@ -268,7 +263,6 @@ def handle_set(environ, lease, sid, prompt):
     parsed = workspace.parse_set(prompt)
     if parsed is None:
         return None
-    from janus import cards, verbs
     home = session.home_of(lease, environ)
     text = "Stage this value?\n%s" % prompt.strip()[:700]
     try:
@@ -311,7 +305,6 @@ def apply_set(environ, lease, sid, prompt):
                           actor="main")
         st = L.view().state
         if field == "message" and st["stage"] == "diff_review" and st["park"] is None:
-            from janus import ship
             line = ship.set_message(home, L, value)
             return "staged the commit message on the diff card: %s" % line
         if field == "note" and (st["park"] or {}).get("reason") == "obligation_armed":
@@ -325,7 +318,6 @@ def apply_set(environ, lease, sid, prompt):
                         in ("issued", "shown", "unanswered") else []))
             return "staged the migration note on the plan card"
         if field == "check" and st["stage"] == "setup" and st["park"] is None:
-            from janus import cards
             checks.ensure_staged(home, st["repo"], cards._repo_path(home, st["repo"]))
             checks.stage_set(home, st["repo"], value if repo is None else "%s %s" % (repo, value))
             L.transact(lambda s: machine.bump_card(s, "setup"))

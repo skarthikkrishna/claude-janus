@@ -9,7 +9,7 @@ import json
 import os
 import re
 
-from janus import gitx, store
+from janus import gitx, hostos, intake, store
 
 DENY_WORDS = ("checkout", "restore", "reset", "stash", "clean", "switch", "rebase", "rm", "mv",
               # more ways to undo or overwrite the operator's files (P2-12 review)
@@ -37,7 +37,6 @@ def owned(home, state):
 
 def record(home, state, rels):
     """Add paths (relative, forward slashes) to the feature's in-place ownership."""
-    from janus import hostos
     p = owned_file(home, state)
     p.parent.mkdir(parents=True, exist_ok=True)
     with hostos.lock(p.with_suffix(".lock"), timeout=5):
@@ -116,7 +115,6 @@ def foreign(ctx, base_tree, now_tree, owned_paths, excluded_paths):
 
 
 def exclude(home, state, paths_):
-    from janus import intake
     fp = home.feature(state["slug"]).dir / "feature.json"
     doc = store.read_json(fp, "feature") or {}
     rec = (doc.get("repos") or {}).get(state["repo"]) or {}

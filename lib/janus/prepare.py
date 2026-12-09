@@ -11,7 +11,7 @@ register card.
 2. provision: worktree, recipe, `core.hooksPath` check, first check
    (provision.py; each step leaves an event, so a killed run resumes).
 """
-from janus import fetch, gitx, intake, machine, provision, session, workspace
+from janus import fetch, gitx, intake, knowledge, machine, provision, session, workspace
 from janus.hook.decision import Decision
 
 
@@ -89,7 +89,6 @@ def _prepare(environ, home, L, st, lease):
     after = L.view().state
     if after["stage"] == "build":
         try:  # 4.9 step 2, 13.4: commands and tests cards, the first time a feature touches it
-            from janus import knowledge
             if not knowledge.card_path(home, repo_id, "commands").exists():
                 knowledge.derive(home, repo_id, provision.checkout_of(home, repo_id),
                                  after["bases"][repo_id]["commit"])

@@ -23,8 +23,9 @@ the verdict's park (reconcile), or check_failed (checks).
 """
 import json
 
-from janus import checks, fences, fresh, gitx, judge, ledger, machine, orders, \
-    provision, reconcile, slices, store, workspace
+from janus import checks, compat, drafts, fences, fresh, gitx, inplace, judge, ledger, machine, \
+    meter, orders, planning, provision, pushback, reconcile, session, ship, slices, store, tokens, workspace
+from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
 
 SECOND_TIME = {"outside_ownership", "test_edited"}  # verdicts that get the one block first
@@ -58,16 +59,6 @@ def snap_parked(home, L, tok, ctx):
 
 def test_roots(home, repo):
     return (workspace.repo(home, repo) or {}).get("test_roots") or []
-
-
-def tasks_owned(task):
-    from janus import tasks as tasks_mod
-    return tasks_mod.owned(task)
-
-
-def _task(home, st):
-    from janus import tasks as tasks_mod
-    return tasks_mod.current(home, st)
 
 
 def locked_paths(state, repo, task="t01"):
@@ -161,7 +152,6 @@ def _spend(payload):
 def spend(home, payload, role, state, tok):
     """Step 1: token totals for the ledger, priced into the month file (spec 15).
     An unreadable transcript is charged the role's ceiling."""
-    from janus import meter
     u = _spend(payload)
     try:
         m = meter.ingest(home, None if u["unreadable"] else payload.get("agent_transcript_path"),
@@ -220,7 +210,6 @@ def run(environ, home, L, tok, payload):
         if now["tree"] and base.get("tree") else []
     here, foreign, rec_tree = provision.in_place(st), [], now["tree"]
     if here and now["exists"]:  # 11 in place: ownership is what the builder wrote
-        from janus import inplace
         inplace.record(home, st, inplace.valid_created(home, st, ctx,
                                                         inplace.created_from_note(note)))
         mine = inplace.mine(home, st)
@@ -237,8 +226,8 @@ def run(environ, home, L, tok, payload):
                                or base["head"], branch=ctx["branch"], default_branch=ctx["default"],
                                remotes=ctx["remotes"], diff=diff,
                                test_lock=locked_paths(st, ctx["repo"], (st.get("task") or {}).get("id", "t01")),
-                               owns=tuple(tasks_owned(_task(home, st))),
-                               new=tuple(_task(home, st).get("new") or ()),
+                               owns=tuple(tasks_mod.owned(tasks_mod.current(home, st))),
+                               new=tuple(tasks_mod.current(home, st).get("new") or ()),
                                mode="in_place" if here else "worktree",
                                ship_record=st["ship"].get(ctx["repo"], "none"))
     if not _mine(L, tok, "reconciled", phase="stop", tree=rec_tree):
@@ -293,7 +282,6 @@ def run(environ, home, L, tok, payload):
     # 5. re-snapshot after checks (in place: the owned tree; checks' outputs are not owned)
     after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
     if here:
-        from janus import inplace
         full_after, after = after, inplace.snapshot(home, st, ctx)
     if not _mine(L, tok, "reconciled", phase="after_checks"):
         added = [p for s_, p in gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"],
@@ -317,7 +305,6 @@ def run(environ, home, L, tok, payload):
 def obligation_check(home, L, st, tok, ctx, base_tree, diff, tree):
     """14: record the task's real exported-surface change. Returns the park detail when
     it goes beyond what was acknowledged, else None."""
-    from janus import compat
     try:
         beyond, inside = compat.arm(home, st, ctx, base_tree, [p for _, p in diff])
     except Exception as e:  # fail closed: a check that could not run is not a pass
@@ -362,7 +349,6 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
     lock = locked_paths(st, ctx["repo"], (st.get("task") or {}).get("id", "t01"))
     here = provision.in_place(st)
     if here:
-        from janus import inplace
         diff = [(s_, p) for s_, p in diff if p in set(inplace.mine(home, st))]
     verdicts = reconcile.judge(base, now, base_commit=base_commit, branch=ctx["branch"],
                                default_branch=ctx["default"], remotes=ctx["remotes"], diff=diff,
@@ -448,7 +434,6 @@ def draft_context(home, state, order=None):
     ctx = {"repo_ids": set(recs), "exists_in": exists_in, "checks_of": checks_of,
            "unreadable": unreadable}
     try:  # a design's tasks name requirements the approved spec has
-        from janus import drafts
         text = home.feature(state["slug"]).spec.read_text(encoding="utf-8")
         ctx["requirement_ids"] = drafts.requirement_ids(text)
     except (OSError, KeyError, TypeError):
@@ -477,7 +462,6 @@ def draft_context(home, state, order=None):
 
 def role_run(environ, home, L, tok, payload, role):
     """Spend, status, ingest, advance for a planner, reviewer, judge or cartographer."""
-    from janus import drafts
     st = L.view().state
     blocks = len(_mine(L, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
         or (1 if handed_back(payload) else 0)  # live P5-09: a handed-back agent cannot continue
@@ -527,7 +511,7 @@ def role_run(environ, home, L, tok, payload, role):
             out["slice_repo"], out["depends"] = slice_map(home, st)
             out["reopens"] = design_reopens(home, st)
             try:  # 14: predicted obligations, for the plan card
-                from janus import compat, tasks as tasks_mod
+                from janus import compat
                 out["obligations"] = compat.predict(home, st, tasks_mod._rows(home, st),
                                                     out["slice_repo"])
             except Exception as e:  # unknown is listed, never silently nothing
@@ -542,7 +526,6 @@ def role_run(environ, home, L, tok, payload, role):
                             and (e["data"].get("token") or "").startswith(prefix)
                             for ns in (e["data"].get("inside") or {}).values() for n in ns})
             if names:
-                from janus import compat
                 try:
                     hits = compat.discharge(home, st, st["repo"], names)
                 except Exception:
@@ -572,7 +555,6 @@ def challenge_card(home, st, decision=None):
     """Compose this round's card from the ingested items (pushback.compose). Topics
     already ruled are closed; a second round in the same scope keeps only items
     whose requirement text changed; standing delegation rules reversible items."""
-    from janus import drafts, pushback
     fdir = home.feature(st["slug"]).dir
     try:
         items = json.loads((fdir / "items.json").read_text(encoding="utf-8"))
@@ -600,7 +582,7 @@ def challenge_card(home, st, decision=None):
 
 def stamp_design(home, st):
     """5.4: pointers stamped with blobs from the slice repo's base; returns the plan."""
-    from janus import planning, tasks as tasks_mod
+    from janus import planning
     readers = {}
 
     slice_repo, _ = slice_map(home, st)
@@ -624,7 +606,6 @@ def stamp_design(home, st):
 
 def design_reopens(home, st):
     """5.4: locked test paths the design's tasks reopen, for the plan card."""
-    from janus import tasks as tasks_mod
     rows = tasks_mod._rows(home, st)
     repo = st.get("repo")
     locked = set((st.get("test_lock") or {}).get(repo) or {})
@@ -646,9 +627,8 @@ def slice_map(home, st):
 
 def design_size(fdir):
     """{"tasks": n, "repos": m} from the ingested design."""
-    from janus import slices as slices_mod
     try:
-        tasks, _ = slices_mod.parse_tasks((fdir / "tasks.jsonl").read_text(encoding="utf-8"))
+        tasks, _ = slices.parse_tasks((fdir / "tasks.jsonl").read_text(encoding="utf-8"))
         sl = json.loads((fdir / "slices.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
@@ -699,7 +679,6 @@ def judge_verdict(environ, home, L, tok, doc):
 
 def subagent_stop(payload, ctx, lease):
     """SubagentStop entry for a bound session."""
-    from janus import session
     if not lease.get("feature"):
         return Decision()
     home = session.home_of(lease, ctx.environ)
@@ -708,9 +687,8 @@ def subagent_stop(payload, ctx, lease):
     tok = fences.held_order(L.view().state, payload["agent_id"])
     if tok is None:
         return Decision()  # no held order (or a platform agent): allow, nothing to add
-    role = orders.parse_token(tok)["role"]
+    role = tokens.role_of(tok)
     if role != "builder":
         return role_run(ctx.environ, home, L, tok, payload, role)
-    from janus import ship
     ship.restore_pending(home, L)  # a killed check run on a committed tree is put back first
     return run(ctx.environ, home, L, tok, payload)

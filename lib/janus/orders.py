@@ -10,14 +10,12 @@ and handed to the CLI through the request-verb output.
 fresh() runs outside the lock and its stamp is re-checked inside (P1-16). The
 layout and budgets are compiler.py's (P2-03).
 """
-import re
 
-from janus import checks, compiler, fresh, gitx, ledger, machine, provision, session, \
-    store, workspace
+from janus import checks, compiler, fresh, gitx, inplace, judge, knowledge, ledger, machine, \
+    meter, planning, profiles, provision, session, slices, stop, store, tokens, workspace
+from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
 
-TOKEN = re.compile(r"^(f\d+)\.(s\d+)\.(t\d+)\.([prbjc])(\d+)$")
-ROLES = {"p": "planner", "r": "reviewer", "b": "builder", "j": "judge", "c": "cartographer"}
 WRITING_ROLES = {"builder"}
 STOP = "Stop now."
 
@@ -27,15 +25,10 @@ class OrderRefused(Exception):
 
 
 def parse_token(tok):
-    m = TOKEN.match(tok or "")
-    if not m:
-        raise OrderRefused("%r is not an order token" % tok)
-    return {"feature": m.group(1), "scope": m.group(2), "task": m.group(3),
-            "role": ROLES[m.group(4)], "attempt": int(m.group(5))}
-
-
-def agent_type_for(role):
-    return "janus:" + role
+    try:
+        return tokens.parse(tok)
+    except tokens.BadToken as e:
+        raise OrderRefused(str(e)) from None
 
 
 def repo_record(home, repo_id):
@@ -63,7 +56,6 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
     """Gather the inputs for compiler.compile_order (8.3). The small path's task
     is the synthesised one: whole repo under the S caps, no pointers."""
     t = parse_token(tok)
-    from janus import tasks as tasks_mod
     task = tasks_mod.current(home, state)
     prev = None
     if t["attempt"] > 1 and state.get("change_note"):
@@ -75,36 +67,31 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
     want = [approved[c] for c in task.get("checks", []) if c in approved and c != "setup"]
     spec = {"role": t["role"], "feature": t["feature"], "scope": t["scope"], "task": t["task"],
             "attempt": t["attempt"], "worktree": worktree, "draft": draft_dir(home, tok),
-            "owns": tasks_owned(task), "new": task.get("new") or [],
+            "owns": tasks_mod.owned(task), "new": task.get("new") or [],
             "do": _task_do(task) if task.get("title") else state.get("text"), "previous": prev,
             "checks": [{"id": c["id"], "argv": checks.display_argv(c)} for c in want],
             "code": [], "rules": [],
             "cpt": compiler.chars_per_token(model or "haiku", profile)}
     if profile is None:  # captured at the first spawn that resolves to the role's model
-        from janus import profiles
         prof, _ = profiles.capture_role(home, t["role"])
         spec["cpt"] = compiler.chars_per_token(prof["model"], prof)
     if t["role"] == "builder" and task.get("pointers"):  # 8.3: the task's code, inlined
         try:
-            from janus import planning, slices as slices_mod
             checkout, _ = planning.base_commit(home, state, state["repo"])
-            spec["code"] = compiler.inline(slices_mod.stamp_late(task, worktree), repo_dir=checkout,
+            spec["code"] = compiler.inline(slices.stamp_late(task, worktree), repo_dir=checkout,
                                            worktree=worktree)
         except (LookupError, compiler.CompileError) as e:
             raise OrderRefused("cannot inline the task's code: %s" % e) from None
     if t["role"] == "judge":
         spec.update(_judge_spec(home, state, tok, task))
     elif t["role"] == "planner":
-        from janus import planning
         kind = (state["orders"].get(tok) or {}).get("kind") or "spec"
         spec.update(planning.planner_spec(home, state, tok, kind, draft_dir(home, tok),
                                           home.feature(state["slug"]).dir),
                     previous=state.get("retry_note") if t["attempt"] > 1 else None, owns=[], new=[])
     elif t["role"] == "cartographer":
-        from janus import planning
         spec.update(planning.cartographer_spec(home, state, tok, draft_dir(home, tok)))
     elif t["role"] == "reviewer":
-        from janus import planning
         kind = (state["orders"].get(tok) or {}).get("kind") or "challenge"
         spec.update(planning.reviewer_spec(home, state, tok, draft_dir(home, tok),
                                            home.feature(state["slug"]).dir, kind=kind))
@@ -112,7 +99,6 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
         spec["previous"] = state["retry_note"]  # 4.12: the retry carries its evidence
     if t["role"] == "builder" and state.get("repo"):  # 13.4: cards, stale lines withheld
         try:
-            from janus import knowledge, planning
             checkout, commit = planning.base_commit(home, state, state["repo"])
             spec["rules"] = knowledge.rules_for_order(home, state["repo"], checkout, commit)
         except (LookupError, gitx.GitError):
@@ -125,13 +111,7 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
         raise OrderRefused(str(e)) from None
 
 
-def tasks_owned(task):
-    from janus import tasks as tasks_mod
-    return tasks_mod.owned(task)
-
-
 def _judge_spec(home, state, tok, task):
-    from janus import judge, stop
     ctx = stop.repo_context(home, state)
     ev = state.get("evaluated") or {}
     if not ev.get("tree"):
@@ -161,13 +141,11 @@ def release_parks(home, state, worktree):
     # code at the base through `janus show` / `janus grep` (P3-02)
     if state.get("stage") not in machine.F_STAGES and not (worktree / ".git").exists():
         return "worktree_missing", {"text": "work tree %s does not exist" % worktree}
-    from janus import meter
     g = meter.gate(home)
     if g == "budget_100" or (g == "budget_80" and state.get("budget_ack") != meter.month_of()):
         return g, {"text": "this month's spend is %.2f USD of %.2f" % (
             meter.month_total(home), meter.budget(home)), "month": meter.month_of()}
     if provision.in_place(state) and state.get("foreign"):
-        from janus import inplace
         ex = set(inplace.excluded(home, state))
         still = [p for p in state["foreign"] if p not in ex and
                  gitx.run(["status", "--porcelain", "--", p], worktree).strip()]
@@ -222,7 +200,6 @@ def request(payload, ctx, args):
         if stop_park is None and t["role"] in WRITING_ROLES:
             problem = branch_problem(wt, repo["default_branch"])
             if provision.in_place(st):
-                from janus import inplace, stop
                 head = gitx.rev(wt, "HEAD")
                 if not problem and (gitx.head_branch(wt) != st.get("in_place_branch") or
                                     head != (st["bases"].get(st["repo"]) or {}).get("commit")):
@@ -259,7 +236,7 @@ def request(payload, ctx, args):
         L.transact(unverified)
         return Decision.deny("janus: order %s refused: %s. %s" % (tok, why, STOP)), ""
 
-    want_type = agent_type_for(t["role"])
+    want_type = tokens.agent_type(t["role"])
     outcome = {}
 
     def guard(state):
@@ -300,7 +277,6 @@ def request(payload, ctx, args):
     draft_dir(home, tok).mkdir(parents=True, exist_ok=True)
     store.write_text(order_file(home, tok), text)
     if t["role"] in WRITING_ROLES:
-        from janus import stop
         base = stop.record_baseline(home, L.view().state, tok)
         if provision.in_place(st):  # 11: a rollback point at every in-place release
             L.transact(lambda s: ledger.event("rollback_point", {

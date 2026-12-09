@@ -4,11 +4,12 @@ The janus root is $JANUS_HOME, else ~/.janus; a workspace's state home is
 <root>/<workspace>. Paths are real paths; comparison follows git's
 core.ignorecase, so case-insensitive file systems and macOS's /var symlink behave.
 """
+import hashlib
 import os
 import re
 from pathlib import Path
 
-from janus import hostos
+from janus import hostos, store
 
 ENV_HOME = "JANUS_HOME"
 ENV_PLUGIN_DATA = "CLAUDE_PLUGIN_DATA"
@@ -60,7 +61,6 @@ def janus_root(environ=None):
 def request_out(environ, verb, args):
     """Where PreToolUse leaves a request verb's output for the CLI to print (D5).
     Under the janus root, not a workspace: the CLI cannot learn its caller's lease."""
-    import hashlib
     key = hashlib.sha256(("\0".join([verb] + list(args))).encode("utf-8")).hexdigest()[:20]
     return janus_root(environ) / "out" / ("%s.%s.txt" % (check_name("verb", verb), key))
 
@@ -164,7 +164,6 @@ class StateHome:
         self.path.mkdir(parents=True, exist_ok=True)
         self.local("locks").mkdir(parents=True, exist_ok=True)
         if (self.path / ".git").exists() and not self.gitignore.exists():
-            from janus import store  # local import: store depends on paths
             store.write_text(self.gitignore, "".join(l + "\n" for l in GITIGNORE_LINES))
         return self
 

@@ -9,6 +9,7 @@ import contextlib
 import errno
 import fcntl
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -147,7 +148,6 @@ def detach(argv, *, env=None):
     warn about a child that outlives the caller."""
     if not isinstance(argv, (list, tuple)) or not argv:
         raise TypeError("argv must be a non-empty list")
-    import shutil
     exe = argv[0] if os.sep in argv[0] else shutil.which(argv[0], path=(env or os.environ).get("PATH"))
     if not exe:
         raise FileNotFoundError(argv[0])

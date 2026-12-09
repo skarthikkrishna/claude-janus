@@ -16,6 +16,7 @@ import json
 import os
 from dataclasses import dataclass, field
 
+from janus import pushback, tokens
 from janus.ledger import Fold, Ledger, event
 
 TERMINAL = ("done", "abandoned")
@@ -222,7 +223,7 @@ def apply(state, ev):
         if state["authorised"] == d["token"]:
             state["authorised"] = None
         state["recover_choice"] = None
-        if d["status"] in ("needs_decision", "needs_context") and _role_of(d["token"]) == "builder":
+        if d["status"] in ("needs_decision", "needs_context") and tokens.role_of(d["token"]) == "builder":
             state["needs"] += 1
     elif name == "order_orphaned":
         state["orders"][d["token"]]["status"] = "orphaned"
@@ -481,15 +482,16 @@ def workspace_ledger(home, *, session=None, actor="main"):
 # --- helpers --------------------------------------------------------------------
 
 def _task_scope(state):
+    """(scope, task) of the current task's orders; the small path's is s0, t01."""
     t = state.get("task") or {}
-    return "s%d.%s" % (int(t.get("slice") or 0), t.get("id") or "t01")
+    return "s%d" % int(t.get("slice") or 0), t.get("id") or "t01"
 
 
 def token(state, attempt=None):
     """The current task's builder token (8.1): the S path's synthesised s0.t01, or the
     feature task in its slice."""
-    return "%s.%s.b%d" % (state["feature"], _task_scope(state),
-                          (state["attempt"] if attempt is None else attempt) + 1)
+    return tokens.make(state["feature"], *_task_scope(state), "b",
+                       (state["attempt"] if attempt is None else attempt) + 1)
 
 
 def is_feature(state):
@@ -504,7 +506,7 @@ def workflow_due(state):
     return bool(g.get("kind") in ("slice", "ship_prep") and state["stage"] == "build"
                 and state["park"] is None and tok and not live_orders(state)
                 and state["orders"][tok]["status"] == "authorised"
-                and state.get("workflow") != g.get("id") and _role_of(tok) in ("builder", "judge"))
+                and state.get("workflow") != g.get("id") and tokens.role_of(tok) in ("builder", "judge"))
 
 
 def grant_args(state):
@@ -538,7 +540,7 @@ def grant_args(state):
 def _spawn_action(state, tok):
     """Spawn the authorised agent; once its spawn was allowed, wait for it (the main
     session's Stop fires before the agent's start releases the order: live P5-09)."""
-    role = _role_of(tok)
+    role = tokens.role_of(tok)
     if state["orders"][tok].get("spawned"):
         return Action("agent", "wait for the %s (%s); if it never started, spawn janus:%s with "
                       "prompt %s" % (role, tok, role, tok))
@@ -758,7 +760,7 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     evaluated tree, diff size) rides on task_done for the diff card."""
     _require_stage(state, "build")
     o = _require_released(state, tok)
-    if _role_of(tok) != "builder":
+    if tokens.role_of(tok) != "builder":
         raise Refused("order %s is not a builder's" % tok)
     done = event("order_completed", {"token": tok, "status": status})
     if status == "done":
@@ -866,7 +868,7 @@ def retry_builder(state, *, by="janus", note="", unlock=()):
 
 
 def judge_token(state):
-    return "%s.%s.j%d" % (state["feature"], _task_scope(state), state["attempt"] + 1)
+    return tokens.make(state["feature"], *_task_scope(state), "j", state["attempt"] + 1)
 
 
 def _lock_tests(state, tests):
@@ -885,7 +887,7 @@ def judge_done(state, tok, *, verdict, note="", evidence=None, demoted=False):
     o = _require_released(state, tok)
     if verdict not in ("approve", "reject", "concern"):
         raise Refused("unknown verdict %r" % verdict)
-    if _role_of(tok) != "judge":
+    if tokens.role_of(tok) != "judge":
         raise Refused("order %s is not a judge's" % tok)
     vd = {"token": tok, "verdict": verdict, "note": note, "demoted": demoted}
     if verdict in ("approve", "concern"):
@@ -1510,7 +1512,7 @@ FEATURE_KINDS = SPEC_KINDS + DESIGN_KINDS + ("challenge", "knowledge", "converge
 def feature_token(state, letter):
     """`<feature>.s0.t00.<p|r><n>` at the spec, `s<slice>` at a design (8.1). The
     attempt is one more than the orders already issued with that prefix."""
-    prefix = "%s.%s.t00.%s" % (state["feature"], _scope(state), letter)
+    prefix = tokens.prefix(state["feature"], _scope(state), "t00", letter)
     n = 1 + sum(1 for t in state["orders"] if t.startswith(prefix) and t[len(prefix):].isdigit())
     return prefix + str(n)
 
@@ -1652,7 +1654,6 @@ def _change_request(state, gate):
 
 
 def _on_challenge(state, option):
-    from janus import pushback
     """Rulings recorded (decision records: P3-05); the planner writes them into the
     artifact as a delta, which then goes to approval. Every ruling reaches the
     artifact this way (6.2's "if rulings changed text" is decided by the planner
@@ -1676,7 +1677,7 @@ def _on_challenge(state, option):
 
 def _decision_order(state, note):
     """10: the builder's needs_decision note becomes one reviewer item."""
-    prefix = "%s.%s.r" % (state["feature"], _task_scope(state))
+    prefix = tokens.prefix(state["feature"], *_task_scope(state), "r")
     n = 1 + sum(1 for t in state["orders"] if t.startswith(prefix))
     return [event("order_authorised", {"token": prefix + str(n), "kind": "decision",
                                        "repo": state.get("repo"), "note": (note or "")[:1200]})]
@@ -1865,12 +1866,6 @@ class Action:
     verb: str = field(default="")
 
 
-def _role_of(tok):
-    letter = tok.rsplit(".", 1)[-1][:1]
-    return {"p": "planner", "r": "reviewer", "b": "builder", "j": "judge",
-            "c": "cartographer"}.get(letter, "builder")
-
-
 def _card_action(state, gate):
     """Show the pending card, or wait for its answer once it is on screen."""
     if state["cards"][gate]["status"] == "issued":
@@ -1915,7 +1910,7 @@ def next_action(state, *, orphaned=False):
             if state.get("recover_choice") or orphaned:
                 return Action("main", "run `janus recover %s`" % f, "janus recover")
             live = live_orders(state)[0]
-            return Action("agent", "wait for the %s (%s)" % (_role_of(live), live))
+            return Action("agent", "wait for the %s (%s)" % (tokens.role_of(live), live))
         if state.get("awaiting_note"):
             return Action("operator", "type what should change; your next prompt goes to "
                           "the %s" % ("builder" if stage == "build" else "planner"))

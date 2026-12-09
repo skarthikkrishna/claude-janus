@@ -14,6 +14,7 @@ import hashlib
 import os
 import re
 import shutil
+import sys
 
 from janus import hostos
 
@@ -82,7 +83,6 @@ def ok(args, cwd, **kw):
 def detach_janus(module, args, *, environ=None):
     """Start `python3 -m janus.<module> <args>` detached (spec 4, 13.5): the hook
     that starts it returns at once. The child finds this janus via PYTHONPATH."""
-    import sys
     lib = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ if environ is None else environ)
     env["PYTHONPATH"] = lib + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")

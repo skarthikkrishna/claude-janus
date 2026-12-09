@@ -12,7 +12,8 @@ import os
 import sys
 import time
 
-from janus import __version__
+from janus import __version__, doctor, machine, paths, pushback, recover, render, requests, \
+    session, ship
 
 HOOK_SILENCE_S = 3600
 EXIT_HOOKS = 3
@@ -31,7 +32,6 @@ def build_parser():
     for name, text in (("next", "the single legal next action"), ("card", "the pending card")):
         p = sub.add_parser(name, help=text)
         p.add_argument("feature")
-    from janus import requests
     for verb in requests.VERBS:
         p = sub.add_parser(verb, help="request verb (done by the hook)")
         p.add_argument("args", nargs="*")
@@ -40,7 +40,6 @@ def build_parser():
 
 def hooks_running(environ, now=None):
     """(ok, message). 7.3: some bound session has a heartbeat in the last hour."""
-    from janus import doctor
     now = time.time() if now is None else now
     bound = doctor.bound_sessions(environ)
     if not bound:
@@ -52,12 +51,10 @@ def hooks_running(environ, now=None):
 
 
 def _home(environ):
-    from janus import paths, session
     return paths.state_home(session.workspace_name(environ), environ)
 
 
 def _state(home, slug):
-    from janus import machine, paths
     try:
         fp = home.feature(slug)
     except paths.PathRefused as e:
@@ -68,7 +65,6 @@ def _state(home, slug):
 
 
 def cmd_status(environ, out):
-    from janus import machine, render, session
     home = _home(environ)
     features = session.open_features(home)
     pending = None
@@ -84,7 +80,6 @@ def cmd_status(environ, out):
 
 def cmd_pushback(environ, out, slug):
     """4.6: without these numbers nobody can tell a strict reviewer from a noisy one."""
-    from janus import pushback
     home = _home(environ)
     try:
         st = _state(home, slug)
@@ -97,13 +92,11 @@ def cmd_pushback(environ, out, slug):
 
 
 def cmd_next(environ, out, slug):
-    from janus import machine
     try:
         st = _state(_home(environ), slug)
     except LookupError:
         out.write("janus: no feature %s\n" % slug)
         return 1
-    from janus import recover
     L = machine.feature_ledger(_home(environ), slug)
     a = machine.next_action(st, orphaned=recover.orphaned(environ, L, st))
     out.write("%s: %s\n" % ({"main": "do", "agent": "wait", "operator": "wait for the operator",
@@ -112,7 +105,6 @@ def cmd_next(environ, out, slug):
 
 
 def cmd_card(environ, out, slug):
-    from janus import machine
     try:
         st = _state(_home(environ), slug)
     except LookupError:
@@ -120,7 +112,6 @@ def cmd_card(environ, out, slug):
         return 1
     gate = machine.pending_gate(st)
     if gate is None and st["stage"] == "done":  # the eval card, again (17.4)
-        from janus import ship
         card = ship.eval_text(_home(environ), st)
         if card:
             out.write(card + "\n")
@@ -135,7 +126,6 @@ def cmd_card(environ, out, slug):
 
 
 def cmd_request(environ, out, err, verb, args):
-    from janus import requests
     try:
         code, text = requests.read_out(environ, verb, args)
     except requests.NotFresh as e:
@@ -155,7 +145,6 @@ def main(argv=None, environ=None, out=None, err=None):
         parser.print_help(out)
         return 0
     if args.verb == "doctor":
-        from janus import doctor
         return doctor.run(environ, out=out, rebaseline=args.rebaseline)
     ok, why = hooks_running(environ)
     if not ok:

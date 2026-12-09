@@ -3,7 +3,7 @@ stamped pointers, and the text of its requirements from the approved spec, so th
 builder and the judge both see what the task must do."""
 import json
 
-from janus import drafts, slices
+from janus import drafts, slices, store
 
 
 def _rows(home, state):
@@ -58,6 +58,5 @@ def stamp_file(home, state, blob_of):
     if not tasks:
         return []
     stamped = slices.stamp(tasks, blob_of)
-    from janus import store
     store.write_text(p, "".join(json.dumps(t, sort_keys=True) + "\n" for t in stamped))
     return stamped

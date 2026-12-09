@@ -9,9 +9,11 @@ operator can answer a card the hook showed. For the same reason typed `approve
 <gate>` is refused. `set` is staging (intake.handle_set): the staged value is
 shown back on, and committed by, the card that consumes it.
 """
+import os
 import re
 
-from janus import machine, paths, session
+from janus import cards, doctor, intake, machine, paths, session, slices
+from janus.hook.decision import Decision
 
 READ_ONLY = ("status", "why")
 CONFIRM_GATE = "verb"
@@ -42,7 +44,6 @@ def parse(prompt):
 
 def handle(environ, lease, payload):
     """Returns a hook Decision for a verb prompt, or None if the prompt is not one."""
-    from janus.hook.decision import Decision
     parsed = parse(payload.get("prompt"))
     if parsed is None:
         return None
@@ -114,7 +115,6 @@ def on_confirm(environ, home, lease, option, answers, sid, rec):
     if verb == "leave":
         return leave(environ, home, lease, sid)
     if verb == "set":  # the confirmed `set` line (7.5)
-        from janus import intake
         return intake.apply_set(environ, lease, sid, arg)
     L = machine.feature_ledger(home, lease["feature"], session=sid)
     try:
@@ -133,7 +133,6 @@ def on_confirm(environ, home, lease, option, answers, sid, rec):
 
 
 def consumers_of(home, st, topic):
-    from janus import slices
     try:
         text = (home.feature(st["slug"]).dir / "tasks.jsonl").read_text(encoding="utf-8")
     except OSError:
@@ -145,7 +144,6 @@ def consumers_of(home, st, topic):
 def leave_request(environ, lease, sid):
     """`/janus leave` (7.6): refused while an order is live; else a confirm card."""
     if not lease.get("feature"):  # still a card: a scheduled `/janus leave` is bare text
-        from janus import cards
         home = session.home_of(lease, environ)
         try:
             cards.issue_generic(home, CONFIRM_GATE, "confirm", CONFIRM_LABELS,
@@ -169,8 +167,6 @@ def leave(environ, home, lease, sid):
 
 
 def _remove_lease(environ, sid):
-    import os
-    from janus import doctor
     removed = False
     for d in doctor.plugin_data_dirs(environ):
         p = os.path.join(os.fspath(d.path), "sessions", "%s.json" % paths.check_session(sid))

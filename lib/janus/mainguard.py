@@ -14,7 +14,7 @@ same rule in one operator turn park the feature (`denials`).
 """
 import json
 
-from janus import hostos, ledger, machine, orders, paths, requests, session, store
+from janus import hostos, intake, ledger, machine, paths, requests, session, store, tokens
 from janus.hook.decision import Decision
 
 HOST_UI_TOOLS = frozenset({"mcp__ccd_turn__update_plan", "mcp__ccd_turn__wrap_up",
@@ -44,7 +44,6 @@ def check(payload, ctx, lease):
     if st:
         nxt = machine.next_action(st).text
     else:
-        from janus import intake
         nxt = intake.next_for(ctx.environ, lease).text
     if payload.get("permission_mode") == "plan":
         return _deny("plan_mode", "janus: plan mode is not used in a janus session (a hook "
@@ -74,7 +73,7 @@ def check(payload, ctx, lease):
                      "ledger).")
     if tool == "Agent":
         tok = st.get("authorised") if st else None
-        want = orders.agent_type_for(orders.parse_token(tok)["role"]) if tok else None
+        want = tokens.agent_type(tokens.role_of(tok)) if tok else None
         if tok and ti.get("subagent_type") == want and (ti.get("prompt") or "").strip() == tok \
                 and st["orders"][tok]["status"] == "authorised":
             L = machine.feature_ledger(home, lease["feature"],

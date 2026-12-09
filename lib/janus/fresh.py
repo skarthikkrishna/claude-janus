@@ -13,7 +13,7 @@ change does, because that is what the builder will read.
 """
 from dataclasses import dataclass, field
 
-from janus import fetch, gitx, store, workspace
+from janus import fetch, gitx, graph, provision, store, workspace
 
 CURRENT, UNVERIFIED = "CURRENT", "UNVERIFIED"
 
@@ -40,7 +40,6 @@ def snapshot_tree(home, slug, repo, worktree):
 
 
 def _workdir(home, state, repo):
-    from janus import provision
     return provision.workdir(home, state, repo)
 
 
@@ -61,7 +60,6 @@ def update_base(home, rec, path, base, index, declared):
     graph-relevant paths of diff-tree(old, base) when the old commit is an ancestor;
     the whole repo otherwise (a force-push, or new reader versions). Returns what was
     done, for the caller's record: ("none" | "targeted" | "full", paths)."""
-    from janus import graph
     entry = index.get(rec["id"]) or {}
     old = entry.get("commit")
     same_readers = entry.get("extractor_versions") == graph.reader_versions()
@@ -91,7 +89,6 @@ def _overlay_path(home, slug, repo):
 def update_overlay(home, slug, rec, path, anchor, tree, objdir, declared):
     """A feature work tree's facts: the anchor's (from the blob cache) plus the
     graph-relevant paths that differ between the anchor and the work tree's snapshot."""
-    from janus import graph
     p = _overlay_path(home, slug, rec["id"])
     doc = store.read_json(p) if p.exists() else None
     if doc and doc.get("anchor") == anchor and doc.get("tree") == tree and \
@@ -114,7 +111,6 @@ def update_overlay(home, slug, rec, path, anchor, tree, objdir, declared):
 def fresh(home, state):
     """Verdict for the feature's scope: its repos plus their graph neighbours (13.3).
     Never a network call; any git error is UNVERIFIED, never a false CURRENT."""
-    from janus import graph
     stamp, done = {}, {}
     declared = _declared(home)
     index = graph.read_index(home)
