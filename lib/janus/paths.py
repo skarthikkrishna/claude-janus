@@ -141,6 +141,11 @@ class StateHome:
     def fetch_lock(self, repo):
         return self.local("fetch") / (check_name("repo", repo) + ".lock")
 
+    def snapshot_index(self, feature, repo):
+        """janus's own index for a feature's work tree snapshots (11)."""
+        return self.local("snap") / ("%s-%s.index" % (check_name("feature", feature),
+                                                   check_name("repo", repo)))
+
     def ship_message(self, feature, repo):
         return self.local("ship", feature) / (check_name("repo", repo) + ".msg")
 

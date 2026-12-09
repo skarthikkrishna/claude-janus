@@ -345,8 +345,7 @@ def check_footprint(environ, *, rebaseline=False, budget_s=FOOTPRINT_BUDGET_S):
             except Exception as e:
                 bad.append("%s: inventory failed: %s" % (name, e))
                 continue
-            v = footprint.violations(base, now, branch_pattern=r.get("branch_pattern") or
-                                     "feature/{slug}", remote_name=r.get("remote_name") or "",
+            v = footprint.violations(base, now, branch_pattern=workspace.branch_pattern(r), remote_name=r.get("remote_name") or "",
                                      default_branch=r.get("default_branch") or "")
             if v:
                 bad.append("%s: %s%s" % (name, "; ".join(v[:5]),

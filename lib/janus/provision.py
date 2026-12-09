@@ -29,7 +29,7 @@ def branch_for(home, repo, slug):
     r = workspace.repo(home, repo)
     if r is None:
         raise ProvisionError("repo %s is not registered" % repo)
-    return (r.get("branch_pattern") or "feature/{slug}").replace("{slug}", slug), r
+    return workspace.branch_name(r, slug), r
 
 
 def checkout_of(home, repo):
@@ -187,8 +187,7 @@ def move_to_worktree(environ, home, L, st, tree):
                    "the new work tree")
         except (ProvisionError, checks.CheckError) as e:
             problem = str(e)
-    gitx.rollback(wt, home.objects(repo), home.local("snap") / ("%s-%s.index" % (slug, repo)),
-                  tree)
+    gitx.rollback(wt, home.objects(repo), home.snapshot_index(slug, repo), tree)
     return wt, branch, problem
 
 

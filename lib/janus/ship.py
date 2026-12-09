@@ -39,7 +39,7 @@ import shlex
 import shutil
 import textwrap
 
-from janus import checks, fetch, fresh, gitx, inplace, ledger, machine, parks, profiles, \
+from janus import checks, fetch, gitx, inplace, ledger, machine, parks, profiles, \
     provision, render, requests, session, stop, store, tokens, workspace
 from janus.hook.decision import Decision
 
@@ -289,16 +289,6 @@ def _need(remaining, seconds, what):
         raise OutOfTime(what)
 
 
-def _snapshot(home, st, c):
-    if provision.in_place(st):
-        return inplace.snapshot(home, st, c)
-    return _snapshot_full(home, st, c)
-
-
-def _snapshot_full(home, st, c):
-    return fresh.snapshot_tree(home, st["slug"], c["repo"], c["worktree"])
-
-
 def checks_budget(home, repo):
     return sum(int(x.get("timeout_s") or checks.DEFAULT_TIMEOUT_S) + checks.GRACE_S
                for x in checks.runnable(home, repo))
@@ -310,7 +300,7 @@ def _run_checks(environ, home, L, st, c, tree):
     partial commit, an index-only hook edit), it is snapshotted as a rollback
     point, set to `tree` for the checks, and put back after. Returns (green, excerpt)."""
     restore_pending(home, L)
-    wt, cur = c["worktree"], _snapshot(home, st, c)
+    wt, cur = c["worktree"], stop.evaluated_tree(home, st, c)
     moved = cur != tree
     if moved:
         # the event comes BEFORE the switch: a run killed in between is put back by the
@@ -464,7 +454,7 @@ def _commit(environ, home, L, st, c, remaining):
                     "card is issued again, nothing committed")
     choice = st.get("park_choice")
     if choice == parks.RESTORE:  # the changed_since_evaluation card's answer
-        point = _snapshot(home, st, c)
+        point = stop.evaluated_tree(home, st, c)
         L.transact(lambda s: ledger.event("rollback_point", {"repo": c["repo"], "tree": point,
                                                              "why": "restore the evaluated tree"}))
         if provision.in_place(st):  # only the builder's paths go back (11)
@@ -482,7 +472,7 @@ def _commit(environ, home, L, st, c, remaining):
         lines.append("left out as yours: %s" % (", ".join(named) or "nothing"))
     if choice == parks.RERUN or mine_now:
         _need(remaining, checks_budget(home, c["repo"]), "re-running the checks")
-        now = _snapshot(home, st, c)
+        now = stop.evaluated_tree(home, st, c)
         green, text = _run_checks(environ, home, L, st, c, now)
         if not green:
             L.transact(lambda s: machine.commit_blocked(s, repo=c["repo"], reason="check_failed",
@@ -512,7 +502,7 @@ def _commit(environ, home, L, st, c, remaining):
             _commit_failed(L, c, text[:EXCERPT])
             return _out(L, "janus: your paths are left out; the commit is yours", lines + [text])
     # 2. the tree to commit is the evaluated tree
-    now = _snapshot(home, st, c)
+    now = stop.evaluated_tree(home, st, c)
     if now != ev_tree:
         changed = [p for _, p in gitx.diff_names(wt, c["objdir"], c["index"], ev_tree, now)]
         text = "Changed after the checks ran: %s%s" % (", ".join(changed[:10]),

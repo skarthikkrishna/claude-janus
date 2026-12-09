@@ -218,5 +218,24 @@ class SnapshotCostTest(unittest.TestCase):
         self.assertEqual(len(self.run_case(reseed=True)), 50)
 
 
+
+class OneJudgeForStopAndRecover(unittest.TestCase):
+    """stop.verdicts_for: the stop pipeline and `janus recover`'s re-evaluation judge a
+    work tree alike, ownership included (re-evaluation once skipped it)."""
+
+    def test_ownership_holds_on_re_evaluation_unless_accepted(self):
+        from janus import stop
+        snap = {"exists": True, "branch": "feature/x", "head": "c0", "others": {},
+                "refs": {"refs": {}, "config": {}, "upstream": {}}, "config": {}}
+        st = {"feature": None, "task": {"id": "t01", "owns": ["src/a.py"]}, "bases": {},
+              "ship": {}, "test_lock": {}, "mode": "worktree"}
+        ctx = {"repo": "app", "branch": "feature/x", "default": "main", "remotes": []}
+        base = dict(snap, refs={"refs": {}, "config": {}}, config={})
+        now = dict(snap, refs={"refs": {}, "config": {}}, config={})
+        diff = [("M", "src/a.py"), ("M", "src/b.py")]
+        kinds = [v.kind for v in stop.verdicts_for(None, st, ctx, base, now, diff)]
+        self.assertEqual(kinds, ["outside_ownership"])
+        self.assertEqual(stop.verdicts_for(None, st, ctx, base, now, diff, accept=["src/b.py"]), [])
+
 if __name__ == "__main__":
     unittest.main()

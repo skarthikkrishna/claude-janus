@@ -36,7 +36,7 @@ def _repo(home, repo):
 
 
 def snapshot_tree(home, slug, repo, worktree):
-    return gitx.snapshot(worktree, home.objects(repo), home.local("snap") / ("%s-%s.index" % (slug, repo)))
+    return gitx.snapshot(worktree, home.objects(repo), home.snapshot_index(slug, repo))
 
 
 def _workdir(home, state, repo):

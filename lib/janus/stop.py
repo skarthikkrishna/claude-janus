@@ -39,13 +39,13 @@ def baseline_path(home, tok):
 def repo_context(home, state):
     repo = state["repo"]
     rec, checkout = workspace.need(home, repo), workspace.repo_paths(home)[repo]
-    branch = (rec.get("branch_pattern") or "feature/{slug}").replace("{slug}", state["slug"])
+    branch = workspace.branch_name(rec, state["slug"])
     if provision.in_place(state):
         branch = state.get("in_place_branch")
     return {"repo": repo, "checkout": checkout, "default": rec["default_branch"],
             "remotes": [rec["remote_name"]] if rec.get("remote_name") else [], "branch": branch,
             "worktree": provision.workdir(home, state, repo), "objdir": home.objects(repo),
-            "index": home.local("snap") / ("%s-%s.index" % (state["slug"], repo))}
+            "index": home.snapshot_index(state["slug"], repo)}
 
 
 def snap_parked(home, L, tok, ctx):
@@ -80,7 +80,7 @@ def gather(home, state):
     c = repo_context(home, state)
     # 11 step 4: the feature's other work trees must not change under this order (P6-01)
     others = [(home.worktree(state["slug"], r), home.objects(r),
-               home.local("snap") / ("%s-%s.index" % (state["slug"], r)))
+               home.snapshot_index(state["slug"], r))
               for r, b in sorted((state.get("bases") or {}).items())
               if r != c["repo"] and (b or {}).get("mode") != "in_place"]
     return c, reconcile.gather(checkout=c["checkout"], worktree=c["worktree"], branch=c["branch"],
@@ -208,14 +208,7 @@ def run(environ, home, L, tok, payload):
                          if p not in set(mine) | set(inplace.excluded(home, st)))
         diff = [(s_, p) for s_, p in diff if p in set(mine)]
         rec_tree = inplace.snapshot(home, st, ctx)
-    verdicts = reconcile.judge(base, now, base_commit=st["bases"].get(ctx["repo"], {}).get("commit")
-                               or base["head"], branch=ctx["branch"], default_branch=ctx["default"],
-                               remotes=ctx["remotes"], diff=diff,
-                               test_lock=locked_paths(st, ctx["repo"], (st.get("task") or {}).get("id", "t01")),
-                               owns=tuple(tasks_mod.owned(tasks_mod.current(home, st))),
-                               new=tuple(tasks_mod.current(home, st).get("new") or ()),
-                               mode="in_place" if here else "worktree",
-                               ship_record=st["ship"].get(ctx["repo"], "none"))
+    verdicts = verdicts_for(home, st, ctx, base, now, diff)
     if not _mine(seen, tok, "reconciled", phase="stop", tree=rec_tree):
         L.transact(lambda s: ledger.event("reconciled", {
             "token": tok, "phase": "stop", "tree": rec_tree, "full": now["tree"],
@@ -270,9 +263,7 @@ def run(environ, home, L, tok, payload):
             % "; ".join(hygiene.duplicate_text(d) for d in found["duplicates"][:4]))
 
     # 5. re-snapshot after checks (in place: the owned tree; checks' outputs are not owned)
-    after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
-    if here:
-        after = inplace.snapshot(home, st, ctx)
+    after = evaluated_tree(home, st, ctx)
     if not _mine(seen, tok, "reconciled", phase="after_checks"):
         added = [p for s_, p in gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"],
                                                 now["tree"], after) if s_ == "A"] \
@@ -285,6 +276,30 @@ def run(environ, home, L, tok, payload):
                      after, note, found)
     return finish(lambda s: machine.order_done(s, tok, status="done", checks_green=True,
                                                reconciled=True, **size))
+
+
+def evaluated_tree(home, st, ctx):
+    """The tree a change is evaluated at: the whole work tree, or in place the base with
+    only the builder's owned paths taken from the checkout (17.2)."""
+    if provision.in_place(st):
+        return inplace.snapshot(home, st, ctx)
+    return fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
+
+
+def verdicts_for(home, st, ctx, base, now, diff, accept=()):
+    """11: reconciliation of the work tree against the release baseline, with the
+    task's ownership (plus paths the operator accepted into it) and the test lock. The
+    stop pipeline and `janus recover`'s re-evaluation judge alike."""
+    task = tasks_mod.current(home, st)
+    return reconcile.judge(base, now, base_commit=st["bases"].get(ctx["repo"], {}).get("commit")
+                           or base["head"], branch=ctx["branch"], default_branch=ctx["default"],
+                           remotes=ctx["remotes"], diff=diff,
+                           test_lock=locked_paths(st, ctx["repo"], (st.get("task") or {}).get("id", "t01")),
+                           reopened=list(accept),
+                           owns=tuple(tasks_mod.owned(task)) + tuple(accept),
+                           new=tuple(task.get("new") or ()),
+                           mode="in_place" if provision.in_place(st) else "worktree",
+                           ship_record=st["ship"].get(ctx["repo"], "none"))
 
 
 def violation_text(bad):
@@ -381,15 +396,9 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
     base_commit = st["bases"].get(ctx["repo"], {}).get("commit") or base["head"]
     diff = gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"], base["tree"], now["tree"]) \
         if now["tree"] and base.get("tree") else []
-    lock = locked_paths(st, ctx["repo"], (st.get("task") or {}).get("id", "t01"))
-    here = provision.in_place(st)
-    if here:
+    if provision.in_place(st):
         diff = [(s_, p) for s_, p in diff if p in set(inplace.mine(home, st))]
-    verdicts = reconcile.judge(base, now, base_commit=base_commit, branch=ctx["branch"],
-                               default_branch=ctx["default"], remotes=ctx["remotes"], diff=diff,
-                               test_lock=lock, reopened=list(accept),
-                               mode="in_place" if here else "worktree",
-                               ship_record=st["ship"].get(ctx["repo"], "none"))
+    verdicts = verdicts_for(home, st, ctx, base, now, diff, accept)
     L.transact(lambda s: ledger.event("reconciled", {
         "token": tok, "phase": "recover", "tree": now["tree"],
         "verdicts": [{"kind": v.kind, **v.detail} for v in verdicts], "accepted": list(accept)}))
@@ -410,9 +419,7 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
         snap_parked(home, L, tok, ctx)
         return end(ok=False, park_reason=reason, detail={
             "text": checks.hung_text(check) if reason == "check_hung" else checks.excerpt(ev)})
-    after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
-    if here:
-        after = inplace.snapshot(home, st, ctx)
+    after = evaluated_tree(home, st, ctx)
     if after != now["tree"]:
         L.transact(lambda s: ledger.event("reconciled", {"token": tok, "phase": "after_checks",
                                                          "tree": after}))

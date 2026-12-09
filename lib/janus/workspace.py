@@ -384,6 +384,15 @@ def commit(home, draft=None, name=None):
     return ws
 
 
+def branch_pattern(r):
+    return (r or {}).get("branch_pattern") or DEFAULT_PATTERN
+
+
+def branch_name(r, slug):
+    """The feature branch for a repo record (17.1): its pattern with the slug."""
+    return branch_pattern(r).replace("{slug}", slug)
+
+
 def base_ref(repo):
     """Derived, never stored (5.1)."""
     if repo.get("remote_name"):
