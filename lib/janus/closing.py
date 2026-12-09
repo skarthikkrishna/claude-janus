@@ -16,7 +16,7 @@ shipped feature's ownership delta into the repo's map (23.1).
 """
 import json
 
-from janus import checks, compat, drafts, gitx, knowledge, ledger, machine, owners, requests, stop, \
+from janus import acceptance, checks, compat, drafts, gitx, knowledge, ledger, machine, owners, requests, stop, \
     store, workspace
 from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
@@ -39,44 +39,38 @@ def entries(home, state, repo=None):
     return rows, approved == store.file_sha(path)
 
 
-class OutOfTime(Exception):
-    """`janus close` did not fit in one call; what ran is recorded and the next call resumes."""
-
-
-def _fits(remaining, seconds):
-    if remaining is not None and remaining() < seconds + checks.MARGIN_S:
-        raise OutOfTime()
-
-
-def _closed_on(L, ev, repo, tree):
-    """The `ev` events of this close: this repo, on the tree being closed."""
+def _closed_on(L, ev, repo, tree, phase="close"):
+    """The `ev` events of this repo on `tree` in `phase`: what an interrupted call of
+    `janus close` (or the guard in `janus prepare`) already recorded."""
     return [e["data"] for e in L.events() if e["ev"] == ev and e["data"].get("repo") == repo
-            and e["data"].get("tree") == tree and e["data"].get("phase", "close") == "close"]
+            and e["data"].get("tree") == tree and e["data"].get("phase", "close") == phase]
 
 
 def _run(environ, home, L, state, repo, worktree, tree, phase, remaining=None):
     """Run the repo's approved acceptance checks and record them. Returns
-    [(entry, result)]; [] when there are none or the file changed since approval. At
-    close, a check already run on this tree is not run again (a resumed close), and
-    one that does not fit in `remaining()` raises OutOfTime after recording the rest."""
+    [(entry, result)]; [] when there are none or the file changed since approval. A
+    check this approved file already ran on this tree in this phase is not run again
+    (a resumed call), and one that does not fit in `remaining()` raises OutOfTime after
+    recording the rest."""
     rows, approved = entries(home, state, repo)
     rows = [e for e in rows if "argv" in e] if approved else []
-    done = {r["id"]: r for d in (_closed_on(L, "acceptance_checked", repo, tree) if phase == "close" else [])
+    sha = (state.get("approved") or {}).get(drafts.ACCEPTANCE_FILE, {}).get("hash")
+    done = {r["id"]: r for d in _closed_on(L, "acceptance_checked", repo, tree, phase) if d.get("hash") == sha
             for r in d.get("results") or []}
     if not rows:
         return []
     got, late = [], None
     for e in rows:
-        if checks.acceptance_id(e) in done:
-            got.append((e, done[checks.acceptance_id(e)]))
+        if acceptance.check_id(e) in done:
+            got.append((e, done[acceptance.check_id(e)]))
             continue
         try:
-            _fits(remaining, checks.acceptance_budget_s(e))
-        except OutOfTime as err:
+            checks.need(remaining, acceptance.budget_s(e))
+        except checks.OutOfTime as err:
             late = err
             break
-        got.append((e, checks.run_acceptance(home, e, worktree, environ=environ)))
-    fresh = [(e, r) for e, r in got if checks.acceptance_id(e) not in done]
+        got.append((e, acceptance.run(home, e, worktree, environ=environ)))
+    fresh = [(e, r) for e, r in got if acceptance.check_id(e) not in done]
     if fresh:
         _record_acceptance(L, repo, tree, phase, fresh)
     if late:
@@ -92,18 +86,15 @@ def _record_acceptance(L, repo, tree, phase, got):
                     for _, r in got]}))
 
 
-def guard(environ, home, L, repo, worktree, tree):
+def guard(environ, home, L, repo, worktree, tree, remaining=None):
     """The base guard (23.5, G3), on the pristine work tree during `janus prepare`: as
     lines, the `Observe:` checks that already meet their `expect` (they test nothing) and
     the `Keep:` checks that do not (there is nothing to keep); [] when every check is as
-    it should be. Run once per approved acceptance.json."""
-    st = L.view().state
-    approved = (st.get("approved") or {}).get(drafts.ACCEPTANCE_FILE, {}).get("hash")
-    if any(e["ev"] == "acceptance_checked" and e["data"].get("phase") == "base"
-           and e["data"].get("repo") == repo and e["data"].get("hash") == approved for e in L.events()):
-        return []
-    return [checks.acceptance_text(e) + (" fails" if e.get("keep") else " already passes")
-            for e, r in _run(environ, home, L, st, repo, worktree, tree, "base") if r["met"] != bool(e.get("keep"))]
+    it should be. Each check runs once per approved acceptance.json; raises OutOfTime
+    when the next does not fit in `remaining()`."""
+    got = _run(environ, home, L, L.view().state, repo, worktree, tree, "base", remaining)
+    return [acceptance.text(e) + (" fails" if e.get("keep") else " already passes")
+            for e, r in got if r["met"] != bool(e.get("keep"))]
 
 
 def _discharge(environ, home, L, st, ctx, tree, remaining=None):
@@ -119,7 +110,7 @@ def _discharge(environ, home, L, st, ctx, tree, remaining=None):
     if not names:
         return
     ids, builds = checks.discharge_checks(home, st["repo"])
-    _fits(remaining, sum(checks.budget_s(c) for c in checks.runnable(home, st["repo"])
+    checks.need(remaining, sum(checks.budget_s(c) for c in checks.runnable(home, st["repo"])
                          if c["id"] in set(ids) | set(builds)))
     try:
         hits, by = compat.discharge_slice(L, home, st, ctx, names, environ)
@@ -141,7 +132,7 @@ def _ratchets(environ, home, L, st, ctx, tree, remaining=None):
         if c["id"] in done:
             new = done[c["id"]]
         else:
-            _fits(remaining, checks.budget_s(c))
+            checks.need(remaining, checks.budget_s(c))
             ev = checks.run_recorded(L, home, ctx["repo"], c["id"], ctx["worktree"], tree=tree,
                                      environ=environ, phase="close")
             new = [] if ev["timed_out"] else checks.ratchet_new(home, st["slug"], ctx["repo"], c["id"],
@@ -177,7 +168,7 @@ def trace(home, L, st):
     table = {}
     for req, _, _ in drafts.requirements(text):
         mine = [t for t in tasks if req in (t.get("requirement_ids") or [])]
-        results = [ran[i] for i in (checks.acceptance_id(e) for e in rows
+        results = [ran[i] for i in (acceptance.check_id(e) for e in rows
                                     if e.get("requirement") == req and "argv" in e) if i in ran]
         argv = [e for e in rows if e.get("requirement") == req and "argv" in e]
         if any(t["id"] not in done for t in mine):
@@ -228,12 +219,12 @@ def close_request(payload, ctx, args):
     try:
         _discharge(ctx.environ, home, L, st, c, tree, ctx.remaining)
         if machine.repo_last(st):  # 23.6: this repo is built; hold it to what the spec said
-            findings += ["{} is red (exit {}){}".format(checks.acceptance_text(e), r["exit"],
+            findings += ["{} is red (exit {}){}".format(acceptance.text(e), r["exit"],
                                                       ": a regression" if e.get("keep") else "")
                          for e, r in _run(ctx.environ, home, L, st, c["repo"], c["worktree"], tree,
                                           "close", ctx.remaining) if not r["met"]]
             findings += _ratchets(ctx.environ, home, L, st, c, tree, ctx.remaining)
-    except OutOfTime:
+    except checks.OutOfTime:
         return Decision(), ("janus: closing needs more time than one call allows; what ran is "
                             "kept. Run `janus close {}` again to resume.\n".format(st["feature"]))
     table = trace(home, L, L.view().state)

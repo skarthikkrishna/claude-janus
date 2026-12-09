@@ -12,7 +12,7 @@ import json
 import os
 import re
 
-from janus import checks, owners, pushback, slices, store
+from janus import acceptance, owners, pushback, slices, store
 
 STATUS = {
     "builder": ("done", "needs_decision", "needs_context", "test_defect", "env_blocked"),
@@ -28,7 +28,7 @@ KNOWLEDGE_MAX_LINES = 40
 CITATION = re.compile(r"\[([^\[\]@\s]+)@([0-9a-f]{7,64})\]\s*$")
 REQ_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**(R\d+)\**[:.)\s]")
 EXAMPLE = re.compile(r"^\s*(?:[-*]\s*)?(Observe|Keep|By eye):\s*(\S.*)$", re.I)
-KINDS = {"observe": "observe", "keep": "keep", "by eye": "eye"}  # what the example asks of a check
+EXAMPLE_KINDS = {"observe": "observe", "keep": "keep", "by eye": "eye"}  # what an example asks of a check
 SCOPE_HEAD = re.compile(r"^##+\s+out of scope\b", re.I | re.M)
 ACCEPTANCE_FILE = "acceptance.json"  # a design's last file: the spec's examples as checks (23.5)
 NOTE_MAX = 2000
@@ -79,7 +79,7 @@ def examples(text):
         elif req and EXAMPLE.match(line):
             e = EXAMPLE.match(line)
             n += 1
-            out.append((req, n, KINDS[e.group(1).lower()], e.group(2).strip()))
+            out.append((req, n, EXAMPLE_KINDS[e.group(1).lower()], e.group(2).strip()))
     return out
 
 
@@ -279,11 +279,10 @@ def _acceptance(draft, files, repos, ctx):
     `Keep:` example's check says `"keep": true` and an `Observe:` one does not, so the
     guard and the close know which must already pass."""
     kinds = {(r, n): kind for r, n, kind, _ in ctx.get("examples") or () if kind != "eye"}
-    want = list(kinds)
     raw = _read(draft, ACCEPTANCE_FILE)
     if raw is None:
         return [f"{ACCEPTANCE_FILE} is missing: one entry for each `Observe:` and `Keep:` example of the "
-                f"spec ({', '.join(f'{r} example {n}' for r, n in want[:6])})"] if want else []
+                f"spec ({', '.join(f'{r} example {n}' for r, n in list(kinds)[:6])})"] if kinds else []
     try:
         entries = json.loads(raw)
     except ValueError:
@@ -293,19 +292,19 @@ def _acceptance(draft, files, repos, ctx):
     out, seen = [], set()
     for i, e in enumerate(entries, 1):
         key = (e.get("requirement"), e.get("example")) if isinstance(e, dict) else None
-        if key not in want:
+        if key not in kinds:
             out.append(f"{ACCEPTANCE_FILE} entry {i}: no `Observe:` or `Keep:` example {key} in the spec")
         elif key in seen:
             out.append("{} example {} is translated twice".format(*key))
         else:
             seen.add(key)
-            why = checks.acceptance_problem(e, repos)
+            why = acceptance.problem(e, repos)
             if not why and "argv" in e and bool(e.get("keep")) != (kinds[key] == "keep"):
                 why = ('a `Keep:` example\'s check says "keep": true' if kinds[key] == "keep"
                        else 'only a `Keep:` example\'s check says "keep": true')
             out += ["{} example {}: {}".format(key[0], key[1], why)] if why else []
     out += ["{} example {} has no entry in {}: translate it into a check, or say in `prose` why "
-            "no command can show it".format(r, n, ACCEPTANCE_FILE) for r, n in want if (r, n) not in seen]
+            "no command can show it".format(r, n, ACCEPTANCE_FILE) for r, n in kinds if (r, n) not in seen]
     files[ACCEPTANCE_FILE] = raw
     return out
 

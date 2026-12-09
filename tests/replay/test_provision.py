@@ -70,6 +70,43 @@ class HappyPathTest(Base):
         self.assertEqual(self.state()["stage"], "build")
 
 
+class ProgressTest(Base):
+    """`janus prepare` in timed steps: a step that does not fit in the hook's time left,
+    or any step after PROGRESS_S, ends the call with a progress line; the next call
+    goes on from there and runs nothing twice."""
+
+    def test_with_time_enough_one_call_prepares(self):
+        self.approve(setup="open('built.txt','w').write('ok')")
+        clock = [400.0]                                     # the hook's time left, in seconds
+        got = provision.provision(self.env, self.home, self.L, "app", self.base,
+                                  remaining=lambda: clock[0])
+        self.assertIsNone(got)                              # everything fitted
+        self.assertEqual(self.state()["stage"], "build")
+
+    def test_out_of_time_reports_progress_and_resumes(self):
+        self.approve(setup="open('built.txt','w').write('ok')")
+        left = iter([400.0, 1.0])                           # setup fits, the first check does not
+        got = provision.provision(self.env, self.home, self.L, "app", self.base,
+                                  remaining=lambda: next(left, 1.0))
+        self.assertRegex(got, r"^janus: preparing app: done setup \d+s; still to do: test$")
+        self.assertEqual(self.state()["stage"], "prepare")
+        self.assertIsNone(provision.provision(self.env, self.home, self.L, "app", self.base,
+                                              remaining=lambda: 400.0))
+        self.assertEqual([r["id"] for r in self.state()["checks_run"]], ["setup", "test"])  # setup once
+        self.assertEqual(self.state()["stage"], "build")
+
+    def test_a_long_call_reports_back_after_progress_s_with_an_estimate(self):
+        self.approve(setup="open('built.txt','w').write('ok')")
+        steps = provision.Steps(self.L, "app", None)
+        steps.run("setup", 0, lambda: None)
+        steps.started -= provision.PROGRESS_S + 1           # as if the call had run that long
+        self.L.transact(lambda s: ledger.event("check_run", {"repo": "app", "id": "test", "duration_s": 41.6}))
+        with self.assertRaises(checks.OutOfTime):
+            steps.run("test", 0, lambda: self.fail("not started"), "test")
+        self.assertEqual(steps.text(), "janus: preparing app: done setup 0s; still to do: test "
+                                       "(about 42s last time)")
+
+
 class FailureTest(Base):
     def test_failing_setup_parks_env_blocked(self):
         self.approve(setup="import sys; print('npm ERR! missing token'); sys.exit(1)")

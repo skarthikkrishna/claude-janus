@@ -273,15 +273,6 @@ def _with_eval(home, L, text):
 
 # --- request verbs: shared -------------------------------------------------------------
 
-class OutOfTime(Exception):
-    """A step does not fit in the handler's remaining time; the next run resumes."""
-
-
-def _need(remaining, seconds, what):
-    if remaining() < seconds + MARGIN_S:
-        raise OutOfTime(what)
-
-
 def checks_budget(home, repo):
     return sum(checks.budget_s(x) for x in checks.runnable(home, repo))
 
@@ -402,7 +393,7 @@ def commit_request(payload, ctx, args):
             return Decision.deny(f"janus: commit refused: {e}. Next: {machine.next_action(st).text}."), ""
         return Decision(), _with_eval(home, L, _commit(ctx.environ, home, L, L.view().state,
                                                        box["c"], ctx.remaining))
-    except OutOfTime as e:
+    except checks.OutOfTime as e:
         return Decision(), requests.outcome(L, f"janus: stopped before {e} to stay inside the "
                                                f"hook's time box; "
                                 f"run `janus commit {args[0]} {repo}` again to continue")
@@ -460,7 +451,7 @@ def _commit(environ, home, L, st, c, remaining):
         inplace.exclude(home, st, named)
         lines.append("left out as yours: %s" % (", ".join(named) or "nothing"))
     if choice == parks.RERUN or mine_now:
-        _need(remaining, checks_budget(home, c["repo"]), "re-running the checks")
+        checks.need(remaining, checks_budget(home, c["repo"]), "re-running the checks")
         now = stop.evaluated_tree(home, st, c)
         green, text = _run_checks(environ, home, L, st, c, now)
         if not green:
@@ -501,7 +492,7 @@ def _commit(environ, home, L, st, c, remaining):
                                                     detail={"text": text, "paths": changed}))
         return requests.outcome(L, "janus: the work tree is not the evaluated tree; nothing committed", lines)
     floor = min(MIN_COMMIT_S, commit_timeout(home, c["repo"]))
-    _need(remaining, 60 + floor + KILL_GRACE_S, "staging and the commit")
+    checks.need(remaining, 60 + floor + KILL_GRACE_S, "staging and the commit")
     # 3. stage, in the work tree's own index. In place: nothing but the change (17.2):
     # the operator's own staged work is never committed with it
     if provision.in_place(st):
@@ -525,7 +516,7 @@ def _commit(environ, home, L, st, c, remaining):
     # the commit's time box is what is left after staging (add + commit + grace fit, 7.1)
     timeout = min(commit_timeout(home, c["repo"]), remaining() - KILL_GRACE_S - MARGIN_S)
     if timeout < floor:
-        raise OutOfTime("the commit")
+        raise checks.OutOfTime("the commit")
     # 4. rollback point, then the commit with the repo's own hooks
     L.transact(lambda s: ledger.event("rollback_point", {"repo": c["repo"], "tree": now,
                                                          "why": "commit"}))
@@ -585,7 +576,7 @@ def _verify(environ, home, L, st, remaining):
     re-run on the committed tree (17.4, commit detection). Green is done; red parks."""
     c = stop.repo_context(home, st)
     tv = st["to_verify"]
-    _need(remaining, checks_budget(home, c["repo"]), "re-running the checks")
+    checks.need(remaining, checks_budget(home, c["repo"]), "re-running the checks")
     green, text = _run_checks(environ, home, L, st, c, tv["tree"])
     try:
         L.transact(lambda s: machine.commit_seen(

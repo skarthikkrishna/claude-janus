@@ -37,10 +37,10 @@ def request(payload, ctx, args):
             return Decision(), out
         # 23.3: the consumer's slice opened without a plan card; its base is taken from the
         # fetch this very call waited for
-        return Decision(), out.split("\n")[0] + "\n" + _prepare(ctx.environ, home, L, st, lease)
+        return Decision(), out.split("\n")[0] + "\n" + _prepare(ctx.environ, home, L, st, lease, ctx.remaining)
     if st["park"] or st["stage"] != "prepare":
         return requests.refused_here(st, "prepare"), ""
-    return Decision(), _prepare(ctx.environ, home, L, st, lease)
+    return Decision(), _prepare(ctx.environ, home, L, st, lease, ctx.remaining)
 
 
 def _registration(ctx, lease, home, sid):
@@ -87,7 +87,7 @@ def _release_wait(environ, home, L, st, lease):
     return requests.outcome(L, f"janus: release of {repo_id} fetched {fetch.human_age(age)} ago")
 
 
-def _prepare(environ, home, L, st, lease):
+def _prepare(environ, home, L, st, lease, remaining=None):
     repo_id = st["repo"]
     r = workspace.repo(home, repo_id)
     lines = []
@@ -125,12 +125,21 @@ def _prepare(environ, home, L, st, lease):
             return requests.outcome(L, f"janus: base {ref} does not resolve in {repo_id}")
     else:
         base = st["bases"][repo_id]["commit"]
-    provision.provision(environ, home, L, repo_id, base, fetched_at=fetched_at)
-    after = L.view().state
+    progress = provision.provision(environ, home, L, repo_id, base, fetched_at=fetched_at,
+                                   remaining=remaining)
+    if progress:  # the call stopped early; what it did is kept and the next call goes on
+        return requests.outcome(L, progress)
+    _record_prepared(home, L.view().state, repo_id, checkout, lines)
+    return requests.outcome(L, "janus: prepared {}: {}".format(repo_id, "; ".join(lines) or "done"))
+
+
+def _record_prepared(home, after, repo_id, checkout, lines):
+    """A repo whose work tree is ready: its knowledge cards the first time, its record in
+    feature.json, and the line `janus prepare` prints (appended to `lines`)."""
     if after["stage"] == "build":
         try:  # 4.9 step 2, 13.4: commands and tests cards, the first time a feature touches it
             if not knowledge.card_path(home, repo_id, "commands").exists():
-                knowledge.derive(home, repo_id, provision.checkout_of(home, repo_id),
+                knowledge.derive(home, repo_id, checkout,
                                  after["bases"][repo_id]["commit"])
         except Exception:  # noqa: BLE001 - fail-safe: cards are hints; a failure here must not stop the preparation
             pass
@@ -149,4 +158,3 @@ def _prepare(environ, home, L, st, lease):
                                excluded=[])
             lines.append("work tree {} on {} at {}".format(home.worktree(after["slug"], repo_id),
                                                        branch, (b.get("commit") or "")[:12]))
-    return requests.outcome(L, "janus: prepared {}: {}".format(repo_id, "; ".join(lines) or "done"))

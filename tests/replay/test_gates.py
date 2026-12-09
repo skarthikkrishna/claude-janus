@@ -412,7 +412,7 @@ class Gate1And3b(Flow):
         self.to_built(2)
         st = self.st()
         wt = self.home.worktree(st["slug"], "app")
-        with self.assertRaises(closing.OutOfTime):                      # the hook has no time left
+        with self.assertRaises(checks.OutOfTime):                      # the hook has no time left
             closing._run(dict(os.environ), self.home, self.L(), st, "app", wt,
                          st["evaluated"]["tree"], "close", remaining=lambda: 0)
         self.assertEqual(self.st()["stage"], "build")                   # nothing decided yet
@@ -450,6 +450,20 @@ class Gate1And3b(Flow):
         st = self.st()
         self.assertEqual(st["stage"], "design")
         self.assertIn("is red (exit 1): a regression", st["orders"][st["authorised"]]["note"])
+
+    def test_a_keep_check_that_fails_on_the_base_keeps_nothing_and_goes_back(self):
+        self.spec = MARK_SPEC.replace("## Out of scope", "R3: the greeting module still says hey.\n"
+                                      "  Keep: src/app.py still says hey.\n\n## Out of scope")
+        says_hey = [sys.executable, "-c", "import sys; sys.exit(0 if 'hey' in open('src/app.py').read() else 1)"]
+        keep = {"requirement": "R3", "example": 1, "repo": "app", "argv": says_hey, "expect": {"exit": 0}, "keep": True}
+        self.to_design()
+        self.design(accept(SEES_MARK) + [keep], tasks=[MARK_TASKS[0], dict(MARK_TASKS[1], requirement_ids=["R2", "R3"])])
+        self.card("Approve and run this slice")
+        self.prepare()
+        st = self.st()
+        self.assertEqual(st["stage"], "design")
+        self.assertIn("R3.1", st["orders"][st["authorised"]]["note"])
+        self.assertIn("(already true; must still pass) fails", st["orders"][st["authorised"]]["note"])
 
     def test_an_acceptance_file_changed_after_approval_does_not_run(self):
         self.to_built(2)

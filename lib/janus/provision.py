@@ -12,17 +12,58 @@ Every step is idempotent and leaves a ledger event, so a killed run resumes:
 4. If the repo sets core.hooksPath, it must now resolve to an existing directory
    in the work tree (the recipe may recreate it); if not, `Approve and commit` is
    withheld for this repo. Then the repo's first check, once.
+5. Each ratchet's baseline, then the acceptance checks on the pristine tree (23.4, 23.5).
 Any failure parks env_blocked with the excerpt on the card.
+
+Steps 3 to 5 are timed (Steps): one that does not fit in the hook's time left, or any
+step after PROGRESS_S, ends the call with a progress line, and the next `janus prepare`
+goes on from there.
 """
 import os
 from pathlib import Path
 import shutil
+import time
 
 from janus import checks, closing, gitx, ledger, machine, store, workspace
 
 
 class ProvisionError(Exception):
     pass
+
+
+PROGRESS_S = 90  # after this long, a call reports what it did and the next call goes on
+
+
+class Steps:
+    """The slow steps of one `janus prepare` call, timed. A step that does not fit in
+    `remaining()`, or any step once PROGRESS_S has passed, raises checks.OutOfTime and
+    is remembered as `next`, with how long its check took last time."""
+
+    def __init__(self, L, repo, remaining):
+        self.L, self.repo, self.remaining = L, repo, remaining
+        self.done, self.next, self.started = [], None, time.monotonic()
+
+    def run(self, name, seconds, fn, cid=None):
+        try:
+            if self.done and time.monotonic() - self.started > PROGRESS_S:
+                raise checks.OutOfTime(name)
+            checks.need(self.remaining, seconds, name)
+        except checks.OutOfTime:
+            self.next = (name, checks.last_duration(self.L, self.repo, cid) if cid else None)
+            raise
+        t = time.monotonic()
+        try:
+            fn()
+        except checks.OutOfTime:  # the step itself ran out (the acceptance checks, one by one)
+            self.next = (name, None)
+            raise
+        self.done.append(f"{name} {round(time.monotonic() - t)}s")
+
+    def text(self):
+        name, about = self.next or ("the rest", None)
+        est = f" (about {round(about)}s last time)" if about else ""
+        return "janus: preparing {}: done {}; still to do: {}{}".format(
+            self.repo, ", ".join(self.done) or "nothing new in this call", name, est)
 
 
 def branch_for(home, repo, slug):
@@ -113,51 +154,75 @@ def hooks_path_ok(checkout, wt):
                   "recreate it"
 
 
-def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
-    """Bring the repo's work tree up for the feature in L. Returns the ledger
-    events appended by the final transition (prepared, or a park)."""
+def provision(environ, home, L, repo, base_commit, *, fetched_at=None, remaining=None):
+    """Bring the repo's work tree up for the feature in L, within the hook's
+    `remaining()` time. Returns None when it ended in a transition (prepared, or a
+    park), else the progress line of a call that stopped early."""
     st = L.view().state
-    slug = st["slug"]
-    if in_place(st):
-        return _provision_in_place(environ, home, L, repo, st)
+    steps = Steps(L, repo, remaining)
     try:
-        branch, _ = branch_for(home, repo, slug)
-        checkout = checkout_of(home, repo)
-        wt = home.worktree(slug, repo)
-        if repo not in st.get("bases", {}):
-            L.transact(lambda s: ledger.event("base_taken", {"repo": repo, "mode": "worktree",
-                                                             "commit": base_commit,
-                                                             "fetched_at": fetched_at}))
-        if gitx.is_work_tree(wt):
-            if gitx.head_branch(wt) != branch:
-                raise ProvisionError(f"work tree {wt} is not on {branch}")
+        if in_place(st):
+            where, tree = _in_place_tree(environ, home, L, repo, st, steps)
         else:
-            if gitx.rev(checkout, "refs/heads/" + branch):
-                raise ProvisionError(f"branch {branch} already exists in {repo}; pick another slug or "
-                                     "remove it")
-            gitx.worktree_add(checkout, wt, branch, base_commit)
-        rec = checks.approved(home, repo)
-        _copy_files(checkout, wt, rec.get("copy", []))
-        tree = gitx.rev(wt, "HEAD^{tree}")
-        for cid, phase in (("setup", "setup"), ((checks.first_check(rec) or {}).get("id"), "first")):
-            if phase == "first":  # after setup: the recipe may recreate the hooks directory
-                ok, why = hooks_path_ok(checkout, wt)
-                if not ok and not any(d["data"].get("field") == "commit_withheld"
-                                      for d in L.events() if d["ev"] == "value_set"):
-                    L.transact(lambda s, why=why: ledger.event(
-                        "value_set", {"field": "commit_withheld", "repo": repo, "why": why}))
-            if not cid or not any(c["id"] == cid for c in rec["checks"]):
-                continue
-            done = [r for r in L.view().state.get("checks_run", [])
-                    if r["repo"] == repo and r["id"] == cid and r["exit"] == 0 and r["tree"] == tree]
-            if done:
-                continue  # resumed run: this step already passed on this tree
-            _prove(environ, home, L, repo, cid, wt, tree, phase, "the new work tree")
-        # 23.4: what the repo's ratchets find on the pristine tree is the feature's baseline
-        checks.take_baselines(L, home, repo, wt, tree=tree, environ=environ, feature=slug)
+            where, tree = _worktree_tree(environ, home, L, repo, st, base_commit, fetched_at, steps)
+        _baselines(environ, home, L, repo, where, tree, st["slug"], steps)
+        _prepared(environ, home, L, repo, where, tree, steps)
     except (ProvisionError, checks.CheckError, gitx.GitError) as e:
-        return _blocked(L, repo, str(e))
-    return _prepared(environ, home, L, repo, wt, tree)
+        _blocked(L, repo, str(e))
+    except checks.OutOfTime:
+        return steps.text()
+    return None
+
+
+def _worktree_tree(environ, home, L, repo, st, base_commit, fetched_at, steps):
+    """The work tree on the feature branch at the base, the recipe and the first check
+    run in it. Returns (work tree, its tree)."""
+    slug = st["slug"]
+    branch, _ = branch_for(home, repo, slug)
+    checkout = checkout_of(home, repo)
+    wt = home.worktree(slug, repo)
+    if repo not in st.get("bases", {}):
+        L.transact(lambda s: ledger.event("base_taken", {"repo": repo, "mode": "worktree",
+                                                         "commit": base_commit,
+                                                         "fetched_at": fetched_at}))
+    if gitx.is_work_tree(wt):
+        if gitx.head_branch(wt) != branch:
+            raise ProvisionError(f"work tree {wt} is not on {branch}")
+    else:
+        if gitx.rev(checkout, "refs/heads/" + branch):
+            raise ProvisionError(f"branch {branch} already exists in {repo}; pick another slug or "
+                                 "remove it")
+        gitx.worktree_add(checkout, wt, branch, base_commit)
+    rec = checks.approved(home, repo)
+    _copy_files(checkout, wt, rec.get("copy", []))
+    tree = gitx.rev(wt, "HEAD^{tree}")
+    for cid, phase in (("setup", "setup"), ((checks.first_check(rec) or {}).get("id"), "first")):
+        if phase == "first":  # after setup: the recipe may recreate the hooks directory
+            ok, why = hooks_path_ok(checkout, wt)
+            if not ok and not any(d["data"].get("field") == "commit_withheld"
+                                  for d in L.events() if d["ev"] == "value_set"):
+                L.transact(lambda s, why=why: ledger.event(
+                    "value_set", {"field": "commit_withheld", "repo": repo, "why": why}))
+        check = next((c for c in rec["checks"] if c["id"] == cid), None)
+        if check:
+            _recipe_step(environ, home, L, repo, check, wt, tree, phase, "the new work tree", steps)
+    return wt, tree
+
+
+def _recipe_step(environ, home, L, repo, check, where, tree, phase, name, steps):
+    """One check of the recipe, timed; skipped when it already passed on `tree` (a
+    resumed call)."""
+    if not any(r["repo"] == repo and r["id"] == check["id"] and r["exit"] == 0 and r["tree"] == tree
+               for r in L.view().state.get("checks_run", [])):
+        steps.run(check["id"], checks.budget_s(check), lambda: _prove(
+            environ, home, L, repo, check["id"], where, tree, phase, name), check["id"])
+
+
+def _baselines(environ, home, L, repo, where, tree, slug, steps):
+    """23.4: what the repo's ratchets find on the pristine tree is the feature's baseline."""
+    for c in checks.baselines_due(home, repo, slug):
+        steps.run(f"{c['id']} baseline", checks.budget_s(c), lambda c=c: checks.take_baseline(
+            L, home, repo, c, where, tree=tree, environ=environ, feature=slug), c["id"])
 
 
 def move_to_worktree(environ, home, L, st, tree):
@@ -200,38 +265,34 @@ def _blocked(L, repo, text):
                                                  detail={"text": text}))
 
 
-def _prepared(environ, home, L, repo, where, tree):
-    """The tree is ready. Last, on the pristine tree: an acceptance check that already
-    passes tests nothing, and sends the design back before anything is built (23.5)."""
-    vacuous = closing.guard(environ, home, L, repo, where, tree)
-    if vacuous:
-        return L.transact(lambda s: machine.acceptance_vacuous(s, repo=repo, checks=vacuous))
+def _prepared(environ, home, L, repo, where, tree, steps):
+    """The tree is ready. Last, on the pristine tree, the acceptance checks: one that is
+    wrong there sends the design back before anything is built (23.5)."""
+    wrong = []
+    steps.run("acceptance checks", 0, lambda: wrong.extend(
+        closing.guard(environ, home, L, repo, where, tree, steps.remaining)))
+    if wrong:
+        return L.transact(lambda s: machine.acceptance_vacuous(s, repo=repo, checks=wrong))
     if L.view().state.get("reguard"):
         L.transact(lambda s: ledger.event("value_set", {"field": "reguard", "value": False}))
     ids = [c["id"] for c in checks.runnable(home, repo)]
     return L.transact(lambda s: machine.prepared(s, repo=repo, ok=True, check_ids=ids))
 
 
-def _provision_in_place(environ, home, L, repo, st):
+def _in_place_tree(environ, home, L, repo, st, steps):
     """17.2: no worktree and no recipe. The base is the operator's branch HEAD now;
-    the checks run in the checkout. The first check proves the environment."""
-    try:
-        checkout = checkout_of(home, repo)
-        branch = gitx.head_branch(checkout)
-        if branch is None or branch != st.get("in_place_branch"):
-            raise ProvisionError("the checkout is on {}, not {}".format(branch, st.get("in_place_branch")))
-        head = gitx.rev(checkout, "HEAD")
-        if repo not in st.get("bases", {}):
-            L.transact(lambda s: ledger.event("base_taken", {"repo": repo, "mode": "in_place",
-                                                             "commit": head, "branch": branch}))
-        rec = checks.approved(home, repo)
-        cid = (checks.first_check(rec) or {}).get("id")
-        if cid:
-            _prove(environ, home, L, repo, cid, checkout, gitx.rev(checkout, "HEAD^{tree}"),
-                   "first", "your checkout")
-        # 23.4: in place the checkout is clean when the feature starts (17.2)
-        tree = gitx.rev(checkout, "HEAD^{tree}")
-        checks.take_baselines(L, home, repo, checkout, tree=tree, environ=environ, feature=st["slug"])
-    except (ProvisionError, checks.CheckError, gitx.GitError) as e:
-        return _blocked(L, repo, str(e))
-    return _prepared(environ, home, L, repo, checkout, tree)
+    the checks run in the checkout, clean at this point. The first check proves the
+    environment. Returns (the checkout, its tree)."""
+    checkout = checkout_of(home, repo)
+    branch = gitx.head_branch(checkout)
+    if branch is None or branch != st.get("in_place_branch"):
+        raise ProvisionError("the checkout is on {}, not {}".format(branch, st.get("in_place_branch")))
+    head = gitx.rev(checkout, "HEAD")
+    if repo not in st.get("bases", {}):
+        L.transact(lambda s: ledger.event("base_taken", {"repo": repo, "mode": "in_place",
+                                                         "commit": head, "branch": branch}))
+    tree = gitx.rev(checkout, "HEAD^{tree}")
+    first = checks.first_check(checks.approved(home, repo))
+    if first:
+        _recipe_step(environ, home, L, repo, first, checkout, tree, "first", "your checkout", steps)
+    return checkout, tree

@@ -15,7 +15,7 @@ import time
 import unittest
 from unittest import mock
 
-from janus import fresh, gitx, ledger, machine, orders, requests, session, ship, stop, store
+from janus import checks, fresh, gitx, ledger, machine, orders, requests, session, ship, stop, store
 from support.replay import FakeActor, git, machine_answer
 from tests.replay.test_small_path import AGENT, Base
 
@@ -389,7 +389,7 @@ class TimeBoxTest(ShipBase):
         self.to_diff()
         self.card("Approve and commit")
         st = self.st()
-        with self.assertRaises(ship.OutOfTime):
+        with self.assertRaises(checks.OutOfTime):
             ship._commit(self.env, self.home, self.L(), st, stop.repo_context(self.home, st),
                          lambda: 30.0)
         st = self.st()

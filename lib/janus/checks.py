@@ -431,6 +431,17 @@ def budget_s(check):
     return int(check.get("timeout_s") or DEFAULT_TIMEOUT_S) + GRACE_S
 
 
+class OutOfTime(Exception):
+    """A step does not fit in the hook's remaining time; what ran is recorded and the
+    next call resumes."""
+
+
+def need(remaining, seconds, what=""):
+    """Raise OutOfTime unless `seconds` (and the margin) fit in `remaining()`; None: no limit."""
+    if remaining is not None and remaining() < seconds + MARGIN_S:
+        raise OutOfTime(what)
+
+
 def run_all(L, home, repo, worktree, *, tree, environ, phase, token=None, skip=(), feature=None,
             remaining=None):
     """Run the repo's runnable checks in order on `tree`, each recorded. Stops at the
@@ -479,19 +490,28 @@ def _log_findings(log):
         return findings(f.read().decode("utf-8", "replace"))
 
 
-def take_baselines(L, home, repo, worktree, *, tree, environ, feature):
-    """`janus prepare`, on the pristine tree: run every ratchet once and keep what it
-    finds as the feature's baseline. A baseline already kept is left (a resumed run)."""
-    for c in runnable(home, repo):
-        path = home.ratchet_baseline(feature, repo, c["id"])
-        if not c.get("ratchet") or path.exists():
-            continue
-        ev = run_recorded(L, home, repo, c["id"], worktree, tree=tree, environ=environ,
-                          phase="baseline")
-        if ev["timed_out"]:
-            raise CheckError(hung_text(c))
-        found = dict(_log_findings(ev["log"]))
-        store.write_text(path, json.dumps({"origin": found, "now": found}, sort_keys=True))
+def baselines_due(home, repo, feature):
+    """The repo's ratchets with no baseline kept for `feature` yet (a resumed run skips the rest)."""
+    return [c for c in runnable(home, repo)
+            if c.get("ratchet") and not home.ratchet_baseline(feature, repo, c["id"]).exists()]
+
+
+def take_baseline(L, home, repo, check, worktree, *, tree, environ, feature):
+    """`janus prepare`, on the pristine tree: run one ratchet and keep what it finds as
+    the feature's baseline."""
+    ev = run_recorded(L, home, repo, check["id"], worktree, tree=tree, environ=environ,
+                      phase="baseline")
+    if ev["timed_out"]:
+        raise CheckError(hung_text(check))
+    found = dict(_log_findings(ev["log"]))
+    store.write_text(home.ratchet_baseline(feature, repo, check["id"]),
+                     json.dumps({"origin": found, "now": found}, sort_keys=True))
+
+
+def last_duration(L, repo, cid):
+    """How long check `cid` took the last time it ran in `repo`, in seconds, or None."""
+    return next((e["data"].get("duration_s") for e in reversed(L.events()) if e["ev"] == "check_run"
+                 and e["data"].get("repo") == repo and e["data"].get("id") == cid), None)
 
 
 def ratchet_new(home, feature, repo, cid, log, *, against="now"):
@@ -577,100 +597,6 @@ def excerpt(evidence, limit=600):
                                 else "exited {}".format(evidence["exit"]))
     room = max(0, limit - len(head))
     return head + data[-room:]
-
-
-# --- acceptance checks (23.5): a spec's `Observe:` examples as argv with an expectation ----
-
-ACCEPT_KEYS = {"requirement", "example", "repo", "argv", "expect", "start", "ready_s", "timeout_s", "prose",
-               "keep"}
-MAX_READY_S = 60
-
-
-def _argv_problem(argv):
-    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a for a in argv):
-        return "must be a non-empty list of strings (an argv, never a shell line)"
-    return None
-
-
-def acceptance_problem(e, repos):
-    """What is wrong with one acceptance.json entry, or None. An entry is `prose` (why
-    no command can show the example), or `repo`, `argv` and `expect`, with `start`
-    for a running instance."""
-    if set(e) - ACCEPT_KEYS:
-        return "unknown key {}".format(", ".join(sorted(set(e) - ACCEPT_KEYS)))
-    if "prose" in e:
-        ok = isinstance(e["prose"], str) and e["prose"].strip() and "argv" not in e
-        return None if ok else "`prose` is text, and stands alone (no `argv` beside it)"
-    if e.get("repo") not in repos:
-        return "`repo` must be one of {}".format(", ".join(sorted(repos)) or "the design's repos")
-    for key in ("argv", "start"):
-        why = _argv_problem(e.get(key)) if key == "argv" or key in e else None
-        if why:
-            return f"`{key}` {why}"
-    x = e.get("expect")
-    if not isinstance(x, dict) or not isinstance(x.get("exit", 0), int) or set(x) - {"exit", "stdout_contains"} \
-            or not isinstance(x.get("stdout_contains", ""), str):
-        return '`expect` must be {"exit": <code>} with an optional "stdout_contains": "<text>"'
-    if not isinstance(e.get("keep", False), bool):
-        return "`keep` is true or false"
-    if not 1 <= e.get("timeout_s", DEFAULT_TIMEOUT_S) <= MAX_TIMEOUT_S or \
-            not 1 <= e.get("ready_s", 1) <= MAX_READY_S:
-        return f"`timeout_s` is 1 to {MAX_TIMEOUT_S} and `ready_s` 1 to {MAX_READY_S}"
-    return None
-
-
-def acceptance_id(e):
-    return "{}.{}".format(e["requirement"], e["example"])
-
-
-def _meets(e, r):
-    text = (r.stdout + r.stderr).decode("utf-8", "replace")
-    return not r.timed_out and r.exit == e["expect"].get("exit", 0) and \
-        e["expect"].get("stdout_contains", "") in text
-
-
-def run_acceptance(home, e, worktree, *, environ=None):
-    """Run one acceptance check in the work tree: {id, met, exit, timed_out, log}. With
-    `start`, that command runs beside it (the running instance): the check is tried once
-    a second until it is met or `ready_s` passes, then the instance is stopped."""
-    env, cwd = gitx.child_env(environ, ssh_command_set=True), os.fspath(worktree)
-    t, started = e.get("timeout_s", DEFAULT_TIMEOUT_S), time.time()
-    instance = None
-    try:
-        if e.get("start"):
-            instance = hostos.start(e["start"], cwd=cwd, env=env)
-        while True:
-            r = hostos.spawn(e["argv"], cwd=cwd, env=env, timeout=t, grace=GRACE_S)
-            if _meets(e, r) or instance is None or time.time() - started >= e.get("ready_s", 1):
-                break
-            time.sleep(1.0)
-        out, code, timed_out = r.stdout + r.stderr, r.exit, r.timed_out
-        met = _meets(e, r)
-    except FileNotFoundError as err:
-        out, code, timed_out, met = str(err).encode(), 127, False, False
-    finally:
-        if instance is not None:
-            hostos.terminate(instance, grace=GRACE_S)
-    log = home.check_log(e["repo"], "accept-" + acceptance_id(e).lower().replace(".", "-"), started * 1000)
-    store.write_bytes(log, out[-LOG_CAP:], durable=False)
-    return {"id": acceptance_id(e), "requirement": e["requirement"], "met": met, "exit": code,
-            "timed_out": timed_out, "log": str(log)}
-
-
-def acceptance_budget_s(e):
-    """The longest one acceptance check can take: its tries until `ready_s`, the last
-    one's time box, and stopping it and the running instance."""
-    return e.get("ready_s", 1) + e.get("timeout_s", DEFAULT_TIMEOUT_S) + 2 * GRACE_S
-
-
-def acceptance_text(e):
-    """One line for a card or a note: what runs and what it must show."""
-    x = e.get("expect") or {}
-    return "{} `{}` exits {}{}{}".format(
-        acceptance_id(e), " ".join(e.get("argv") or []), x.get("exit", 0),
-        ' and prints "{}"'.format(x["stdout_contains"]) if x.get("stdout_contains") else "",
-        " (with `{}` running)".format(" ".join(e["start"])) if e.get("start") else "") + \
-        (" (already true; must still pass)" if e.get("keep") else "")
 
 
 # --- ctags (23.2): definitions of files that are not Python, when the tool is there -------

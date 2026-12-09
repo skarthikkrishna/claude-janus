@@ -9,7 +9,7 @@ import time
 import unittest
 from pathlib import Path
 
-from janus import checks, drafts, paths
+from janus import acceptance, drafts, paths
 
 SPEC = """# Export
 
@@ -79,7 +79,7 @@ class Runner(unittest.TestCase):
 
     def run_one(self, **e):
         entry = dict({"requirement": "R1", "example": 1, "repo": "app", "expect": {"exit": 0}}, **e)
-        return checks.run_acceptance(self.home, entry, self.wt, environ=dict(os.environ))
+        return acceptance.run(self.home, entry, self.wt, environ=dict(os.environ))
 
     def test_the_expectation_is_an_exit_code_and_text(self):
         hello = [PY, "-c", "print('id,name')"]

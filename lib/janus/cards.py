@@ -14,7 +14,7 @@ Cards before any feature (register, intake) live in the workspace ledger.
 import json
 import os
 
-from janus import checks, closing, conductor, decisions, drafts, fresh, gitx, hygiene, inplace, intake, \
+from janus import acceptance, checks, closing, conductor, decisions, drafts, fresh, gitx, hygiene, inplace, intake, \
     ledger, machine, meter, owners, parks, provision, reading, recover, render, session, ship, stop, \
     store, verbs, workspace
 from janus import tasks as tasks_mod
@@ -179,7 +179,7 @@ def _acceptance_lines(home, state, limit=6):
     """23.5: the spec's examples as the checks the plan card approves, and those left
     to the eye."""
     rows, _ = closing.entries(home, state)
-    lines = [checks.acceptance_text(e) for e in rows if "argv" in e]
+    lines = [acceptance.text(e) for e in rows if "argv" in e]
     eye = sorted({e["requirement"] for e in rows if "prose" in e} | {
         r for r, _, kind, _ in drafts.examples(_text(home.feature(state["slug"]).spec)) if kind == "eye"})
     out = lines[:limit] + ([f"+{len(lines) - limit} more in acceptance.json"] if len(lines) > limit else [])

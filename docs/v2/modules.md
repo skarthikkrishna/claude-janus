@@ -50,6 +50,7 @@ Change this file in the same commit as a change of ownership.
 | `reconcile` | `lib/janus/reconcile.py` | Comparing a work tree with its release baseline (pure) | `judge`, `gather` | |
 | `checks` | `lib/janus/checks.py` | Proposing, approving and running checks; which checks discharge obligations | `propose`, `approved`, `run_all` | |
 | `recover` | `lib/janus/recover.py` | Orphans, park options that change the work tree, `janus restore` | `request`, `park_option` | |
+| `acceptance` | `lib/janus/acceptance.py` | Acceptance checks: one `acceptance.json` entry's rules, running it (beside a running instance), its line for a card | `problem`, `run`, `text` | Spec 23.5: checks.py was over its size cap; running a spec's examples is its own idea, apart from the repo's approved checks |
 | `closing` | `lib/janus/closing.py` | `janus close`: discharge, the acceptance checks and their fail-on-base guard, whole-diff ratchets, the traceability table, the delta landing in the map | `close_request`, `guard`, `land_delta` | Spec 23.6: converge was a reviewer's reading; what it checked is now code, and code needs an owner |
 | `ship` | `lib/janus/ship.py` | Ship prep, commit for me, commit detection, release detection, abandon and clean | `prep`, `detect` | |
 | `prepare` | `lib/janus/prepare.py` | `janus prepare`: base at a fetch wait point, provisioning, the `Released` wait point | `request` | |
@@ -93,6 +94,7 @@ Base: `2e8a503`
 | G4: gate 3a | `ownership-map`, `definitions`, `checks`, `stop-pipeline`, `git`, `judge` |
 | G5: gate 1, gate 3b, the converge cut | `planning`, `checks`, `platform`, `closing`, `machine`, `knowledge-cards`, `cards` |
 | Validation fixes: check time budgets, one definitions reader, close and unrequested names | `checks`, `stop-pipeline`, `closing` |
+| Prepare in timed steps, with progress and resume; acceptance checks get their own owner | `checks`, `provision`, `prepare`, `acceptance` |
 
 ## How to use this map
 
