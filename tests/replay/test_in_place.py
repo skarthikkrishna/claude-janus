@@ -131,6 +131,14 @@ class Scenario(Base):
             default_branch="main", in_place=["src/app.py", "README.md", "notes.md",
                                              "package-lock.json"]) if "ref " not in x], [])
 
+    def test_status_line_says_the_builder_is_editing_here(self):
+        self.go_in_place()
+        tok, pre = self.order()
+        self.assertFalse(pre.denied, pre.stderr)
+        out = self.r.feed(self.b.user_prompt("how is it going?"))
+        status = json.dumps(out.output)
+        self.assertIn("builder editing %s on work, don't switch branch here" % self.c, status)
+
     def test_branch_switch_parks(self):
         self.go_in_place()
         tok, pre = self.order()

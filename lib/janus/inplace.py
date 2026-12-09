@@ -9,7 +9,7 @@ import json
 import os
 import re
 
-from janus import gitx, hostos, intake, store
+from janus import gitx, hostos, intake, machine, store, tokens, workspace
 
 DENY_WORDS = ("checkout", "restore", "reset", "stash", "clean", "switch", "rebase", "rm", "mv",
               # more ways to undo or overwrite the operator's files (P2-12 review)
@@ -22,6 +22,19 @@ DENY_FORMS = re.compile(r"(\bsed\s+(-[A-Za-z]*\s+)*-[A-Za-z]*i|\bperl\s+(-[A-Za-
                         r"-delete\b|>>?\s*(?!/dev/null\b|&\d))")
 LITERAL = {"GIT_LITERAL_PATHSPECS": "1"}
 CREATED = re.compile(r"created:\s*(.+)", re.I)
+
+
+def editing_note(home, state):
+    """17.2: while a builder order is authorised or live in the operator's checkout, the
+    status line says so (the only prevention; a switch parks in_place_moved later)."""
+    if state.get("mode") != "in_place" or not state.get("repo"):
+        return None
+    toks = machine.live_orders(state) + ([state["authorised"]] if state.get("authorised") else [])
+    if not any(tokens.role_of(t) == "builder" for t in toks):
+        return None
+    path = workspace.repo_paths(home).get(state["repo"]) or state["repo"]
+    return "builder editing %s on %s, don't switch branch here" % (
+        path, state.get("in_place_branch") or "its branch")
 
 
 def owned_file(home, state):

@@ -11,8 +11,8 @@ import json
 import os
 import sys
 import traceback
-from janus import cards, conductor, fences, fetch, hostos, intake, ledger, machine, mainguard, \
-    meter, paths, render, requests, session, ship, stop, store, verbs
+from janus import cards, conductor, fences, fetch, hostos, inplace, intake, ledger, machine, \
+    mainguard, meter, paths, render, requests, session, ship, stop, store, verbs
 from janus.hook import log_error
 from janus.hook.decision import Decision
 
@@ -65,6 +65,9 @@ def user_prompt_submit(payload, ctx):
     if b.state and b.lease.get("state") == "active":
         st = _feature_state(ctx, b.lease)
         line = render.status_line(st, nxt)
+        editing = _in_place_editing(ctx, b.lease)
+        if editing:
+            line = "%s  |  %s" % (editing, line)
         context = "janus: %s.\n%s" % (b.message, session.rehydrate(st))  # 4.12: from the ledger
     where = render.surface(ctx.environ, payload.get("transcript_path"))
     return Decision(context=context, status=render.status_message(where, line))
@@ -107,12 +110,25 @@ def _bound_prompt(payload, ctx):
     advice = _rotation(ctx, lease, payload) if not prompt.startswith("<") else None
     if advice:
         said = "; ".join(x for x in (said, advice) if x)
+    editing = _in_place_editing(ctx, lease)
+    if editing:
+        said = "; ".join(x for x in (said, editing) if x)
     nxt = intake.next_for(ctx.environ, lease)
     context = ("janus: %s. " % said if said else "") + "janus next: %s" % nxt.text
     if not said:
         return Decision(context=context)
     where = render.surface(ctx.environ, payload.get("transcript_path"))
     return Decision(context=context, status=render.status_message(where, "janus: " + said))
+
+
+def _in_place_editing(ctx, lease):
+    if not lease.get("feature"):
+        return None
+    try:
+        home = session.home_of(lease, ctx.environ)
+        return inplace.editing_note(home, machine.feature_ledger(home, lease["feature"]).view().state)
+    except Exception:
+        return _logged(ctx)
 
 
 def _workflow_may_have_ended(ctx, lease, sid):
