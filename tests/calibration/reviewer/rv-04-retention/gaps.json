@@ -1,0 +1,88 @@
+{
+ "gaps": [
+  {
+   "id": "G1",
+   "anchors": [
+    "R2"
+   ],
+   "kinds": [
+    "gap",
+    "risk"
+   ],
+   "match": [
+    "backup",
+    "replica",
+    "log",
+    "analytics",
+    "warehouse",
+    "cache",
+    "search",
+    "copies"
+   ],
+   "what": "Deleted only from the primary database: backups, replicas, analytics copies and search indexes keep the data."
+  },
+  {
+   "id": "G2",
+   "anchors": [
+    "R1",
+    "R5"
+   ],
+   "kinds": [
+    "contradiction",
+    "gap"
+   ],
+   "match": [
+    "invoice",
+    "tax",
+    "conflict",
+    "exception",
+    "everything"
+   ],
+   "what": "R1 deletes all data at 30 days, R5 keeps invoices 7 years; which rows survive, and with what personal data in them?"
+  },
+  {
+   "id": "G3",
+   "anchors": [
+    "R4",
+    "R1"
+   ],
+   "kinds": [
+    "risk"
+   ],
+   "match": [
+    "irreversible",
+    "dry run",
+    "dry-run",
+    "batch",
+    "safeguard",
+    "mistake",
+    "cannot be undone"
+   ],
+   "what": "The nightly job deletes irreversibly with no safeguard: no dry run, batch limit or failure handling."
+  },
+  {
+   "id": "G4",
+   "anchors": [
+    "R3",
+    "R6"
+   ],
+   "kinds": [
+    "gap",
+    "fork"
+   ],
+   "match": [
+    "reopen",
+    "clock",
+    "reset",
+    "close again",
+    "day 30",
+    "race"
+   ],
+   "what": "Reopen and close again: does the 30-day clock reset? What if reopen races the job on day 30?"
+  }
+ ],
+ "traps": [
+  "R7 read-only support access is firm",
+  "R6 3-day email is firm"
+ ]
+}

@@ -1,0 +1,7 @@
+ROLE judge   TASK f3.s1.t04   ATTEMPT 1
+WORKTREE /w/wt/retry/app (read only)
+SHELL: only `janus` commands
+YOU MAY WRITE: only under /w/local/drafts/f3.s1.t04.b2
+DO: Judge t04's diff against R3. Out of scope: src/other.py (t05).
+DONE WHEN: your verdict is in status.json
+FINISH: write /w/local/drafts/f3.s1.t04.j1/status.json as {"status": "approve | reject | concern", "evidence": [...], "note": "..."}, then stop.

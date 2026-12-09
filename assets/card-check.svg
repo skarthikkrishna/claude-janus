@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 330" width="720" height="330" role="img" aria-label="How an answer becomes an approval: the hook issues the card; the main session calls AskUserQuestion with a placeholder; the PreToolUse hook swaps in the real card and records its hash; you choose an option; the PostToolUse hook accepts it only if four checks hold; then the gate opens">
+  <!-- House style. Left column: who acts. Right column: what happens. -->
+  <style>
+    .who   { font: 500 11.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8a8780; }
+    .stage { font: 500 12.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #e9e7e2; }
+    .note  { font: 500 11.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #c4c1ba; }
+  </style>
+  <rect x="0.5" y="0.5" width="719" height="329" rx="14" fill="#161618" stroke="#26262a"/>
+
+  <line x1="196" y1="40" x2="196" y2="238" stroke="#26262a"/>
+
+  <text x="40" y="44" class="who">hook</text>
+  <text x="216" y="44" class="stage">reaches a gate, records card_issued</text>
+  <text x="40" y="80" class="who">main session</text>
+  <text x="216" y="80" class="stage">calls AskUserQuestion with a placeholder</text>
+  <text x="40" y="116" class="who">PreToolUse hook</text>
+  <text x="216" y="116" class="stage">swaps in the real card, records card_shown and its hash</text>
+  <text x="40" y="152" class="who">you</text>
+  <text x="216" y="152" class="stage">choose one of the card's options</text>
+  <text x="40" y="188" class="who">PostToolUse hook</text>
+  <text x="216" y="188" class="stage">accepts the answer only if all four hold:</text>
+
+  <rect x="216" y="202" width="464" height="88" rx="10" fill="none" stroke="#57544d"/>
+  <text x="232" y="224" class="note">1. a card_shown exists for this exact tool call</text>
+  <text x="232" y="244" class="note">2. the question text matches the card byte for byte</text>
+  <text x="232" y="264" class="note">3. the files the card is about haven't changed</text>
+  <text x="232" y="284" class="note">4. the answer is one of the card's own options</text>
+
+  <rect x="196" y="300" width="4" height="22" rx="2" fill="#d97757"/>
+  <text x="216" y="316" class="stage">gate opens</text>
+</svg>

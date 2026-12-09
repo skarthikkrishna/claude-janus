@@ -1,0 +1,17 @@
+{
+  "id": "gr-01-roman",
+  "lang": "java",
+  "summary": "Implement Numerals.toRoman in the Gradle project.",
+  "requirements": {
+    "R1": "Numerals.toRoman(int n) returns the standard subtractive Roman numeral for 1 to 3999 (4 is IV, 1994 is MCMXCIV).",
+    "R2": "Outside 1 to 3999 it throws IllegalArgumentException whose message contains the number."
+  },
+  "owns": ["src/main/java/Numerals.java", "src/test/java/SelfTest.java"],
+  "new": [],
+  "pointers": [{"path": "src/main/java/Numerals.java", "lines": [1, 21], "why": "the class"},
+               {"path": "src/test/java/SelfTest.java", "lines": [1, 12], "why": "the project's tests: a main class, no framework"}],
+  "checks": [{"id": "tests", "argv": ["gradle", "-q", "--offline", "selfTest"]}],
+  "hidden": {"copy": {"hidden/HiddenTest.java": "../hidden-java/HiddenTest.java"},
+             "argv": ["sh", "-c", "gradle -q --offline compileJava && javac -d ../hidden-java/out -cp build/classes/java/main ../hidden-java/HiddenTest.java && java -cp build/classes/java/main:../hidden-java/out HiddenTest"]},
+  "defect": {"breaks": "R2", "file": "src/main/java/Numerals.java", "line": 23}
+}

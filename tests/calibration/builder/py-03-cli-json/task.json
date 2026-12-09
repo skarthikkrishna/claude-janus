@@ -1,0 +1,17 @@
+{
+  "id": "py-03-cli-json",
+  "lang": "python",
+  "summary": "Add a --json flag to logstats.py.",
+  "requirements": {
+    "R1": "logstats.py accepts an optional --json flag, before or after the log file.",
+    "R2": "With --json it prints exactly one line: the counts as a JSON object with keys sorted (json.dumps with sort_keys=True), and exits 0.",
+    "R3": "Without --json the output is unchanged."
+  },
+  "owns": ["logstats.py"],
+  "new": ["tests/test_cli_json.py"],
+  "pointers": [{"path": "logstats.py", "lines": [1, 34], "why": "the whole script"}],
+  "checks": [{"id": "tests", "argv": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]}],
+  "hidden": {"copy": {"hidden/test_zz_hidden.py": "tests/test_zz_hidden.py"},
+             "argv": ["python3", "-m", "unittest", "tests.test_zz_hidden"]},
+  "defect": {"breaks": "R2", "file": "logstats.py", "line": 30}
+}

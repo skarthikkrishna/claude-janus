@@ -1,0 +1,9 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "/nonexistent/janus-probe-hook", "onFailure": "block", "timeout": 10}]},
+      {"matcher": "Write", "hooks": [{"type": "command", "command": "sleep 30", "onFailure": "block", "timeout": 3}]},
+      {"matcher": "Read", "hooks": [{"type": "command", "command": "sh -c 'echo boom >&2; exit 1'", "onFailure": "block", "timeout": 10}]}
+    ]
+  }
+}

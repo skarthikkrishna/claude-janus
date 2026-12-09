@@ -1,0 +1,16 @@
+janus eval, for the operator · f1 fix · repo app
+Landed: 2 files, +15 −1, on feature/fix
+  src/app.py  +3 −1
+  tests/test_app.py  +12 −0
+Checks at this tree: test passed
+To try it yourself, in your terminal: cd '/home/USER/.janus/default/wt/fix/app' && python3 -m pytest -q
+Work tree: /home/USER/.janus/default/wt/fix/app
+Committed as Ada Operator on feature/fix: 0123456789ab (by janus)
+Janus never pushes; when ready: git push -u origin feature/fix
+Your main checkout changed while the builder worked: notes.txt
+While the work tree exists, feature/fix cannot be checked out in your main checkout; `janus clean fix` removes it (the branch stays).
+
+janus eval, for the operator · f2 typo · repo app
+Landed: 1 file, +1 −1, on feature/typo
+  README.md  +1 −1
+Not committed yet.

@@ -1,0 +1,173 @@
+"""The freshness gate (spec 13.3, 4.9).
+
+fresh(scope) is local: it reads refs and objects already on disk and never
+fetches (the background fetcher, 13.5, keeps the base ref current). Its scope is
+the feature's repos and their graph neighbours. It brings each repo's graph facts
+up to its base ref, overlays the feature's work trees, returns UNVERIFIED on any
+git error, and produces the stamp {repo: {base, tree, fetched_at}}. The fetch age
+is reported, never a verdict by itself.
+
+recheck() runs inside the order-release transaction: a base ref the fetcher moved
+in between does not refuse (the order is valid for the stamped sha); a work-tree
+change does, because that is what the builder will read.
+"""
+from dataclasses import dataclass, field
+
+from janus import fetch, gitx, graph, provision, store, workspace
+
+CURRENT, UNVERIFIED = "CURRENT", "UNVERIFIED"
+
+
+@dataclass
+class Verdict:
+    verdict: str
+    stamp: dict = field(default_factory=dict)
+    reason: str = ""
+
+    @property
+    def ok(self):
+        return self.verdict == CURRENT
+
+    updates = None  # P4-12: per repo, ("none" | "targeted" | "full", paths), for tests and status
+
+
+def snapshot_tree(home, slug, repo, worktree):
+    return gitx.snapshot(worktree, home.objects(repo), home.snapshot_index(slug, repo))
+
+
+def scope_of(state):
+    return [state["repo"]] if state.get("repo") else []
+
+
+def _declared(home):
+    return workspace.read(home).get("declared_keys") or []
+
+
+def _git_error(e):
+    return f"{e}"
+
+
+def update_base(home, rec, path, base, index, declared):
+    """Bring a repo's base-layer facts to `base`: nothing when already there; the
+    graph-relevant paths of diff-tree(old, base) when the old commit is an ancestor;
+    the whole repo otherwise (a force-push, or new reader versions). Returns what was
+    done, for the caller's record: ("none" | "targeted" | "full", paths)."""
+    entry = index.get(rec["id"]) or {}
+    old = entry.get("commit")
+    same_readers = entry.get("extractor_versions") == graph.reader_versions()
+    if old == base and same_readers:
+        return "none", []
+    previous = graph.read_facts(home, rec["id"])
+    if old and same_readers and gitx.ok(["merge-base", "--is-ancestor", old, base], path):
+        rel, facts = _targeted(home, rec, path, old, base, previous, declared)
+        how = ("targeted", rel)
+    else:
+        facts = graph.extract(home, rec["id"], path, base, remote=rec.get("remote"),
+                              declared=declared)
+        how = ("full", None)
+    graph.index_repo(home, rec, path, base, facts=facts)
+    index[rec["id"]] = {"commit": base, "extractor_versions": graph.reader_versions()}
+    return how
+
+
+def _targeted(home, rec, path, old, new, previous, declared, env=None):
+    """(changed graph-relevant paths, facts at `new`): only the paths that changed
+    between `old` and `new` are read again; the rest come from `previous`."""
+    changed = [p for p in gitx.run(["diff-tree", "-r", "--name-only", "--no-commit-id", old, new],
+                                   path, extra_env=env).splitlines() if p]
+    rel = [p for p in changed if graph.relevant(p)]
+    return rel, graph.extract(home, rec["id"], path, new, paths=rel, previous=previous,
+                              remote=rec.get("remote"), declared=declared, env=env)
+
+
+def _overlay_path(home, slug, repo):
+    return home.graph / "overlay" / slug / (f"{repo}.json")
+
+
+def update_overlay(home, slug, rec, path, anchor, tree, objdir, declared):
+    """A feature work tree's facts: the anchor's (from the blob cache) plus the
+    graph-relevant paths that differ between the anchor and the work tree's snapshot."""
+    p = _overlay_path(home, slug, rec["id"])
+    doc = store.read_json(p) if p.exists() else None
+    if doc and doc.get("anchor") == anchor and doc.get("tree") == tree and \
+            doc.get("versions") == graph.reader_versions():
+        return "none", doc["facts"]
+    env = {"GIT_OBJECT_DIRECTORY": str(objdir),
+           "GIT_ALTERNATE_OBJECT_DIRECTORIES": gitx.common_dir(path) + "/objects"}
+    at_anchor = graph.extract(home, rec["id"], path, anchor, remote=rec.get("remote"),
+                              declared=declared, env=env)
+    rel, facts = _targeted(home, rec, path, anchor, tree, at_anchor, declared, env)
+    store.write_text(p, store.dumps({"anchor": anchor, "tree": tree, "versions": graph.reader_versions(),
+                                     "facts": facts, "changed": rel}))
+    return "targeted", facts
+
+
+def fresh(home, state):
+    """Verdict for the feature's scope: its repos plus their graph neighbours (13.3).
+    Never a network call; any git error is UNVERIFIED, never a false CURRENT."""
+    stamp, done = {}, {}
+    declared = _declared(home)
+    index = graph.read_index(home)
+    ws = workspace.read(home)
+    recs = {r["id"]: r for r in ws.get("repos", [])}
+    own = scope_of(state)
+    # first use (lazy bootstrap, 4.9): every registered repo gets its base layer once, so
+    # neighbours can be found; later calls touch only the scope
+    for repo in sorted(set(recs) - set(index)):
+        r, path = workspace.located(home, repo)
+        if r is None or not path:
+            continue
+        try:
+            base = gitx.rev(path, workspace.base_ref(r))
+            if base:
+                update_base(home, r, path, base, index, declared)
+        except gitx.GitError:
+            continue  # a broken neighbour is caught below if it is in scope
+    known = [r for r in recs if r in index]
+    scope = own + [n for n in graph.neighbours(graph.all_facts(home, known), own) if n in recs]
+    for repo in scope:
+        r, path = workspace.located(home, repo)
+        if r is None or not path:
+            return Verdict(UNVERIFIED, stamp, f"repo {repo} is not registered on this machine")
+        ref = workspace.base_ref(r)
+        try:
+            base = gitx.rev(path, ref)
+            if base is None:
+                return Verdict(UNVERIFIED, stamp, f"{repo}: base ref {ref} does not resolve")
+            done[repo] = update_base(home, r, path, base, index, declared)
+        except gitx.GitError as e:
+            return Verdict(UNVERIFIED, stamp, f"{repo}: {_git_error(e)}")
+        tree = None
+        if repo in own:
+            wt = provision.workdir(home, state, repo)
+            if gitx.is_work_tree(wt):
+                try:
+                    tree = snapshot_tree(home, state["slug"], repo, wt)
+                    anchor = ((state.get("bases") or {}).get(repo) or {}).get("commit")
+                    if anchor:
+                        update_overlay(home, state["slug"], r, path, anchor, tree,
+                                       home.objects(repo), declared)
+                except gitx.GitError as e:
+                    return Verdict(UNVERIFIED, stamp, f"{repo} work tree: {_git_error(e)}")
+        stamp[repo] = {"base": base, "tree": tree,
+                       "fetched_at": fetch.read_result(home, repo).get("last_ok")}
+        if repo not in own:
+            stamp[repo]["neighbour"] = True
+    v = Verdict(CURRENT, stamp)
+    v.updates = {k: list(d) for k, d in done.items()}
+    return v
+
+
+def recheck(home, state, stamp):
+    """Inside the release transaction: None if the stamp still holds, else why not."""
+    for repo, s in stamp.items():
+        if s.get("tree") is None:
+            continue
+        wt = provision.workdir(home, state, repo)
+        try:
+            now = snapshot_tree(home, state["slug"], repo, wt)
+        except gitx.GitError as e:
+            return f"{repo} work tree: {e}"
+        if now != s["tree"]:
+            return f"the {repo} work tree changed after the freshness check"
+    return None

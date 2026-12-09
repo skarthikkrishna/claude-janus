@@ -1,0 +1,8 @@
+{
+  "note": "Rigour per feature (plan 4.1, spec 6). The first is the default and is listed first on the intake card. The S path uses only s_judge.",
+  "presets": {
+    "standard":  {"s_judge": false, "judge": true,  "challenge": true,  "unrequested": true},
+    "prototype": {"s_judge": false, "judge": false, "challenge": false, "unrequested": false},
+    "strict":    {"s_judge": true,  "judge": true,  "challenge": true,  "unrequested": true}
+  }
+}

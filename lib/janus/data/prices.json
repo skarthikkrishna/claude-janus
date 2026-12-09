@@ -1,0 +1,13 @@
+{
+  "note": "USD per million tokens, by resolved model and token class. No price appears in logic (spec 15). Cache writes are priced per lifetime; a model with a prompt-size step multiplies every class above it.",
+  "checked_on": "2026-12-08",
+  "source": "platform.claude.com/docs/en/about-claude/pricing and the model overview pages (Opus 5.5 and Haiku 5.5 as recorded in spec 15 on 2026-12-06; Sonnet 5.5 looked up 2026-12-08); Haiku 5.5 confirmed against reported session cost in P2-01",
+  "models": {
+    "claude-opus-5-5":   {"input": 4.0, "output": 20.0, "cache_read": 0.20, "cache_write_5m": 5.0,   "cache_write_1h": 8.0},
+    "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_read": 0.10, "cache_write_5m": 2.5,   "cache_write_1h": 4.0},
+    "claude-haiku-5-5":  {"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write_5m": 0.125, "cache_write_1h": 0.20,
+                          "step": {"above_prompt_tokens": 100000, "factor": 5.0}}
+  },
+  "aliases": {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"},
+  "role_ceiling_usd": {"builder": 0.50, "judge": 0.20, "cartographer": 0.50, "planner": 3.00, "reviewer": 3.00, "main": 1.00}
+}

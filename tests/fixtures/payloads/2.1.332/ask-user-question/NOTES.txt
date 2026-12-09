@@ -1,0 +1,8 @@
+AskUserQuestion on the terminal surface, Claude Code 2.1.332, P0-06 (2026-12-07).
+PreToolUse-0..3 carry the model's original question; the probe hook replaced it.
+PostToolUse-0  hook answered permissionDecision "allow" + updatedInput: the tool
+               completed in 1 ms with answers {} and no dialog was shown.
+PostToolUse-1  updatedInput only (no decision): replaced dialog shown, option clicked.
+PostToolUse-2  same, free text typed through "Type something".
+PreToolUse-3   same, dismissed with Esc: no PostToolUse or PostToolUseFailure fired.
+No answer timeout on this surface within 180 s.

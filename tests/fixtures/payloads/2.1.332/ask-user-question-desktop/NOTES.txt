@@ -1,0 +1,9 @@
+AskUserQuestion on the desktop surface, Claude Code 2.1.332, P0-06 (2026-12-07),
+run by the operator. The hook returned updatedInput only (no permissionDecision).
+PostToolUse-0  option clicked: answers {"<question>": "Alpha"}
+PostToolUse-1  free text: answers {"<question>": "free text answer"}
+PostToolUse-2  left unanswered, no timeout seen, then dismissed: answers
+               {"<question>": "[No preference]"}; the model was told "The user did
+               not answer the questions". (On terminal, Esc fired no PostToolUse.)
+annotations is absent here ({} on terminal). Notification-0: the dialog is
+announced as notification_type "permission_prompt".

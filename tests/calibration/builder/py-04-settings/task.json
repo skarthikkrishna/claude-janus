@@ -1,0 +1,17 @@
+{
+  "id": "py-04-settings",
+  "lang": "python",
+  "summary": "Let environment variables override settings, and add get_int.",
+  "requirements": {
+    "R1": "Settings(path, environ=None) takes an optional environ mapping (default: os.environ). get(name, default) returns environ['APP_' + name.upper()] when that key is present (even if empty), else the file's value, else default.",
+    "R2": "New method get_int(name, default=None): the value of get(name) as an int, or default when the setting is absent.",
+    "R3": "get_int raises ValueError whose message contains the setting's name when the value is present but not an integer."
+  },
+  "owns": ["settings.py"],
+  "new": ["tests/test_settings_env.py"],
+  "pointers": [{"path": "settings.py", "lines": [1, 14], "why": "the class to extend"}],
+  "checks": [{"id": "tests", "argv": ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]}],
+  "hidden": {"copy": {"hidden/test_zz_hidden.py": "tests/test_zz_hidden.py"},
+             "argv": ["python3", "-m", "unittest", "tests.test_zz_hidden"]},
+  "defect": {"breaks": "R3", "file": "settings.py", "line": 28}
+}

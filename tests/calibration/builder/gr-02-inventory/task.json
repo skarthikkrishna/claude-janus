@@ -1,0 +1,19 @@
+{
+  "id": "gr-02-inventory",
+  "lang": "java",
+  "summary": "Stop Inventory.remove from driving stock negative.",
+  "requirements": {
+    "R1": "Inventory.remove(sku, qty) with qty greater than the current count (0 for an unknown sku) throws InsufficientStockException and leaves the count unchanged.",
+    "R2": "InsufficientStockException is a new unchecked exception (extends RuntimeException) in src/main/java/InsufficientStockException.java with public final fields sku, requested and available.",
+    "R3": "remove with qty of 0 or less throws IllegalArgumentException.",
+    "R4": "Removing a SKU's last units removes its entry from the map rather than storing 0."
+  },
+  "owns": ["src/main/java/Inventory.java", "src/test/java/SelfTest.java"],
+  "new": ["src/main/java/InsufficientStockException.java"],
+  "pointers": [{"path": "src/main/java/Inventory.java", "lines": [1, 21], "why": "the class"},
+               {"path": "src/test/java/SelfTest.java", "lines": [1, 14], "why": "the project's tests: a main class, no framework"}],
+  "checks": [{"id": "tests", "argv": ["gradle", "-q", "--offline", "selfTest"]}],
+  "hidden": {"copy": {"hidden/HiddenTest.java": "../hidden-java/HiddenTest.java"},
+             "argv": ["sh", "-c", "gradle -q --offline compileJava && javac -d ../hidden-java/out -cp build/classes/java/main ../hidden-java/HiddenTest.java && java -cp build/classes/java/main:../hidden-java/out HiddenTest"]},
+  "defect": {"breaks": "R4", "file": "src/main/java/Inventory.java", "line": 20}
+}

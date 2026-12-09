@@ -1,0 +1,166 @@
+{
+  "about": "Hand-written (P4-02) from the manifests in gen.py and the key rules in README.md. Edges are [consumer, provider, key].",
+  "edges": [
+    [
+      "billing-svc",
+      "acme-parent",
+      "maven:com.acme:acme-parent"
+    ],
+    [
+      "billing-svc",
+      "core-lib",
+      "maven:com.acme:core-lib"
+    ],
+    [
+      "core-lib",
+      "acme-parent",
+      "maven:com.acme:acme-parent"
+    ],
+    [
+      "infra-live",
+      "billing-svc",
+      "key:BILLING_API_URL"
+    ],
+    [
+      "infra-live",
+      "infra-modules",
+      "tf:github.com/acme/infra-modules//modules/network"
+    ],
+    [
+      "infra-live",
+      "py-service",
+      "image:ghcr.io/acme/py-service"
+    ],
+    [
+      "ledger-gradle",
+      "billing-svc",
+      "maven:com.acme:billing-svc"
+    ],
+    [
+      "ledger-gradle",
+      "contracts",
+      "proto:acme/billing/v1/billing.proto"
+    ],
+    [
+      "ledger-gradle",
+      "core-lib",
+      "maven:com.acme:core-lib"
+    ],
+    [
+      "py-service",
+      "py-common",
+      "pypi:acme-common"
+    ],
+    [
+      "web-app",
+      "contracts",
+      "openapi:github.com/acme/contracts/billing.yaml"
+    ],
+    [
+      "web-app",
+      "ui-kit",
+      "npm:@acme/ui-kit"
+    ]
+  ],
+  "unparsed": [
+    [
+      "infra-live",
+      "dns.tf"
+    ],
+    [
+      "reports-kts",
+      "build.gradle.kts"
+    ]
+  ],
+  "fanout": {
+    "acme-parent": [
+      "known",
+      2
+    ],
+    "billing-svc": [
+      "known",
+      2
+    ],
+    "contracts": [
+      "known",
+      2
+    ],
+    "core-lib": [
+      "known",
+      2
+    ],
+    "infra-live": [
+      "unknown",
+      null
+    ],
+    "infra-modules": [
+      "known",
+      1
+    ],
+    "ledger-gradle": [
+      "unknown",
+      null
+    ],
+    "py-common": [
+      "known",
+      1
+    ],
+    "py-service": [
+      "known",
+      1
+    ],
+    "reports-kts": [
+      "unknown",
+      null
+    ],
+    "ui-kit": [
+      "known",
+      1
+    ],
+    "web-app": [
+      "unknown",
+      null
+    ]
+  },
+  "provides": {
+    "acme-parent": [
+      "maven:com.acme:acme-parent"
+    ],
+    "billing-svc": [
+      "key:BILLING_API_URL",
+      "maven:com.acme:billing-svc"
+    ],
+    "contracts": [
+      "openapi:github.com/acme/contracts/billing.yaml",
+      "proto:acme/billing/v1/billing.proto"
+    ],
+    "core-lib": [
+      "maven:com.acme:core-lib"
+    ],
+    "infra-live": [],
+    "infra-modules": [
+      "tf:github.com/acme/infra-modules//modules/dns",
+      "tf:github.com/acme/infra-modules//modules/network"
+    ],
+    "ledger-gradle": [
+      "maven:com.acme:ledger",
+      "proto:ledger.proto"
+    ],
+    "py-common": [
+      "pypi:acme-common"
+    ],
+    "py-service": [
+      "image:ghcr.io/acme/py-service",
+      "pypi:acme-service"
+    ],
+    "reports-kts": [],
+    "ui-kit": [
+      "npm:@acme/ui-kit"
+    ],
+    "web-app": [
+      "npm:@acme/api-client",
+      "npm:@acme/web-app",
+      "openapi:github.com/acme/web-app/api/billing-client.yaml"
+    ]
+  }
+}

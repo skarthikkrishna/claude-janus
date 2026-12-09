@@ -1,0 +1,47 @@
+{
+  "alias": "claude-haiku-5-5",
+  "calibration": {
+    "builder/low": {
+      "date": "2026-12-08T09:13:09Z",
+      "mean_turns": 5.0,
+      "mean_usd": 0.0021,
+      "passed": true,
+      "repeats": [
+        "10/10",
+        "10/10"
+      ],
+      "result": "tests/calibration/results/builder-claude-haiku-5-5-low-2026-12-08.json",
+      "score": "10/10",
+      "set": "tests/calibration/builder",
+      "startup_prompt_tokens": [
+        6182,
+        6722
+      ]
+    },
+    "judge/low": {
+      "date": "2026-12-08T09:24:23Z",
+      "mean_turns": 2.1,
+      "mean_usd": 0.0012,
+      "passed": true,
+      "repeats": [
+        "19/20",
+        "19/20"
+      ],
+      "result": "tests/calibration/results/judge-claude-haiku-5-5-low-2026-12-08.json",
+      "score": "19/20",
+      "set": "tests/calibration/judge",
+      "startup_prompt_tokens": [
+        4689,
+        5336
+      ]
+    }
+  },
+  "captured_at": "2026-12-08T09:17:04Z",
+  "chars_per_token": 3.5,
+  "model": "claude-haiku-5-5",
+  "step": {
+    "above_prompt_tokens": 100000,
+    "factor": 5.0
+  },
+  "unpriced": false
+}
