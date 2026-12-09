@@ -67,6 +67,16 @@ class Conductor(unittest.TestCase):
                                 conductor={"context": 50000, "turns": [True, False]})
         self.assertGreater(withc["usd"], base["usd"] + 0.4)
 
+    def test_the_plan_cards_share_scales_with_tasks(self):
+        two, four = conductor.share(self.home, 2), conductor.share(self.home, 4)
+        self.assertEqual((two["turns"].count(False), two["turns"].count(True)), (1, 4))
+        self.assertEqual(four["turns"].count(True), 8)
+        means = {"builder": {"mean_usd": 0.01}}
+        p2 = meter.projected({"builder": 2}, means, conductor=two)["usd"]
+        p4 = meter.projected({"builder": 4}, means, conductor=four)["usd"]
+        self.assertGreater(p2, 0.02 + 0.3)            # the cold turn alone is about 0.3 USD
+        self.assertGreater(p4, p2)
+
 
 if __name__ == "__main__":
     unittest.main()

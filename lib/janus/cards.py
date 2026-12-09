@@ -14,7 +14,7 @@ Cards before any feature (register, intake) live in the workspace ledger.
 import json
 import os
 
-from janus import checks, decisions, drafts, fresh, gitx, hygiene, inplace, intake, ledger, \
+from janus import checks, conductor, decisions, drafts, fresh, gitx, hygiene, inplace, intake, ledger, \
     machine, meter, parks, provision, recover, render, session, ship, stop, store, verbs, workspace
 from janus.hook.decision import Decision
 
@@ -166,7 +166,7 @@ def _plan_detail(environ, home, state):
     n = len((state.get("plan") or {}).get(str(state.get("slice"))) or [])
     roles = {"builder": n, **({"judge": n} if machine.preset(state).get("judge") else {})}
     try:  # 15: this slice's agents at what each role has cost here so far
-        cost = meter.projected(roles, meter.role_means(home))
+        cost = meter.projected(roles, meter.role_means(home), conductor=conductor.share(home, n))
     except Exception:
         cost = None
     return {"path": str(fdir / "design.md"), "tasks": len(tasks), "size": state.get("size"),
@@ -387,8 +387,9 @@ def _plan_card(d, state, labels):
            "far should it run?" % (d.get("slice", "?"), d.get("tasks", 0), d.get("size") or "?",
                                    d.get("path", "design.md"))
     cost = d.get("projected")
-    if cost and not cost["unknown"]:  # 15: agents only; the main session is extra
-        text += "\nThis slice's agents: about %.2f USD at what they have cost here so far." % cost["usd"]
+    if cost and not cost["unknown"]:  # 15: agents plus the main session's share
+        text += "\nThis slice: about %.2f USD (agents at what they have cost here so far, plus " \
+                "the main session's turns)." % cost["usd"]
     elif cost:
         text += "\nThis slice's cost is not projected: no %s run is measured here yet." % (
             " or ".join(cost["unknown"]))

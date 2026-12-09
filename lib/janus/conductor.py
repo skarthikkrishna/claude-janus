@@ -42,6 +42,17 @@ def profile(home):
     return doc
 
 
+TURNS_PER_TASK = 2  # [estimate] the spawn (or workflow step) and reading its result
+
+
+def share(home, tasks):
+    """15: the conductor's share for a plan-card projection: TURNS_PER_TASK warm turns
+    per task plus one cold turn (the card's answer after a pause), at the rehydrated
+    base context. The `conductor` argument of meter.projected."""
+    return {"context": BASE_TOKENS, "model": settings(home)["model"],
+            "turns": [False] + [True] * (TURNS_PER_TASK * tasks)}
+
+
 def last_row(transcript):
     """(model, usage, timestamp) of the last main-thread assistant row, or None."""
     last = None
