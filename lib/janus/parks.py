@@ -12,6 +12,7 @@ RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
 RAISE_CAP, RESIZE = "Raise the cap for this change", "Re-size to a feature"
 ADD_POINTERS, SPLIT_TASK = "Add pointers", "Split the task"
 MINE = "They are mine: leave them out"
+ECONOMY = "Switch strong roles to economy"  # budget_80 (15): planner and reviewer on haiku
 CLEAN_LABELS = ("Remove the work trees", "Not now")  # the clean card, after done
 
 
@@ -61,7 +62,7 @@ PARKS = {
     "artifact_edited": _park("Re-open the gate with my edit", "Restore the approved version"),
     "in_place_moved": _park("Adopt the new HEAD", "Re-check", build=True, stop=True),
     "in_place_foreign": _park(MINE, "Roll back those paths", build=True),
-    "budget_80": _park("Continue"),
+    "budget_80": _park("Continue", ECONOMY),
     "budget_100": _park("Re-check"),
     "conductor_drift": _park("Re-check"),
     "permission_mode": _park("Re-check"),  # 7.7: a mode the probes did not cover

@@ -122,7 +122,7 @@ def apply(state, ev):
     elif name == "value_set" and d.get("field") in ("budget_ack", "conductor_drift",
                                                     "knowledge_missing", "retry_note",
                                                     "migration_note", "designs_asked",
-                                                    "knowledge_refresh"):
+                                                    "knowledge_refresh", "economy"):
         state[d["field"]] = d.get("value")
     elif name == "value_set" and d.get("field") == "commit_withheld":
         state["commit_withheld"] = d.get("why") or "withheld"

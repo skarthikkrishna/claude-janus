@@ -362,11 +362,24 @@ class Budget(Base):
         self.spend(0.81 * 2000)
         self.assertTrue(self.order().denied)
         self.assertEqual(self.st()["park"]["reason"], "budget_80")
-        self.assertEqual(self.labels(), ["Continue", "Abandon"])
+        self.assertEqual(self.labels(), ["Continue", "Switch strong roles to economy", "Abandon"])
         from janus import meter
         self.assertEqual(self.st()["cards"]["park"]["detail"]["month"], meter.month_of())
         self.answer("Continue")
         self.assertFalse(self.order().denied)
+
+    def test_80_switch_to_economy_routes_strong_roles_for_the_month(self):
+        from janus import meter
+        self.spend(0.81 * 2000)
+        self.assertTrue(self.order().denied)
+        self.assertEqual(self.labels(), ["Continue", "Switch strong roles to economy", "Abandon"])
+        self.answer("Switch strong roles to economy")
+        st = self.st()
+        self.assertEqual((st["economy"], st["budget_ack"]), (meter.month_of(),) * 2)
+        self.assertFalse(self.order().denied)                       # the builder is unchanged
+        self.assertEqual(machine.routed_model(st, "builder", meter.month_of()), None)
+        self.assertEqual(machine.routed_model(st, "planner", meter.month_of()), "haiku")
+        self.assertEqual(machine.routed_model(st, "reviewer", "1999-01"), None)   # that month only
 
     def test_100_parks(self):
         self.spend(2000)

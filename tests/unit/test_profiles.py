@@ -46,7 +46,7 @@ class Presets(unittest.TestCase):
 
     def test_prototype_and_standard_skip_the_judge_strict_adds_it(self):
         for name, judge in (("prototype", False), ("standard", False), ("strict", True)):
-            st = machine.initial()
+            st = machine.FOLD.initial()
             for e in machine.intake_small(st, feature_id="f1", slug="fix", repo="app",
                                           checks_approved=True, preset=name):
                 st = machine.apply(st, e)

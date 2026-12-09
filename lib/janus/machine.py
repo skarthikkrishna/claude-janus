@@ -20,7 +20,7 @@ from janus import decisions, pushback, tokens
 from janus.fold import FOLD, apply
 from janus.ledger import Ledger, event
 from janus.parks import ABANDON, ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_EDIT, APPROVE, \
-    APPROVE_COMMIT, CLEAN_LABELS, EXCLUDE_EDIT, NO_OPTIONS, PARK, PARKS, RAISE_CAP, \
+    APPROVE_COMMIT, CLEAN_LABELS, ECONOMY, EXCLUDE_EDIT, NO_OPTIONS, PARK, PARKS, RAISE_CAP, \
     RECOVER_ACTS, REEVALUATE, REQUEST_CHANGES, RESIZE, RETRY_NOTE, REWORK, SHIP_PARKS, SPLIT_TASK
 
 TERMINAL = ("done", "abandoned")
@@ -131,17 +131,33 @@ def grant_args(state):
     conv = None
     if preset(state).get("converge") and state["slice"] not in (state.get("converged") or []):
         conv = feature_token(state, "r")[len(scope) + 1:]  # the next reviewer token in this scope
-    return {"grant": g.get("id"), "scope": scope, "judge": judge, "steps": steps, "converge": conv}
+    out = {"grant": g.get("id"), "scope": scope, "judge": judge, "steps": steps, "converge": conv}
+    if conv and routed_model(state, "reviewer", state.get("economy")):
+        out["economy"] = ECONOMY_MODEL  # slice.js runs converge's reviewer on it (15)
+    return out
+
+
+STRONG_ROLES, ECONOMY_MODEL = ("planner", "reviewer"), "haiku"  # 15: the two tiers
+
+
+def routed_model(state, role, month):
+    """15: the model a spawn of `role` must name, or None for its role file's own.
+    `Switch strong roles to economy` routes the strong roles to the economy model for
+    the month it was chosen in (`month` is this month, from the caller's clock)."""
+    if role in STRONG_ROLES and state.get("economy") and state["economy"] == month:
+        return ECONOMY_MODEL
+    return None
 
 
 def _spawn_action(state, tok):
     """Spawn the authorised agent; once its spawn was allowed, wait for it (the main
     session's Stop fires before the agent's start releases the order: live P5-09)."""
     role = tokens.role_of(tok)
+    model = routed_model(state, role, state.get("economy"))
+    how = "spawn janus:%s with prompt %s%s" % (role, tok, " and model %s" % model if model else "")
     if state["orders"][tok].get("spawned"):
-        return Action("agent", "wait for the %s (%s); if it never started, spawn janus:%s with "
-                      "prompt %s" % (role, tok, role, tok))
-    return Action("main", "spawn janus:%s with prompt %s" % (role, tok), "Agent")
+        return Action("agent", "wait for the %s (%s); if it never started, %s" % (role, tok, how))
+    return Action("main", how, "Agent")
 
 
 def live_orders(state):
@@ -1052,12 +1068,15 @@ def _on_park(state, option):
             out.append(_issue(state, gate, kind=c.get("kind"), labels=c.get("labels"),
                               detail=dict(c.get("detail") or {}, note="Re-opened with your edit.")))
         return out
-    if state["park"]["reason"] == "budget_80" and option == "Continue":
-        # acknowledged for this month (the release re-checks)
+    if state["park"]["reason"] == "budget_80" and option in ("Continue", ECONOMY):
+        # acknowledged for this month (the release re-checks); ECONOMY also routes the
+        # strong roles to the economy model for the rest of the month (15)
+        month = (state["cards"]["park"].get("detail") or {}).get("month")
         return [event("gate_passed", {"gate": "park", "option": option}),
-                event("value_set", {"field": "budget_ack",
-                                    "value": (state["cards"]["park"].get("detail") or {}).get("month")}),
-                event("resumed", {"reason": "budget_80", "stage": stage, "option": option})]
+                event("value_set", {"field": "budget_ack", "value": month})] + \
+            ([event("value_set", {"field": "economy", "value": month})] if option == ECONOMY
+             else []) + \
+            [event("resumed", {"reason": "budget_80", "stage": stage, "option": option})]
     if option in (ADD_POINTERS, SPLIT_TASK):  # 6.3: the planner reworks the task
         tid = (state.get("task") or {}).get("id")
         said = (state["cards"]["park"].get("detail") or {}).get("text") or "no note"

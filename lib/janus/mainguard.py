@@ -14,7 +14,7 @@ same rule in one operator turn park the feature (`denials`).
 """
 import json
 
-from janus import hostos, intake, ledger, machine, paths, requests, session, store, tokens
+from janus import hostos, intake, ledger, machine, meter, paths, requests, session, store, tokens
 from janus.hook.decision import Decision
 
 HOST_UI_TOOLS = frozenset({"mcp__ccd_turn__update_plan", "mcp__ccd_turn__wrap_up",
@@ -97,6 +97,11 @@ def check(payload, ctx, lease):
     if tool == "Agent":
         tok = st.get("authorised") if st else None
         want = tokens.agent_type(tokens.role_of(tok)) if tok else None
+        model = machine.routed_model(st, tokens.role_of(tok), meter.month_of()) if tok else None
+        if tok and ti.get("model") != model:  # 15: the role file's model, or the routed one
+            return _deny("agent", "janus: spawn janus:%s with prompt %s%s." % (
+                tokens.role_of(tok), tok, (" and model %s (economy routing this month)" % model)
+                if model else " and no model (its role file sets it)"))
         if tok and ti.get("subagent_type") == want and (ti.get("prompt") or "").strip() == tok \
                 and st["orders"][tok]["status"] == "authorised":
             L = machine.feature_ledger(home, lease["feature"],

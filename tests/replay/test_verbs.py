@@ -134,6 +134,29 @@ class RefreshKnowledge(Base):
         self.gate_unmoved()                                                  # the plan card stays
 
 
+class EconomyRouting(Base):
+    def test_a_strong_role_spawns_on_the_economy_model_when_routed(self):
+        from janus import meter
+        self.L.transact(lambda s: ledger.event("value_set", {"field": "economy",
+                                                             "value": meter.month_of()}))
+        self.machine_answer("Request changes", tid="tuR")
+        self.prompt("split the second task")                              # the change text
+        st = self.st()
+        tok = st["authorised"]
+        self.assertEqual(st["orders"][tok]["kind"], "design_delta")
+        self.assertIn("and model haiku", machine.next_action(st).text)
+        # the captured fixtures hold no Agent call with `model` (a documented Agent input),
+        # so these payloads skip the shape check
+        loose = Replay(self.ws, check_conformance=False)
+        spawn = lambda **extra: loose.feed(self.b.pre_tool("Agent", dict(
+            {"subagent_type": "janus:planner", "prompt": tok, "description": "d"}, **extra)))
+        out = spawn()
+        self.assertTrue(out.denied)
+        self.assertIn("model haiku", out.stderr + json.dumps(out.output))
+        self.assertTrue(spawn(model="opus").denied)
+        self.assertEqual(spawn(model="haiku").decision, "allow")
+
+
 class ReadOnlyAndStop(Base):
     def test_long_scope_is_not_a_verb(self):
         out = self.prompt("scope: " + "x" * 700)  # longer than a card can show in full
