@@ -107,7 +107,7 @@ def raise_confirm(L, verb, arg):
 
 
 def on_confirm(environ, home, lease, option, answers, sid, rec):
-    """cards.ON_ANSWER[CONFIRM_GATE]: do what the confirmed verb says."""
+    """The verb confirm card's answer (cards.GATES): do what the confirmed verb says."""
     if option != CONFIRM_LABELS[0]:
         return "not done"
     d = rec.get("detail") or {}

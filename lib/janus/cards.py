@@ -18,23 +18,8 @@ from janus import checks, drafts, fresh, gitx, inplace, intake, ledger, machine,
     recover, render, session, ship, stop, store, verbs, workspace
 from janus.hook.decision import Decision
 
-# gate -> fn(environ, home, state) -> {name: hash}: what a card is about. A change
-# between show and answer voids the card (9.3).
-ARTIFACTS = {}
-# generic gate -> fn(environ, home, lease, option, answers, sid, record) -> status
-# text: acts on an answer (register, intake; confirm: per verb).
-ON_ANSWER = {}
-
-
-def _workdir(home, state):
-    return provision.workdir(home, state)
-
-
 def _register_artifacts(environ, home, state):
     return {"draft": store.file_sha(workspace.draft_path(home))}
-
-
-ARTIFACTS["register"] = _register_artifacts
 
 
 def _setup_artifacts(environ, home, state):
@@ -88,7 +73,7 @@ def _diff_detail(environ, home, state):
 def _diff_artifacts(environ, home, state):
     """The work tree and the commit message as they are at show time: an edit to
     either before the answer voids the card."""
-    wt = _workdir(home, state)
+    wt = provision.workdir(home, state)
     msg = store.file_sha(home.ship_message(state["slug"], state["repo"]))
     try:
         if provision.in_place(state):  # in place only the builder's paths are the artifact
@@ -103,37 +88,11 @@ def _diff_before_show(environ, home, L, remaining=None):
     ship.prep(environ, home, L, remaining)
 
 
-ARTIFACTS["setup"] = _setup_artifacts
-ARTIFACTS["diff"] = _diff_artifacts
-ARTIFACTS["ship"] = _diff_artifacts   # the feature path's commit is asked on the ship card
-ARTIFACTS["slice"] = _diff_artifacts  # or on the last slice card (Approve and commit)
-
-
-def _register_detail(environ, home, state):
-    return intake.register_detail(environ, home, state)
-
-
-def _on_register(*a):
-    return intake.on_register(*a[:6])
-
-
-def _on_intake(*a):
-    return intake.on_intake(*a)
-
-
-ON_ANSWER.update(register=_on_register, intake=_on_intake)
-# gate -> fn(environ, home, state) -> dict merged into the issued detail at show time
-DETAIL = {"setup": _setup_detail, "diff": _diff_detail, "register": _register_detail}
-# gate -> fn(environ, home, Ledger): work due before the card is built (ship prep)
-BEFORE_SHOW = {"diff": _diff_before_show, "ship": _diff_before_show,  # 17.4: the message
-               "slice": _diff_before_show}
-# machine gate -> fn(environ, home, lease, state before the answer, option, answers):
-# side effects of an answer that the pure machine cannot do
 def _hand_edit_artifacts(environ, home, state):
     """The work tree at show time: a further edit before the answer voids the card."""
     try:
         return {"tree": fresh.snapshot_tree(home, state["slug"], state["repo"],
-                                            _workdir(home, state))}
+                                            provision.workdir(home, state))}
     except (gitx.GitError, OSError):
         return {"tree": None}
 
@@ -151,7 +110,6 @@ def _hand_edit_answered(environ, home, lease, state, option, answers):
     gitx.rollback(ctx["worktree"], ctx["objdir"], ctx["index"], d["last"])
 
 
-ARTIFACTS["hand_edit"] = _hand_edit_artifacts
 # --- feature-path gates (6.2, 9.1; P3-01) ----------------------------------------
 # The spec card approves spec.md; the plan card the slice's design.md, slices.json and
 # tasks.jsonl. What they hash is what an approval keeps under local/approved/ (9.3),
@@ -215,8 +173,8 @@ def _keep_approved(environ, home, lease, state, option, answers):
             recover.keep_approved(home, state["slug"], name, fdir / a["path"])
 
 
-ARTIFACTS["spec"] = _gate_artifacts("spec")
-ARTIFACTS["plan"] = _gate_artifacts("plan")
+
+
 def _slice_detail(environ, home, state):
     try:
         branch, _ = provision.branch_for(home, state["repo"], state["slug"])
@@ -252,167 +210,229 @@ def _ship_detail(environ, home, state):
     return d
 
 
-DETAIL.update(spec=_spec_detail, plan=_plan_detail, slice=_slice_detail, ship=_ship_detail)
+# --- what each gate's card needs from this module ------------------------------------
+# One row per gate that needs more than its issued record:
+# - artifacts(environ, home, state) -> {name: hash}: what the card is about. A change
+#   between show and answer voids the card (9.3).
+# - detail(environ, home, state) -> dict merged into the issued detail at show time.
+# - before_show(environ, home, ledger, remaining): work due before the card is built.
+# - on_answer(environ, home, lease, option, answers, sid, record) -> status text: what
+#   an answer does, for gates the state machine does not move by itself.
+# - after_answer(environ, home, lease, state before the answer, option, answers): a
+#   side effect of an answer that the pure machine cannot have.
+# Other modules' functions are wrapped in a lambda so this table can be built while
+# those modules are still being imported.
 
-def _on_verb(*a):
-    return verbs.on_confirm(*a)
+def _gate(artifacts=None, detail=None, before_show=None, on_answer=None, after_answer=None):
+    return {"artifacts": artifacts, "detail": detail, "before_show": before_show,
+            "on_answer": on_answer, "after_answer": after_answer}
 
 
-ON_ANSWER["verb"] = _on_verb
-ON_ANSWER["takeover"] = lambda *a: __import__("janus.session", fromlist=["take_over"]).take_over(*a)
+# the commit is asked on the diff card, on a repo's last slice card, or on the ship card
+_COMMIT = dict(artifacts=_diff_artifacts, before_show=_diff_before_show)
+GATES = {
+    "register": _gate(artifacts=_register_artifacts,
+                      detail=lambda *a: intake.register_detail(*a),
+                      on_answer=lambda *a: intake.on_register(*a[:6])),
+    "intake": _gate(on_answer=lambda *a: intake.on_intake(*a)),
+    "setup": _gate(artifacts=_setup_artifacts, detail=_setup_detail, after_answer=_setup_answered),
+    "diff": _gate(detail=_diff_detail, **_COMMIT),
+    "slice": _gate(detail=_slice_detail, **_COMMIT),
+    "ship": _gate(detail=_ship_detail, **_COMMIT),
+    "hand_edit": _gate(artifacts=_hand_edit_artifacts, after_answer=_hand_edit_answered),
+    "spec": _gate(artifacts=_gate_artifacts("spec"), detail=_spec_detail,
+                  after_answer=_keep_approved),
+    "plan": _gate(artifacts=_gate_artifacts("plan"), detail=_plan_detail,
+                  after_answer=_keep_approved),
+    "verb": _gate(on_answer=lambda *a: verbs.on_confirm(*a)),
+    "takeover": _gate(on_answer=lambda *a: session.take_over(*a)),
+}
 
-AFTER_ANSWER = {"setup": _setup_answered, "hand_edit": _hand_edit_answered,
-                "spec": _keep_approved, "plan": _keep_approved}
+
+def hook(gate, name):
+    """The gate's function for `name`, or None."""
+    return (GATES.get(gate) or {}).get(name)
+
+
+def artifacts(gate, environ, home, state):
+    fn = hook(gate, "artifacts")
+    return fn(environ, home, state) if fn else {}
 
 
 # --- construction (9.1) ---------------------------------------------------------
+# One function per card kind: (detail, state, labels) -> the card's questions. The
+# first question's options are always the issued labels.
+
+def _opts(labels, desc=None):
+    return [(l, (desc or {}).get(l, "")) for l in labels]
+
+
+def _ask(header, text, labels, d=None, desc=None):
+    """One question: the card's note first, then its text, within the tool's limit."""
+    if d and d.get("note"):
+        text = d["note"] + "\n" + text
+    return render.question(header, render.clip(text, render.MAX_QUESTION_CHARS), _opts(labels, desc))
+
+
+def _more(items, shown, fmt=" +%d more"):
+    return fmt % (len(items) - shown) if len(items) > shown else ""
+
+
+def _register_card(d, state, labels):
+    return [_ask("Register", "Janus found these repositories:\n%s\nRegister them?"
+                 % render.digest_repos(d.get("rows", [])), labels, d)]
+
+
+def _intake_card(d, state, labels):
+    text = "New change: %s\nHow big is it?" % render.clip(d.get("text", ""), 400)
+    if d.get("repo"):
+        text += " (repo %s)" % d["repo"]
+    feature = d.get("recommend") == "Feature"
+    qs = [_ask("Size", text, labels, d, {
+              "Small fix": "One repo, a few files." + ("" if feature else " Recommended."),
+              "Feature": "Planned in slices, with a spec." + (" Recommended." if feature else "")}),
+          _ask("Preset", "How much rigour?", [p.capitalize() for p in machine.presets()], desc={
+              "Standard": "Recommended.", "Strict": "Adds a judge on small fixes."}),
+          _ask("Delegation", "May janus decide reversible things for you?",
+               ["Ask me", "Decide reversible things for me"])]
+    if d.get("in_place_branch"):
+        qs.append(_ask("Where", "Where should the change be made?",
+                       ["Here, on %s" % d["in_place_branch"], "New worktree"]))
+    return qs
+
+
+def _setup_card(d, state, labels):
+    lines = ["  " + " ".join(checks.display_argv(c))
+             + ("   (a task may add test names)" if checks.takes_args(c) else "")
+             for c in d.get("checks") or []] or ["  (none found: stage one with `set check: <argv>`)"]
+    if d.get("copy"):
+        lines.append("Copied into each work tree from your checkout: " + ", ".join(d["copy"]))
+    return [_ask("Setup", "Checks janus will run for %s:\n%s\nApprove?" % (
+        d.get("repo") or state.get("repo") or "?", "\n".join(lines)), labels, d)]
+
+
+def _diff_card(d, state, labels):
+    text = render.digest_diff(d.get("files", []), d.get("branch", "?"), d.get("message", ""),
+                              checks=d.get("checks"), drift=d.get("drift"),
+                              notes=d.get("compat_notes"))
+    j = d.get("judge") or {}
+    if j.get("verdict") == "concern":
+        text = "Judge concern%s: %s\n%s" % (
+            " (a reject without checkable evidence)" if j.get("demoted") else "",
+            (j.get("note") or "")[:300], text)
+    elif j.get("verdict") == "approve":
+        text = "Judge: approve.\n" + text
+    if d.get("conductor"):
+        text = "Conductor differs: %s\n%s" % (d["conductor"], text)
+    qs = [_ask("Diff", text + "\nApprove this change?", labels, d)]
+    changed = d.get("checkout_changed")
+    if changed:  # D9: acknowledged on this card
+        qs.append(_ask(machine.ACK_HEADER, "Your main checkout changed while the builder worked: "
+                       "%s%s. Approving needs this acknowledged."
+                       % (", ".join(changed[:8]), " …" if len(changed) > 8 else ""),
+                       machine.ACK_LABELS))
+    return qs
+
+
+def _park_card(d, state, labels):
+    detail = d.get("text", "")
+    if "age" in d:
+        detail = (detail + "\n" if detail else "") + "Last good fetch: %s ago." % d["age"]
+    return [_ask("Parked", render.digest_park(d.get("reason", "?"), d.get("stage", "?"), detail),
+                 labels)]
+
+
+def _spec_card(d, state, labels):
+    return [_ask("Spec", "Spec%s: %d requirements, %d lines. Read it at %s.\nApprove it?" % (
+        (" for " + d["title"]) if d.get("title") else "", d.get("requirements", 0),
+        d.get("lines", 0), d.get("path", "spec.md")), labels, d)]
+
+
+def _plan_card(d, state, labels):
+    text = "Design for slice %s: %d tasks (feature size %s). Read it at %s.\nApprove, and how " \
+           "far should it run?" % (d.get("slice", "?"), d.get("tasks", 0), d.get("size") or "?",
+                                   d.get("path", "design.md"))
+    obl = d.get("obligations")
+    if obl:  # 14: approving acknowledges them, with the migration note
+        lines = [o.get("error") or "%s changes exported surface in %s (%s%s; consumers: %s)" % (
+            o["task"], o["repo"], ", ".join(o["files"][:3]), _more(o["files"], 3),
+            ", ".join(o["consumers"]) or o["fanout"]) for o in obl[:6]]
+        if len(obl) > 6:
+            lines.append("+%d more tasks (see design.md)" % (len(obl) - 6))
+        text = "Compatibility: %s. Approving acknowledges them; migration note: %s.\n%s" % (
+            "; ".join(lines), d.get("migration_note") or "none (stage one with `set note: <text>`)",
+            text)
+    if d.get("reopens"):  # 5.4: approving reopens these locked tests for their task
+        r = ["%s reopens %s" % (t, ", ".join(v[:2]) + _more(v, 2, " +%d"))
+             for t, v in sorted(d["reopens"].items())]
+        text = "Tests: %s%s.\n%s" % ("; ".join(r[:4]), _more(r, 4), text)
+    qs = [_ask("Plan", text, labels, d, {
+        "Approve and run to ship prep": "Runs every slice; stops before any commit.",
+        "Approve and run this slice": "Runs this slice, then asks again.",
+        "Approve, stepwise": "One task at a time; type `go` for each."})]
+    for n, w in enumerate(d.get("where") or [], 1):  # 9.1: New worktree first on the plan card
+        here = "Here, on %s" % w["branch"]
+        qs.append(_ask("Where %d" % n, "Where should %s's work happen?" % w["repo"],
+                       ["New worktree", here], desc={
+                           "New worktree": "Recommended: you keep using your checkout.",
+                           here: "In your checkout, on that branch."}))
+    return qs
+
+
+def _slice_card(d, state, labels):
+    text = "Slice %s is built: %s. Its changes are in %s (branch %s).\nApprove the slice?" % (
+        d.get("slice", "?"), ", ".join(d.get("tasks") or []) or "no tasks",
+        d.get("worktree", "?"), d.get("branch", "?"))
+    if d.get("findings"):
+        text = d["findings"] + "\n" + text
+    return [_ask("Slice", text, labels, d, {
+        "Approve and commit": "The last slice: janus commits the feature branch (never pushes).",
+        "Approve": "The next slice's plan, or ship prep after the last."})]
+
+
+def _ship_card(d, state, labels):
+    return [_ask("Ship", "Every slice is built (%s), on %s in %s. janus never pushes.%s\nCommit it?" % (
+        ", ".join(d.get("tasks") or []) or "no tasks", d.get("branch", "?"), d.get("worktree", "?"),
+        ("\nCommit message: " + d["message"]) if d.get("message") else ""), labels, desc={
+            "Commit for me": "janus commits the work tree to the feature branch.",
+            "I'll commit": "You commit; janus sees the commit and checks it."})]
+
+
+def _release_card(d, state, labels):
+    repo = d.get("repo") or state.get("repo")
+    commit = d.get("commit") or (state.get("awaiting") or {}).get("commit") or "?"
+    return [_ask("Release", "%s is shipped (commit %s). The next slice builds on its release. "
+                 "Tell janus when it is released (on %s's base), or janus will see it after a "
+                 "fetch." % (repo, commit[:12], repo), labels, desc={
+                     "Released": "Merged; the consumer's dependency pin must change.",
+                     "Released, no pin change needed": "Merged; consumers pick it up as they are."})]
+
+
+def _challenge_card(d, state, labels):
+    """The reviewer's admitted items, composed by pushback; the first question's options
+    are the card's labels."""
+    return [_ask(q.get("header", "Q%d" % (i + 1)), q.get("question", ""), q["options"],
+                 desc=q.get("descriptions"))
+            for i, q in enumerate(d.get("questions") or [])] or \
+        [_ask("Challenge", "The reviewer raised these points.", labels)]
+
+
+def _confirm_card(d, state, labels):
+    return [_ask("Confirm", d.get("text", "Confirm?"), labels)]
+
+
+TEXT = {"register": _register_card, "intake": _intake_card, "setup": _setup_card,
+        "diff": _diff_card, "park": _park_card, "spec": _spec_card, "plan": _plan_card,
+        "slice": _slice_card, "ship": _ship_card, "release": _release_card,
+        "challenge": _challenge_card, "confirm": _confirm_card}
+
 
 def build(rec, state):
     """The tool input for an issued card record."""
-    kind, d, labels = rec["kind"], rec.get("detail") or {}, rec["labels"]
-    opts = lambda ls, desc=None: [(l, (desc or {}).get(l, "")) for l in ls]
-    if kind == "register":
-        text = "Janus found these repositories:\n%s\nRegister them?" % render.digest_repos(d.get("rows", []))
-        if d.get("note"):
-            text = d["note"] + "\n" + text
-        qs = [render.question("Register", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
-    elif kind == "intake":
-        text = "New change: %s\nHow big is it?" % render.clip(d.get("text", ""), 400)
-        if d.get("repo"):
-            text += " (repo %s)" % d["repo"]
-        if d.get("note"):
-            text = d["note"] + "\n" + text
-        small = "One repo, a few files." + (" Recommended." if d.get("recommend") != "Feature" else "")
-        feature = "Planned in slices, with a spec." + (
-            " Recommended." if d.get("recommend") == "Feature" else "")
-        qs = [render.question("Size", text, opts(labels, {"Small fix": small, "Feature": feature})),
-              render.question("Preset", "How much rigour?", opts([p.capitalize() for p in machine.presets()], {
-                  "Standard": "Recommended.", "Strict": "Adds a judge on small fixes."})),
-              render.question("Delegation", "May janus decide reversible things for you?",
-                              opts(["Ask me", "Decide reversible things for me"]))]
-        if d.get("in_place_branch"):
-            qs.append(render.question("Where", "Where should the change be made?",
-                                      opts(["Here, on %s" % d["in_place_branch"], "New worktree"])))
-    elif kind == "setup":
-        lines = ["  " + " ".join(checks.display_argv(c))
-                 + ("   (a task may add test names)" if checks.takes_args(c) else "")
-                 for c in d.get("checks") or []] or ["  (none found: stage one with `set check: <argv>`)"]
-        if d.get("copy"):
-            lines.append("Copied into each work tree from your checkout: " + ", ".join(d["copy"]))
-        text = "Checks janus will run for %s:\n%s\nApprove?" % (
-            d.get("repo") or state.get("repo") or "?", "\n".join(lines))
-        if d.get("note"):
-            text = d["note"] + "\n" + text
-        qs = [render.question("Setup", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
-    elif kind == "diff":
-        text = render.digest_diff(d.get("files", []), d.get("branch", "?"), d.get("message", ""),
-                                  checks=d.get("checks"), drift=d.get("drift"),
-                                  notes=d.get("compat_notes"))
-        j = d.get("judge") or {}
-        if j.get("verdict") == "concern":
-            text = "Judge concern%s: %s\n%s" % (
-                " (a reject without checkable evidence)" if j.get("demoted") else "",
-                (j.get("note") or "")[:300], text)
-        elif j.get("verdict") == "approve":
-            text = "Judge: approve.\n" + text
-        if d.get("conductor"):
-            text = "Conductor differs: %s\n%s" % (d["conductor"], text)
-        if d.get("note"):
-            text = d["note"] + "\n" + text
-        qs = [render.question("Diff", render.clip(text + "\nApprove this change?",
-                                                  render.MAX_QUESTION_CHARS), opts(labels))]
-        if d.get("checkout_changed"):  # D9: acknowledged on this card
-            paths_ = ", ".join(d["checkout_changed"][:8]) + (
-                " …" if len(d["checkout_changed"]) > 8 else "")
-            qs.append(render.question(
-                machine.ACK_HEADER, render.clip(
-                    "Your main checkout changed while the builder worked: %s. Approving needs "
-                    "this acknowledged." % paths_, render.MAX_QUESTION_CHARS),
-                opts(machine.ACK_LABELS)))
-    elif kind == "park":
-        detail = d.get("text", "")
-        if "age" in d:
-            detail = (detail + "\n" if detail else "") + "Last good fetch: %s ago." % d["age"]
-        text = render.digest_park(d.get("reason", "?"), d.get("stage", "?"), detail)
-        qs = [render.question("Parked", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
-    elif kind == "spec":
-        text = "Spec%s: %d requirements, %d lines. Read it at %s.\nApprove it?" % (
-            (" for " + d["title"]) if d.get("title") else "", d.get("requirements", 0),
-            d.get("lines", 0), d.get("path", "spec.md"))
-        if d.get("note"):
-            text = d["note"] + "\n" + text
-        qs = [render.question("Spec", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels))]
-    elif kind == "plan":
-        text = "Design for slice %s: %d tasks (feature size %s). Read it at %s.\nApprove, and how " \
-               "far should it run?" % (d.get("slice", "?"), d.get("tasks", 0), d.get("size") or "?",
-                                       d.get("path", "design.md"))
-        if d.get("obligations"):  # 14: approving acknowledges them, with the migration note
-            lines = [o.get("error") or "%s changes exported surface in %s (%s%s; consumers: %s)" % (
-                o["task"], o["repo"], ", ".join(o["files"][:3]),
-                " +%d more" % (len(o["files"]) - 3) if len(o["files"]) > 3 else "",
-                ", ".join(o["consumers"]) or o["fanout"]) for o in d["obligations"][:6]]
-            if len(d["obligations"]) > 6:
-                lines.append("+%d more tasks (see design.md)" % (len(d["obligations"]) - 6))
-            text = "Compatibility: %s. Approving acknowledges them; migration note: %s.\n%s" % (
-                "; ".join(lines), d.get("migration_note") or "none (stage one with `set note: <text>`)",
-                text)
-        if d.get("reopens"):  # 5.4: approving reopens these locked tests for their task
-            r = ["%s reopens %s" % (t, ", ".join(v[:2]) + (" +%d" % (len(v) - 2) if len(v) > 2 else ""))
-                 for t, v in sorted(d["reopens"].items())]
-            text = "Tests: %s%s.\n%s" % ("; ".join(r[:4]), " +%d more" % (len(r) - 4) if len(r) > 4 else "",
-                                          text)
-        if d.get("note"):
-            text = d["note"] + "\n" + text
-        qs = [render.question("Plan", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
-            "Approve and run to ship prep": "Runs every slice; stops before any commit.",
-            "Approve and run this slice": "Runs this slice, then asks again.",
-            "Approve, stepwise": "One task at a time; type `go` for each."}))]
-        for n, w in enumerate(d.get("where") or [], 1):  # 9.1: New worktree first on the plan card
-            qs.append(render.question("Where %d" % n, "Where should %s's work happen?" % w["repo"],
-                                      opts(["New worktree", "Here, on %s" % w["branch"]], {
-                                          "New worktree": "Recommended: you keep using your checkout.",
-                                          "Here, on %s" % w["branch"]: "In your checkout, on that branch."})))
-    elif kind == "slice":
-        text = "Slice %s is built: %s. Its changes are in %s (branch %s).\nApprove the slice?" % (
-            d.get("slice", "?"), ", ".join(d.get("tasks") or []) or "no tasks",
-            d.get("worktree", "?"), d.get("branch", "?"))
-        if d.get("findings"):
-            text = d["findings"] + "\n" + text
-        if d.get("note"):
-            text = d["note"] + "\n" + text
-        qs = [render.question("Slice", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
-            "Approve and commit": "The last slice: janus commits the feature branch (never pushes).",
-            "Approve": "The next slice's plan, or ship prep after the last."}))]
-    elif kind == "ship":
-        text = "Every slice is built (%s), on %s in %s. janus never pushes.%s\nCommit it?" % (
-            ", ".join(d.get("tasks") or []) or "no tasks", d.get("branch", "?"), d.get("worktree", "?"),
-            ("\nCommit message: " + d["message"]) if d.get("message") else "")
-        qs = [render.question("Ship", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
-            "Commit for me": "janus commits the work tree to the feature branch.",
-            "I'll commit": "You commit; janus sees the commit and checks it."}))]
-    elif kind == "release":
-        text = ("%s is shipped (commit %s). The next slice builds on its release. Tell janus "
-                "when it is released (on %s's base), or janus will see it after a fetch.") % (
-            d.get("repo") or state.get("repo"), (d.get("commit") or ((state.get("awaiting") or {})
-                                                                    .get("commit")) or "?")[:12],
-            d.get("repo") or state.get("repo"))
-        qs = [render.question("Release", render.clip(text, render.MAX_QUESTION_CHARS), opts(labels, {
-            "Released": "Merged; the consumer's dependency pin must change.",
-            "Released, no pin change needed": "Merged; consumers pick it up as they are."}))]
-    elif kind == "challenge":
-        # the reviewer's admitted items (P3-04 composes them); the first question's
-        # options are the card's labels
-        qs = [render.question(q.get("header", "Q%d" % (i + 1)),
-                              render.clip(q.get("question", ""), render.MAX_QUESTION_CHARS),
-                              opts(q["options"], q.get("descriptions")))
-              for i, q in enumerate(d.get("questions") or [])] or \
-            [render.question("Challenge", "The reviewer raised these points.", opts(labels))]
-    elif kind == "confirm":
-        qs = [render.question("Confirm", render.clip(d.get("text", "Confirm?"), render.MAX_QUESTION_CHARS),
-                              opts(labels))]
-    else:
+    kind, labels = rec["kind"], rec["labels"]
+    if kind not in TEXT:
         raise render.RenderError("unknown card kind %r" % kind)
-    doc = render.tool_input(qs)
+    doc = render.tool_input(TEXT[kind](rec.get("detail") or {}, state, labels))
     if [o["label"] for o in doc["questions"][0]["options"]] != list(labels):
         raise render.RenderError("first question's labels must be the issued labels")
     return doc
@@ -465,16 +485,17 @@ def show(payload, ctx, lease):
                        if s["feature"] and s["park"] is None and s["stage"] not in machine.TERMINAL
                        else None)
             return Decision.deny("janus: the %s card is withheld: %s Run `janus next`." % (gate, text))
-        if gate in BEFORE_SHOW:
+        if hook(gate, "before_show"):
             L.session, L.actor = sid, "main"
-            BEFORE_SHOW[gate](ctx.environ, home, L, ctx.remaining)
+            hook(gate, "before_show")(ctx.environ, home, L, ctx.remaining)
             st = L.view().state
             rec = st["cards"][gate]
-        if gate in DETAIL:
-            rec = dict(rec, detail=dict(rec.get("detail") or {}, **DETAIL[gate](ctx.environ, home, st)))
+        if hook(gate, "detail"):
+            rec = dict(rec, detail=dict(rec.get("detail") or {},
+                                        **hook(gate, "detail")(ctx.environ, home, st)))
         doc = build(rec, st)
         canon = render.canonical(doc)
-        arts = ARTIFACTS.get(gate, lambda *a: {})(ctx.environ, home, st)
+        arts = artifacts(gate, ctx.environ, home, st)
         epoch = rec["epoch"]
 
         def guard(state, gate=gate, epoch=epoch):
@@ -531,7 +552,7 @@ def capture(payload, ctx, lease):
         q0 = doc["questions"][0]["question"]
         option = answers.get(q0)
         by_header = {q["header"]: answers.get(q["question"]) for q in doc["questions"]}
-        arts_now = ARTIFACTS.get(gate, lambda *a: {})(ctx.environ, home, st)
+        arts_now = artifacts(gate, ctx.environ, home, st)
         try:
             evs = L.transact(lambda s: machine.answer_card(s, tid, option, answers=by_header,
                                                            artifacts_now=arts_now))
@@ -540,14 +561,14 @@ def capture(payload, ctx, lease):
         names = [e["ev"] for e in evs]
         if "card_answered" in names:
             opt = evs[0]["data"]["option"]
-            if gate in ON_ANSWER:
-                said = ON_ANSWER[gate](ctx.environ, home, lease, opt, by_header,
-                                       payload.get("session_id"), rec)
+            if hook(gate, "on_answer"):
+                said = hook(gate, "on_answer")(ctx.environ, home, lease, opt, by_header,
+                                               payload.get("session_id"), rec)
                 if said:
                     return Decision(status=_status(ctx, payload, "janus: %s card: %s; %s" % (
                         gate, opt, said)))
-            if gate in AFTER_ANSWER:
-                AFTER_ANSWER[gate](ctx.environ, home, lease, st, opt, by_header)
+            if hook(gate, "after_answer"):
+                hook(gate, "after_answer")(ctx.environ, home, lease, st, opt, by_header)
         return Decision(status=_status(ctx, payload, "janus: %s card: %s" % (
             gate, evs[0]["data"].get("option") or names[0].replace("card_", ""))))
     return Decision()

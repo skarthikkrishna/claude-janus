@@ -289,7 +289,7 @@ class HandEditAndArtifacts(Base):
         self.L.transact(lambda s: machine.show_card(s, tid, gate=gate))
         self.L.transact(lambda s: machine.answer_card(s, tid, option))
         from janus import cards
-        cards.AFTER_ANSWER.get(gate, lambda *a: None)(self.env, self.home, None,
+        (cards.hook(gate, "after_answer") or (lambda *a: None))(self.env, self.home, None,
                                                       self.L.view().state, option, {})
 
     def test_edit_between_orders_adopt(self):
