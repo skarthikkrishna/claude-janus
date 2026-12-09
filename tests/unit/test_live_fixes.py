@@ -106,7 +106,8 @@ class StatusVerbs(unittest.TestCase):
 
     def test_every_stage_has_verbs(self):
         from janus import render
-        for stage in machine.S_STAGES + machine.F_STAGES + ("slice_ready", "awaiting_external"):
+        for stage in ("setup", "prepare", "build", "diff_review", "ship_prep", "done", "abandoned",
+                      "spec", "design", "slice_ready", "awaiting_external"):
             self.assertTrue(render.verbs_for({"feature": "f1", "stage": stage, "park": None}), stage)
 
 

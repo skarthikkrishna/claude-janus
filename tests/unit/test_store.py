@@ -156,7 +156,7 @@ class HostosTest(Tmp):
         t = time.monotonic()
         pid = hostos.detach(["sleep", "2"])
         self.assertLess(time.monotonic() - t, 1)
-        self.assertTrue(hostos.pid_alive(pid))
+        os.kill(pid, 0)  # raises if it is not running
         os.kill(pid, 15)
         os.waitpid(pid, 0)
 

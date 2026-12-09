@@ -84,6 +84,14 @@ def write_lease(pd, sid, **fields):
     return store.write_json(pd.lease(sid), "lease", doc)
 
 
+def update_lease(environ, sid, lease, **fields):
+    """Change fields of a session's lease under the lease lock; `lease` is what the
+    caller last read, used if the file is gone."""
+    pd = paths.plugin_data(environ)
+    with lease_lock(pd):
+        write_lease(pd, sid, **dict(read_lease(pd, sid) or lease, **fields))
+
+
 def leases(pd):
     d = pd.path / "sessions"
     out = {}

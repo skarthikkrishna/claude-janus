@@ -37,10 +37,6 @@ def _register_artifacts(environ, home, state):
 ARTIFACTS["register"] = _register_artifacts
 
 
-def _repo_path(home, repo):
-    return workspace.repo_paths(home).get(repo)
-
-
 def _setup_artifacts(environ, home, state):
     return {"checks": checks.proposal_hash(home, state["repo"])}
 
@@ -58,7 +54,7 @@ def _setup_detail(environ, home, state):
             checks.stage(home, repo, raised, rec.get("copy"))
         note = "Time boxes doubled, up to %d s (a longer box needs probe 0.7 run again)." % \
             checks.MAX_TIMEOUT_S
-    doc = checks.ensure_staged(home, repo, _repo_path(home, repo))
+    doc = checks.ensure_staged(home, repo, workspace.repo_paths(home).get(repo))
     out = {"repo": repo, "checks": [c["argv"] for c in doc["checks"]], "copy": doc["copy"],
            "timeouts": [c["timeout_s"] for c in doc["checks"]]}
     if note:

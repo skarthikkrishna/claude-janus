@@ -15,6 +15,7 @@ Every step is idempotent and leaves a ledger event, so a killed run resumes:
 Any failure parks env_blocked with the excerpt on the card.
 """
 import os
+from pathlib import Path
 import shutil
 
 from janus import checks, gitx, ledger, machine, paths, store, workspace
@@ -47,7 +48,6 @@ def workdir(home, state, repo=None):
     feature's worktree under the state home."""
     repo = repo or state["repo"]
     if in_place(state):
-        from pathlib import Path
         return Path(checkout_of(home, repo))
     return home.worktree(state["slug"], repo)
 

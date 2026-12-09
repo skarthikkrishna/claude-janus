@@ -20,7 +20,6 @@ from janus import pushback, tokens
 from janus.ledger import Fold, Ledger, event
 
 TERMINAL = ("done", "abandoned")
-S_STAGES = ("setup", "prepare", "build", "diff_review", "ship_prep") + TERMINAL
 S_CAPS = {"repos": 1, "files": 5, "lines": 150}  # [assumed] spec 6.1; tuned in the beta
 MAX_NEEDS = 2  # needs_decision / needs_context twice on S parks resize
 

@@ -6,7 +6,7 @@ import json
 from janus import drafts, slices, store
 
 
-def _rows(home, state):
+def rows(home, state):
     p = home.feature(state["slug"]).dir / "tasks.jsonl"
     try:
         tasks, _ = slices.parse_tasks(p.read_text(encoding="utf-8"))
@@ -28,7 +28,7 @@ def current(home, state):
     t = state.get("task") or {}
     if state.get("size") not in ("M", "L") or not t.get("id"):
         return t
-    row = next((x for x in _rows(home, state) if x.get("id") == t["id"]), None)
+    row = next((x for x in rows(home, state) if x.get("id") == t["id"]), None)
     if row is None:
         return t
     texts = requirement_texts(home, state)
@@ -54,7 +54,7 @@ def plan(tasks):
 def stamp_file(home, state, blob_of):
     """Stamp the ingested design's pointers (5.4) and write tasks.jsonl back."""
     p = home.feature(state["slug"]).dir / "tasks.jsonl"
-    tasks = _rows(home, state)
+    tasks = rows(home, state)
     if not tasks:
         return []
     stamped = slices.stamp(tasks, blob_of)

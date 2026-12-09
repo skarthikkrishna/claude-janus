@@ -511,8 +511,7 @@ def role_run(environ, home, L, tok, payload, role):
             out["slice_repo"], out["depends"] = slice_map(home, st)
             out["reopens"] = design_reopens(home, st)
             try:  # 14: predicted obligations, for the plan card
-                from janus import compat
-                out["obligations"] = compat.predict(home, st, tasks_mod._rows(home, st),
+                out["obligations"] = compat.predict(home, st, tasks_mod.rows(home, st),
                                                     out["slice_repo"])
             except Exception as e:  # unknown is listed, never silently nothing
                 out["obligations"] = [{"task": None, "repo": st.get("repo"), "files": [],
@@ -582,7 +581,6 @@ def challenge_card(home, st, decision=None):
 
 def stamp_design(home, st):
     """5.4: pointers stamped with blobs from the slice repo's base; returns the plan."""
-    from janus import planning
     readers = {}
 
     slice_repo, _ = slice_map(home, st)
@@ -606,7 +604,7 @@ def stamp_design(home, st):
 
 def design_reopens(home, st):
     """5.4: locked test paths the design's tasks reopen, for the plan card."""
-    rows = tasks_mod._rows(home, st)
+    rows = tasks_mod.rows(home, st)
     repo = st.get("repo")
     locked = set((st.get("test_lock") or {}).get(repo) or {})
     roots = test_roots(home, repo)

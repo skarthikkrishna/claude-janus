@@ -21,7 +21,7 @@ LIST_KEYS = ("requirement_ids", "owns", "new", "pointers", "checks", "check_args
              "consumes_topics", "depends_on")
 
 
-def _path_problem(p):
+def path_problem(p):
     if not isinstance(p, str) or not p.strip():
         return "is not a path"
     if GLOB.search(p):
@@ -133,7 +133,7 @@ def validate_tasks(tasks, slices, *, exists=None, check_ids=None):
             out.append("%s: owns nothing and creates nothing" % tid)
         for k in ("owns", "new"):
             for p in t.get(k, []):
-                why = _path_problem(p)
+                why = path_problem(p)
                 if why:
                     out.append("%s: %s path %r %s" % (tid, k, p, why))
                 elif exists and n in slice_ns:
@@ -149,7 +149,7 @@ def validate_tasks(tasks, slices, *, exists=None, check_ids=None):
             if not isinstance(ptr, dict):
                 out.append("%s is not an object" % where)
                 continue
-            why = _path_problem(ptr.get("path"))
+            why = path_problem(ptr.get("path"))
             lines = ptr.get("lines")
             if why:
                 out.append("%s: path %r %s" % (where, ptr.get("path"), why))
@@ -176,7 +176,7 @@ def validate_tasks(tasks, slices, *, exists=None, check_ids=None):
         for tid, t in by_id.items():
             created = {norm(p) for d in _dep_closure(by_id, tid) for p in by_id[d].get("new", [])}
             for j, ptr in enumerate(t.get("pointers", [])):
-                if isinstance(ptr, dict) and not _path_problem(ptr.get("path")):
+                if isinstance(ptr, dict) and not path_problem(ptr.get("path")):
                     p = norm(ptr["path"])
                     if p not in created and t.get("slice") in slice_ns and not exists(t["slice"], p):
                         out.append("%s: pointer %d names %r, which does not exist"

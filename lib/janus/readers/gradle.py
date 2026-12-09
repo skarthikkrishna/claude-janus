@@ -15,7 +15,6 @@ STR = r"""(?:'([^'$]*)'|"([^"$]*)")"""
 DEP_STR = re.compile(r"^(%s)\s*\(?\s*%s\s*\)?$" % ("|".join(CONFIGS), STR))
 DEP_CAT = re.compile(r"^(%s)\s*\(?\s*libs\.([A-Za-z0-9_.-]+)\s*\)?$" % "|".join(CONFIGS))
 DEP_PROJ = re.compile(r"^(%s)\s*\(?\s*project\s*\(\s*%s\s*\)\s*\)?$" % ("|".join(CONFIGS), STR))
-DEP_PLATFORM_LIKE = re.compile(r"^(%s)\s*\(?\s*(platform|enforcedPlatform)\s*\(" % "|".join(CONFIGS))
 
 
 def _blocks(text, name):

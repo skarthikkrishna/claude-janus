@@ -203,7 +203,7 @@ def validate_knowledge(draft, ctx):
             m = CITATION.search(l)
             if not m:
                 out.append("%s.md line %d has no [path@blob] citation" % (kind, i))
-            elif slices._path_problem(m.group(1)):
+            elif slices.path_problem(m.group(1)):
                 out.append("%s.md line %d cites %r, which is not a repo path" % (kind, i, m.group(1)))
             elif citable and not citable(m.group(1), m.group(2)):
                 out.append("%s.md line %d cites %s@%s, which does not match the repo"

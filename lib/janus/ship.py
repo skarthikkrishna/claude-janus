@@ -39,8 +39,8 @@ import shlex
 import shutil
 import textwrap
 
-from janus import checks, fetch, fresh, gitx, inplace, intake, ledger, machine, profiles, \
-    provision, render, session, stop, store, tokens, workspace
+from janus import checks, fetch, fresh, gitx, inplace, ledger, machine, profiles, provision, \
+    render, session, stop, store, tokens, workspace
 from janus.hook.decision import Decision
 
 COMMIT_TIMEOUT_S = 300   # 17.4: a first pre-commit run installs its environments
@@ -885,7 +885,7 @@ def _archive(environ, home, st, lease, sid, lines):
 
 
 def _unbind(environ, sid, lease):
-    intake._set_lease(environ, sid, lease, feature=None)
+    session.update_lease(environ, sid, lease, feature=None)
 
 
 def release_check(environ, lease, sid):

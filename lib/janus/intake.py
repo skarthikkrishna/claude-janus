@@ -92,7 +92,7 @@ def on_register(environ, home, lease, option, answers, sid):
     text = lease.get("intake")
     if text:
         issue_intake(environ, home, text, sid)
-        _set_lease(environ, sid, lease, intake=None)
+        session.update_lease(environ, sid, lease, intake=None)
         return "registered; the intake card is next"
     return "registered; type /janus <what to change>"
 
@@ -232,7 +232,7 @@ def _create(environ, home, lease, answers, sid, slug, repo, size, intake, text):
         "id": fid, "slug": slug, "size": size, "preset": preset, "repos": {},
         "delegation": {"standing": [] if delegation == "Ask me" else ["reversible"]}})
     L.transact(lambda s: ledger.event("bound", {"by": "intake"}))
-    _set_lease(environ, sid, lease, feature=slug, intake=None)
+    session.update_lease(environ, sid, lease, feature=slug, intake=None)
     fetch.start_all(home, lease.get("workspace"), [repo], environ=environ)
 
 
@@ -244,13 +244,6 @@ def record_repo(home, slug, repo, **fields):
         "delegation": {"standing": []}}
     doc["repos"][repo] = dict(doc["repos"].get(repo) or {}, **fields)
     store.write_json(fp.dir / "feature.json", "feature", doc)
-
-
-def _set_lease(environ, sid, lease, **fields):
-    pd = paths.plugin_data(environ)
-    with session.lease_lock(pd):
-        cur = session.read_lease(pd, sid) or lease
-        session.write_lease(pd, sid, **dict(cur, **fields))
 
 
 # --- `set` routing (7.5) -------------------------------------------------------------
@@ -318,7 +311,7 @@ def apply_set(environ, lease, sid, prompt):
                         in ("issued", "shown", "unanswered") else []))
             return "staged the migration note on the plan card"
         if field == "check" and st["stage"] == "setup" and st["park"] is None:
-            checks.ensure_staged(home, st["repo"], cards._repo_path(home, st["repo"]))
+            checks.ensure_staged(home, st["repo"], workspace.repo_paths(home).get(st["repo"]))
             checks.stage_set(home, st["repo"], value if repo is None else "%s %s" % (repo, value))
             L.transact(lambda s: machine.bump_card(s, "setup"))
             return "staged the check on the setup card"

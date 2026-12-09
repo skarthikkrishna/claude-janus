@@ -193,8 +193,8 @@ def human_age(seconds):
 
 def main(argv_=None):
     argv_ = sys.argv[1:] if argv_ is None else argv_
-    workspace, repo, requested = argv_[0], argv_[1], float(argv_[2])
-    home = paths.state_home(workspace)
+    name, repo, requested = argv_[0], argv_[1], float(argv_[2])
+    home = paths.state_home(name)
     spec = repo_specs(home).get(repo)
     if spec is None or not spec.enabled:
         return 2
