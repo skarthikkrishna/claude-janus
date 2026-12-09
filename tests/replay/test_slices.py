@@ -4,7 +4,7 @@ prepare, each task's builder (its own owns and its code inlined), the slice card
 second slice's plan card, the last slice card with Approve and commit, ship prep."""
 import json
 
-from janus import checks, gitx, machine, orders
+from janus import checks, decisions, gitx, machine, orders
 from support.replay import FakeActor, git
 from tests.replay.test_small_path import Base, FILES
 
@@ -202,9 +202,62 @@ class ScopeChange(TwoSlices):
         p.done()
         st = self.st()
         self.assertEqual(st["stale_tasks"], ["t02", "t03"])        # R2's tasks; R1's is untouched
-        self.assertEqual(machine.stale_done(st), ["t02"])          # t03 is not built yet
+        self.assertEqual(decisions.stale_done(st), ["t02"])          # t03 is not built yet
         stale = [e["data"] for e in self.L().events() if e["ev"] == "tasks_stale"]
         self.assertEqual(stale[0]["requirements"], ["R2"])
+
+
+class Resize(TwoSlices):
+    """6.3: a small fix over its caps goes on as a feature. The work already built
+    stays in the work tree, and the feature's first task is judged on its own change."""
+
+    def role(self, role, files):
+        a = self.agent(role)
+        order = a.take()
+        for name, text in files.items():
+            a.put(name, text)
+        a.done()
+        return order
+
+    def test_a_small_fix_over_its_caps_goes_on_as_a_feature(self):
+        self.first_use_to_build()
+        big = "def greet():\n    return 'hello'\n" + "".join("x%d = %d\n" % (i, i) for i in range(198))
+        self.build(big)
+        self.assertEqual(self.st()["park"]["reason"], "resize")
+        card, _ = self.card("Re-size to a feature")
+        self.assertEqual([o["label"] for o in card["questions"][0]["options"]],
+                         ["Raise the cap for this change", "Re-size to a feature", "Abandon"])
+        st = self.st()
+        self.assertEqual((st["stage"], st["size"], st["park"]), ("spec", "feature", None))
+        order = self.role("planner", {"spec.md": "# Greeting\n\nSay hello.\n\nR1: greet says hello.\n"})
+        self.assertIn("began as a small fix", order)
+        self.assertIn("1 files, 200 changed lines", order)
+        self.role("reviewer", {"items.json": "[]"})
+        self.card("Approve")                                           # the spec card
+        check = checks.runnable(self.home, "app")[0]["id"]
+        task = {"id": "t01", "slice": 1, "title": "greet says hello", "requirement_ids": ["R1"],
+                "owns": ["src/app.py"], "checks": [check]}
+        self.role("planner", {"design.md": "One task.\n",
+                              "slices.json": json.dumps([{"n": 1, "repo": "app", "title": "hello"}]),
+                              "tasks.jsonl": json.dumps(task) + "\n"})
+        self.role("reviewer", {"items.json": "[]"})
+        self.card("Approve and run this slice")
+        st = self.st()
+        self.assertEqual((st["stage"], st["size"]), ("build", "M"))    # prepared already
+        wt = self.home.worktree(st["slug"], "app")
+        self.assertIn("x197 = 197", (wt / "src" / "app.py").read_text())  # the first attempt is kept
+        b = self.agent("builder")
+        b.take()
+        b.edit(wt / "src" / "app.py", big + "y = 1\n")
+        b.done()
+        j = self.agent("judge")
+        order = j.take()
+        self.assertIn("y = 1", order)
+        self.assertNotIn("+x100 = 100", order)                         # judged on its own change
+        j.put("status.json", json.dumps({"status": "approve", "note": "ok"}))
+        self.r.feed(self.b.subagent_stop(*j.ids))
+        self.role("reviewer", {"findings.json": "[]"})                  # converge
+        self.assertEqual(self.st()["stage"], "slice_ready")
 
 
 class WorkflowRule(TwoSlices):

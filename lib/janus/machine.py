@@ -16,11 +16,11 @@ import json
 import os
 from dataclasses import dataclass, field
 
-from janus import pushback, tokens
+from janus import decisions, pushback, tokens
 from janus.ledger import Fold, Ledger, event
 from janus.parks import ABANDON, ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_EDIT, APPROVE, \
     APPROVE_COMMIT, EXCLUDE_EDIT, NO_OPTIONS, PARK, PARKS, RAISE_CAP, RECOVER_ACTS, REEVALUATE, \
-    REQUEST_CHANGES, RETRY_NOTE, SHIP_PARKS, SPLIT_TASK
+    REQUEST_CHANGES, RESIZE, RETRY_NOTE, SHIP_PARKS, SPLIT_TASK
 
 TERMINAL = ("done", "abandoned")
 S_CAPS = {"repos": 1, "files": 5, "lines": 150}  # [assumed] spec 6.1; tuned in the beta
@@ -118,13 +118,13 @@ def apply(state, ev):
         if d.get("approved"):  # 9.3: approved artifacts are re-hashed at every release
             state.setdefault("approved", {}).update(d["approved"])
         if d["gate"] == "challenge":
-            _record_rulings(state, d.get("rulings"), d.get("scope"))
+            decisions.record_rulings(state, d.get("rulings"), d.get("scope"))
         if d["gate"] == "recover":
             state["recover_choice"] = d.get("option")
         elif d["gate"] == "clean":
             state["clean_choice"] = d.get("option") if d.get("option") == CLEAN_LABELS[0] else None
     elif name == "rulings_recorded":
-        _record_rulings(state, d.get("rulings"), d.get("scope"))
+        decisions.record_rulings(state, d.get("rulings"), d.get("scope"))
     elif name == "decision_undone":
         for r in state.get("rulings") or []:
             if r.get("id") == d["id"]:
@@ -296,6 +296,9 @@ def apply(state, ev):
         state["workflow"] = None
     elif name == "size_set":
         state["size"] = d["size"]
+        if d.get("resized"):  # a small fix became a feature: its built work is the start
+            state.update(resized=d["resized"], task_base_tree={"repo": state.get("repo"),
+                                                               "tree": d["resized"].get("tree")})
     elif name == "grant_given":
         state["grant"] = {k: d.get(k) for k in ("kind", "slice", "id")}
         state["grants"] = state.get("grants", 0) + 1
@@ -388,18 +391,6 @@ RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings", "existing", "pl
                "remaining", "summary")
 
 
-def _record_rulings(state, rulings, scope):
-    """Decision records (4.6): each ruling gets an id; a later ruling on the same
-    topic supersedes the active one."""
-    have = state.setdefault("rulings", [])
-    for r in rulings or []:
-        r = dict(r, scope=scope, id="d%d" % (len(have) + 1))
-        for old in have:
-            if old.get("topic") == r.get("topic") and not old.get("undone") and \
-                    not old.get("superseded_by"):
-                old["superseded_by"] = r["id"]
-                r["supersedes"] = old["id"]
-        have.append(r)
 FOLD = Fold("machine/2", initial, apply)
 
 
@@ -504,7 +495,7 @@ def park_labels(reason, detail=None):
         # operator can give (live P6-07)
         labels = (RETRY_NOTE,) + tuple(labels)
     if reason == "resize" and not (detail or {}).get("over_caps"):
-        labels = LABELS["park"]  # needs_* twice: there is no diff to raise the cap for
+        labels = ("Resume", RESIZE, ABANDON)  # needs_* twice: no diff to raise the cap for
     return [l.replace("{age}", str((detail or {}).get("age", "?"))) for l in labels]
 
 
@@ -536,7 +527,7 @@ def _next_task(state):
     """The slice's next task, or the end of the slice (P5-01; converge: P5-05)."""
     todo = _slice_tasks(state)
     if todo:
-        open_ = sorted(set((state.get("consumes") or {}).get(todo[0]) or ()) & open_topics(state))
+        open_ = sorted(set((state.get("consumes") or {}).get(todo[0]) or ()) & decisions.open_topics(state))
         if open_:  # 4.6, 4.12: an open question blocks only the tasks that consume it
             return park(state, "needs_decision", {"text": "%s consumes open topics: %s" % (
                 todo[0], ", ".join(open_)), "task": todo[0]})
@@ -1351,6 +1342,14 @@ def _on_park(state, option):
         resumed = event("resumed", {"reason": "resize", "stage": "diff_review", "option": option})
         return [event("gate_passed", {"gate": "park", "option": option}), resumed] + \
             _enter(_after(state, resumed), "diff_review")
+    if option == RESIZE:  # 6.3: a small fix that outgrew it goes on as a feature, from a spec
+        ev = state.get("evaluated") or {}
+        out = [event("gate_passed", {"gate": "park", "option": option}),
+               event("resumed", {"reason": "resize", "stage": "spec", "option": option}),
+               event("size_set", {"size": "feature", "resized": {
+                   k: ev.get(k) for k in ("tree", "files", "lines")}}),
+               event("task_dropped", {"id": (state.get("task") or {}).get("id")})]
+        return out + _role_order(_after(state, *out), "spec")
     if option == ABANDON:
         return [event("gate_passed", {"gate": "park", "option": option}),
                 event("abandoned", {"stage": "abandoned"})]
@@ -1716,29 +1715,6 @@ def scope_change(state, text):
     out.append(event("value_set", {"field": "change_note", "value": text[:2000]}))
     after = _after(state, *out)
     return out + _role_order(after, "spec_delta", note=text[:2000])
-
-
-def open_topics(state):
-    """Topics with no active ruling that the feature still needs decided: undone
-    decisions, and a builder's needs_decision question while its card is pending."""
-    active = {r.get("topic") for r in state.get("rulings") or []
-              if not r.get("undone") and not r.get("superseded_by")}
-    out = {r.get("topic") for r in state.get("rulings") or [] if r.get("undone")} - active
-    c = state["cards"].get("challenge") or {}
-    if c.get("status") in ("issued", "shown", "unanswered", "voided"):
-        d = c.get("detail") or {}
-        qs = list(d.get("questions") or [])
-        for card in list(d.get("next_cards") or []) + list(d.get("go_through") or []):
-            qs += (card.get("detail") or {}).get("questions") or []
-        out |= {q.get("topic") for q in qs + list(d.get("behind") or []) if q.get("topic")}
-    return out
-
-
-def stale_done(state):
-    """Finished tasks built on a decision that was undone since (4.6): the slice and
-    ship cards name them, so the operator approves knowing it or asks for changes."""
-    done = set(state.get("tasks_done") or [])
-    return [t for t in state.get("stale_tasks") or [] if t in done]
 
 
 def _on_spec(state, option):

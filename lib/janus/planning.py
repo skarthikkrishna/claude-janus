@@ -144,6 +144,11 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
         do = ("Write the spec for this feature. The operator asked: %s\n%s. At most %d lines and "
               "%d requirements. %s" % ((state.get("text") or "").strip()[:1500], SPEC_SHAPE,
                                        SPEC_CAPS["lines"], SPEC_CAPS["requirements"], reads))
+        if state.get("resized"):  # 6.3: it began as a small fix; that work is kept
+            r = state["resized"]
+            do += (" This began as a small fix and outgrew it: the work tree already holds a first "
+                   "attempt (%s files, %s changed lines). Write the spec for the whole change; the "
+                   "design decides which of that work stays." % (r.get("files"), r.get("lines")))
         files = "spec.md"
     elif kind == "spec_delta":
         why = _why(state, note)

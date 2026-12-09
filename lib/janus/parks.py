@@ -9,7 +9,7 @@ ADOPT_EDIT, EXCLUDE_EDIT = "Adopt my edit", "Exclude it"
 RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
 ACK_WIDER = "Acknowledge the wider change"
 RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
-RAISE_CAP = "Raise the cap for this change"
+RAISE_CAP, RESIZE = "Raise the cap for this change", "Re-size to a feature"
 ADD_POINTERS, SPLIT_TASK = "Add pointers", "Split the task"
 MINE = "They are mine: leave them out"
 
@@ -35,7 +35,7 @@ PARKS = {
     "denials": _park(),
     "fetch_stale": _park("Try again", "Use the base fetched {age} ago"),
     "env_blocked": _park("Re-run setup", "Edit the recipe"),
-    "resize": _park(RAISE_CAP, commit=True),
+    "resize": _park(RAISE_CAP, RESIZE, commit=True),
     "commit_failed": _park("Try again", "I'll commit", ship=True),
     "changed_since_evaluation": _park(RERUN, RESTORE, commit=True, ship=True, in_place=MINE),
     "judge_reject": _park(RETRY_NOTE, ACCEPT_AS_IS),
@@ -72,7 +72,7 @@ PARKS = {
 PARK_OPTIONS = {
     ABANDON: "redirect", "Edit the recipe": "redirect", RAISE_CAP: "redirect",
     ACCEPT_AS_IS: "redirect", "Raise the time box": "redirect",
-    ADD_POINTERS: "redirect", SPLIT_TASK: "redirect",
+    ADD_POINTERS: "redirect", SPLIT_TASK: "redirect", RESIZE: "redirect",
     "Roll back the task": "recover", "Roll back to the base": "recover",
     "Re-create at the last snapshot": "recover",
     "Unlock the named tests for this task": "recover",

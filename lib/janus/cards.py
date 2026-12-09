@@ -14,8 +14,8 @@ Cards before any feature (register, intake) live in the workspace ledger.
 import json
 import os
 
-from janus import checks, drafts, fresh, gitx, hygiene, inplace, intake, ledger, machine, \
-    meter, parks, provision, recover, render, session, ship, stop, store, verbs, workspace
+from janus import checks, decisions, drafts, fresh, gitx, hygiene, inplace, intake, ledger, \
+    machine, meter, parks, provision, recover, render, session, ship, stop, store, verbs, workspace
 from janus.hook.decision import Decision
 
 def _register_artifacts(environ, home, state):
@@ -203,7 +203,7 @@ def _slice_detail(environ, home, state):
              for t, f in sorted((state.get("hygiene_notes") or {}).items())]
     if notes:
         findings = "Hygiene, by task: %s%s" % (" ".join(notes[:4]), "\n" + findings if findings else "")
-    stale = machine.stale_done(state)
+    stale = decisions.stale_done(state)
     if stale:  # 4.6: built on a decision undone since
         findings = "Stale: %s built before a decision was undone or its requirement changed. " \
             "`Request changes` redesigns them.%s" % (

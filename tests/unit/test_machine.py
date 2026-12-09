@@ -7,7 +7,7 @@ import random
 import tempfile
 import unittest
 
-from janus import ledger, machine, parks, paths, tokens
+from janus import decisions, ledger, machine, parks, paths, tokens
 from janus.machine import Refused
 
 
@@ -52,6 +52,7 @@ TABLE = {
     ("parked", "card:" + parks.RAISE_CAP): {"diff_review"},
     ("parked", "card:Accept as is"): {"diff_review"},
     ("parked", "card:Raise the time box"): {"setup"},
+    ("parked", "card:Re-size to a feature"): {"spec"},
     ("parked", "card:Add pointers"): {"design"},
     ("parked", "card:Split the task"): {"design"},
     ("build", "reevaluated"): {"diff_review", "parked", "build", "slice_ready", "ship_prep"},
@@ -217,7 +218,7 @@ class SmallPathTest(unittest.TestCase):
              reconciled=True, files=2, lines=200)
         self.assertEqual(s.state["park"], {"reason": "resize", "stage": "build"})
         self.assertEqual(s.state["cards"]["park"]["labels"],
-                         ["Raise the cap for this change", "Abandon"])
+                         ["Raise the cap for this change", "Re-size to a feature", "Abandon"])
         self.assertEqual(s.state["evaluated"]["lines"], 200)  # the diff is kept
         s.answer("Raise the cap for this change")
         self.assertEqual((s.state["stage"], s.state["park"]), ("diff_review", None))
@@ -613,12 +614,12 @@ class Decisions(unittest.TestCase):
         s.do(machine.role_done, r, status="done",
              data={"card": {"labels": q["options"], "detail": {"questions": [q]}}})
         self.assertEqual(machine.current_gate(s.state), "challenge")
-        self.assertEqual(machine.open_topics(s.state), {"date-format"})
+        self.assertEqual(decisions.open_topics(s.state), {"date-format"})
         s.answer("You decide")
         self.assertEqual(s.state["authorised"], "f1.s0.t01.b2")
         self.assertIn("date-format: ISO", s.state["change_note"])
         self.assertEqual(s.state["rulings"][0]["origin"], "delegated")
-        self.assertEqual(machine.open_topics(s.state), set())
+        self.assertEqual(decisions.open_topics(s.state), set())
 
     def test_supersession_undo_and_blocking(self):
         s = Sim()
@@ -637,12 +638,12 @@ class Decisions(unittest.TestCase):
         consumers = [t["id"] for t in tasks if "retry" in t.get("consumes_topics", [])]
         s.do(machine.undo_decision, "d3", consumers)
         self.assertEqual(s.state["stale_tasks"], ["t01"])  # exactly the consumers
-        self.assertEqual(machine.stale_done(s.state), [])   # not built yet: nothing to name
+        self.assertEqual(decisions.stale_done(s.state), [])   # not built yet: nothing to name
         built = machine.apply(dict(s.state, tasks_done=["t01"]), {"ev": "noop", "data": {}})
-        self.assertEqual(machine.stale_done(built), ["t01"])
+        self.assertEqual(decisions.stale_done(built), ["t01"])
         again = machine.apply(built, {"ev": "task_started", "data": {"id": "t01", "slice": 1}})
         self.assertEqual(again["stale_tasks"], [])          # built again
-        self.assertEqual(machine.open_topics(s.state), {"retry"})  # blocks t01, its consumer
+        self.assertEqual(decisions.open_topics(s.state), {"retry"})  # blocks t01, its consumer
         with self.assertRaises(Refused):
             s.do(machine.undo_decision, "d3")
 
@@ -1159,6 +1160,22 @@ class PropertyTest(unittest.TestCase):
         task()
         self.assertEqual(s.state["stage"], "slice_ready")
 
+        # 6.3: a small fix over its caps goes on as a feature, from a spec
+        s = start()
+        step("prepared", machine.prepared, repo="app", ok=True)
+        tok = s.state["authorised"]
+        step("release", machine.release_order, tok, "ag")
+        step("order_done", machine.order_done, tok, status="done", checks_green=True,
+             reconciled=True, files=9, lines=400, evidence={"tree": "t9"})
+        self.assertEqual(s.state["cards"]["park"]["labels"],
+                         ["Raise the cap for this change", "Re-size to a feature", "Abandon"])
+        s.do(machine.show_card, "tuV")
+        step("answer", machine.answer_card, "tuV", "Re-size to a feature")
+        st = s.state
+        self.assertEqual((st["stage"], st["size"], st["task"], st["park"]), ("spec", "feature", None, None))
+        self.assertEqual(st["orders"][st["authorised"]]["kind"], "spec")
+        self.assertEqual(st["resized"], {"tree": "t9", "files": 9, "lines": 400})
+        self.assertEqual(st["task_base_tree"], {"repo": "app", "tree": "t9"})  # the next judge's base
         # 6.3: a task short of context, or out of turns, goes back to the planner
         for status, option in (("needs_context", "Add pointers"), ("turn_cap", "Split the task")):
             s = Sim()
