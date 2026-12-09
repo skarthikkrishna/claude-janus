@@ -11,6 +11,9 @@ register card.
 2. provision: worktree, recipe, `core.hooksPath` check, first check
    (provision.py; each step leaves an event, so a killed run resumes).
 """
+import calendar
+import time
+
 from janus import fetch, gitx, intake, knowledge, machine, provision, session, workspace
 from janus.hook.decision import Decision
 
@@ -28,6 +31,8 @@ def request(payload, ctx, args):
         return Decision.deny("janus: usage `janus prepare <bound feature>`."), ""
     L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
     st = L.view().state
+    if not st["park"] and st["stage"] == "awaiting_external" and st.get("release_wait"):
+        return Decision(), _release_wait(ctx.environ, home, L, st, lease)
     if st["park"] or st["stage"] != "prepare":
         return Decision.deny("janus: nothing to prepare (stage %s%s). Next: %s." % (
             st["stage"], ", parked" if st["park"] else "", machine.next_action(st).text)), ""
@@ -46,6 +51,36 @@ def _registration(ctx, lease, home, sid):
                       for d in draft["detected"]) or "no repositories"
     return Decision(), "janus: default branches read (%s).\nnext: call AskUserQuestion " \
                        "(janus shows the register card)\n" % found
+
+
+def _answer_time(ts):
+    try:
+        return calendar.timegm(time.strptime(ts, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _release_wait(environ, home, L, st, lease):
+    """6.2, 13.5, the `Released` wait point: only a fetch of the consumer's repo (the next
+    slice's) that finished after the answer counts; otherwise park fetch_stale (its
+    `Use the base fetched` proceeds)."""
+    repo_id = st["release_wait"]["repo"]
+    spec = fetch.repo_specs(home).get(repo_id)
+    chose_old = (st.get("park_choice") or "").startswith("Use the base fetched")
+    if spec is None or not spec.enabled or chose_old:
+        L.transact(lambda s: machine.release_fetched(s, used_old=chose_old))
+        return _out(L, "janus: release of %s taken%s" % (
+            repo_id, " on the older base" if chose_old else " (fetching is off; base as on disk)"))
+    res = fetch.wait(home, lease.get("workspace"), [spec], environ=environ)[repo_id]
+    v, age = fetch.verdict(res, max_age_s=fetch.settings(home)["max_age_s"],
+                           finished_after=_answer_time(st["release_wait"]["at"]))
+    if v == "stale":
+        L.transact(lambda s: machine.park(s, "fetch_stale", {
+            "age": fetch.human_age(age) if age is not None else "an unknown time",
+            "repo": repo_id, "text": res.get("err") or "no fetch finished after your answer"}))
+        return _out(L, "janus: no fetch of %s finished after the release answer" % repo_id)
+    L.transact(lambda s: machine.release_fetched(s, fetched_at=res.get("last_ok")))
+    return _out(L, "janus: release of %s fetched %s ago" % (repo_id, fetch.human_age(age)))
 
 
 def _prepare(environ, home, L, st, lease):

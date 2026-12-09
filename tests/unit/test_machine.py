@@ -35,8 +35,10 @@ TABLE = {
     ("diff_review", "card:Park"): {"parked"},
     ("ship_prep", "commit_seen"): {"done", "parked", "design", "awaiting_external"},
     # provider first (6.2, P6-05)
-    ("awaiting_external", "card:Released"): {"design"},
-    ("awaiting_external", "card:Released, no pin change needed"): {"design"},
+    # 13.5: the answer waits for a later fetch (`janus prepare`), then the next slice opens
+    ("awaiting_external", "card:Released"): {"awaiting_external"},
+    ("awaiting_external", "card:Released, no pin change needed"): {"awaiting_external"},
+    ("awaiting_external", "release_fetched"): {"design"},
     ("awaiting_external", "card:Park"): {"parked"},
     ("awaiting_external", "release_seen"): {"design"},
     ("ship_prep", "commit_failed"): {"parked"},
@@ -899,6 +901,7 @@ class ShipOrder(unittest.TestCase):
             if repo == "lib":
                 self.assertEqual(s.state["stage"], "awaiting_external")  # both consumers wait
                 s.answer("Released, no pin change needed", tid="r1")
+                s.do(machine.release_fetched, fetched_at=1.0)               # 13.5 wait point
         self.assertEqual(order, ["lib", "app1", "app2"])
         self.assertEqual(s.state["stage"], "done")
         self.assertEqual(s.state["ship"], {"lib": "committed", "app1": "committed", "app2": "committed"})
@@ -1150,6 +1153,11 @@ class PropertyTest(unittest.TestCase):
             to_awaiting()
             s.do(machine.show_card, "tuP4")
             step("answer", machine.answer_card, "tuP4", option)
+            if option != "Park":
+                self.assertEqual(s.state["release_wait"]["repo"], "app")    # the consumer's fetch
+                self.assertIn("janus prepare", machine.next_action(s.state).text)
+                step("release_fetched", machine.release_fetched, fetched_at=1.0)
+                self.assertEqual((s.state["stage"], s.state["repo"]), ("design", "app"))
         to_awaiting()
         step("release_seen", machine.release_seen, how="ancestry")
         self.assertEqual((s.state["stage"], s.state["repo"]), ("design", "app"))

@@ -280,7 +280,7 @@ The S task is synthesised by the hook: `owns: ["."]`, `checks` are the repo's ap
 | `ship_prep(repo)` | the commit janus ran failed | — | park `commit_failed` |
 | `ship_prep(repo)` → `awaiting_external(repo)` | on entry | — | the `release` card is issued at once: `Released` · `Released, no pin change needed` · `Park` |
 | `awaiting_external(repo)` | a fetch shows the release landed: the shipped commit reachable from the provider's base ref, or a commit there whose `git cherry` patch-id or tree matches it (squash and rebase merges) | — | `release_confirmed (ancestry)`; the pending card is answered for the operator as `Released` and the pin question alone stays |
-| `awaiting_external(repo)` | release card: `Released` · `Released, no pin change needed` | for `Released`: a fetch of the consumer repo that **finished after the answer** (the `Released` wait point ignores `min_interval_s`) | next slice `design`; the consumer's worktree base is taken from that fetch |
+| `awaiting_external(repo)` | release card: `Released` · `Released, no pin change needed` | a fetch of the consumer repo that **finished after the answer** (the `Released` wait point, run by `janus prepare`, ignores `min_interval_s`); none within 10 s parks `fetch_stale`, whose `Try again` returns to the wait point | next slice `design`; the consumer's worktree base is taken from that fetch |
 
 Medium against large is computed when the first design is ingested: more than 15 tasks, or more than one repo, is L. An L feature cannot be given a one-shot grant (U6).
 

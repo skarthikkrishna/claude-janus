@@ -216,6 +216,13 @@ def apply(state, ev):
         state.setdefault("released", {})[d["repo"]] = {"how": d.get("how"), "at": ev.get("ts"),
                                                       "pin": d.get("pin")}
         state["awaiting"] = None
+        if d.get("how") == "operator":  # 6.2, 13.5: the consumer's fetch must finish after this
+            nxt = (state.get("slice_repo") or {}).get(str((state.get("slice") or 0) + 1))
+            state["release_wait"] = {"repo": nxt or d["repo"], "provider": d["repo"],
+                                     "at": ev.get("ts")}
+    elif name == "release_fetched":
+        state["release_wait"] = None
+        state["park_choice"] = None
     elif name == "obligations_acknowledged":
         for o in state.get("obligations") or []:
             o["acknowledged"] = True
@@ -1018,13 +1025,25 @@ def release_seen(state, *, how):
 
 
 def _on_release(state, option):
+    """The operator says it is released: the consumer's slice opens only after a fetch
+    that finished after this answer (13.5 wait point, run by `janus prepare`)."""
     if option == PARK:
         return park(state, "operator_stop")
     passed = event("gate_passed", {"gate": "release", "option": option})
     conf = event("release_confirmed", {"repo": state["repo"], "how": "operator",
                                        "pin": option == "Released"})
-    after = _after(state, passed, conf)
-    return [passed, conf] + _open_next_slice(after)
+    return [passed, conf]
+
+
+def release_fetched(state, *, fetched_at=None, used_old=False):
+    """The `Released` wait point found a fetch finished after the answer (or the
+    operator chose the older base, or fetching is off): open the consumer's slice."""
+    _require_stage(state, "awaiting_external")
+    if state["park"] or not state.get("release_wait"):
+        raise Refused("no release is waiting for a fetch")
+    done = event("release_fetched", {"repo": state["release_wait"]["repo"],
+                                     "fetched_at": fetched_at, "used_old": used_old})
+    return [done] + _open_next_slice(_after(state, done))
 
 
 def _ship_unpark(state):
@@ -1196,6 +1215,8 @@ def current_gate(state):
     if state["stage"] == "build" and \
             state["cards"].get("hand_edit", {}).get("status") in ("issued", "shown", "unanswered"):
         return "hand_edit"
+    if state["stage"] == "awaiting_external" and state.get("release_wait"):
+        return None  # answered; waiting for the fetch (13.5)
     return GATE_OF_STAGE.get(state["stage"])
 
 
@@ -1412,6 +1433,8 @@ def _on_park(state, option):
                                 "option": option})
     out = [event("gate_passed", {"gate": "park", "option": option}), resumed]
     after = _after(state, *out)
+    if stage == "awaiting_external" and state.get("release_wait"):
+        return out  # back to the `Released` wait point (`janus prepare`), not a new card
     # re-enter the stage: a fresh card for a gate stage; a fresh order in build
     if stage in GATE_OF_STAGE:
         out += _enter(after, stage)  # a fresh card for the stage's gate
@@ -1825,7 +1848,7 @@ def next_action(state, *, orphaned=False):
     gate = current_gate(state)
     if gate:  # its card went unanswered or was voided: wait for the operator's prompt
         return Action("operator", "send any prompt to see the %s card again" % gate)
-    if stage == "prepare":
+    if stage == "prepare" or (stage == "awaiting_external" and state.get("release_wait")):
         return Action("main", "run `janus prepare %s`" % f, "janus prepare")
     if stage == "build" and workflow_due(state):
         return Action("main", "call the Workflow tool (not Skill) with name janus:slice and args %s"

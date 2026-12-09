@@ -175,12 +175,40 @@ class ProviderFirst(TwoRepos):
         self.to_awaiting()
         self.card("Released")
         st = self.st()
-        self.assertEqual((st["stage"], st["repo"]), ("design", "app"))
+        self.assertEqual(st["stage"], "awaiting_external")                 # 13.5: not yet
+        self.assertIn("janus prepare", machine.next_action(st).text)
         released_at = st["released"]["lib"]["at"]
-        self.card("Approve and run this slice")
         self.prepare()                                                         # the wait point
+        st = self.st()
+        self.assertEqual((st["stage"], st["repo"]), ("design", "app"))
         from janus import fetch
-        res = fetch.read_result(self.home, "app")
         import datetime
         at = datetime.datetime.fromisoformat(released_at.replace("Z", "+00:00")).timestamp()
+        app = fetch.read_result(self.home, "app")
+        self.assertGreaterEqual(app.get("finished") or 0, at)  # the consumer, after the answer
+        self.card("Approve and run this slice")
+        self.prepare()                                                         # the base
+        res = fetch.read_result(self.home, "app")
         self.assertGreaterEqual(res.get("finished") or 0, at - 1)  # ledger stamps are to the second
+
+    def test_released_answer_without_a_later_fetch_parks_fetch_stale(self):
+        self.to_awaiting()
+        git(self.ws.env_git, self.ws.repos["app"].checkout, "remote", "set-url", "origin",
+            str(self.ws.base / "gone.git"))
+        self.card("Released")
+        self.prepare()
+        st = self.st()
+        self.assertEqual((st["park"] or {}).get("reason"), "fetch_stale")
+        self.assertEqual(st["stage"], "awaiting_external")
+        card, _ = self.card("Try again")                                       # still offline
+        self.assertEqual(self.st()["stage"], "awaiting_external")
+        self.assertIsNone(self.st()["park"])
+        self.prepare()
+        self.assertEqual(self.st()["park"]["reason"], "fetch_stale")
+        old = next(l for l in self.st()["cards"]["park"]["labels"]
+                   if l.startswith("Use the base fetched"))
+        self.card(old)
+        self.prepare()
+        st = self.st()
+        self.assertIsNone(st["park"])
+        self.assertEqual((st["stage"], st["repo"]), ("design", "app"))
