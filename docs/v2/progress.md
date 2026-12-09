@@ -251,3 +251,29 @@ Main-session context growth, measured from the transcript: slice 1 60.1k → 65.
 - Main lesson: the replay suite drives janus with scripted roles, so it cannot surface model behaviour (planner shapes, judges following unseen rulings, main sessions refusing loops) or platform text. Each live run found something new; the defect rate per run was still not falling when the runs stopped.
 - 21:05Z, operator's decision: the judge moves to Sonnet 5.5 (low effort). Calibration on Sonnet scored 20/20 in all three runs, including the zero boundary; it costs about 0.13 USD per 20-verdict set warm, against 0.07 for Haiku.
 - 22:23Z: **P6-07 met** on attempt 3 (1.93 USD, 17 min): lib committed, release confirmed, then app1 and app2 committed, with obligation acknowledged and converge findings on the slice cards. Attempts 1b and 2 (2.95 USD) found six more defects, fixed in `b576bf6`; attempt 3 found one (roles writing status.json through the shell), fixed in the commit after. Live total today about 12.7 USD of the 15 cap. Phase 6 closed; Phase 7 is the operator's.
+
+### 2026-12-09 ~03:05Z to ~04:30Z: the 16 audit gaps closed; hygiene pass on janus
+
+Budget: gaps 4 h, hygiene 1 h. Actual: about 70 min and 25 min, no live spend. One commit per gap, each with a test:
+
+| Gap (audit #) | Spec | Commit |
+|---|---|---|
+| 5 fetch at plan/intake card and order authorised (ledger observer) | 13.5 | `ea88045` |
+| 4 `Released` waits for a consumer fetch finished after the answer | 6.2, 13.5 | `3e27fd9` |
+| 7 M feature: every slice designed before the plan card; else no one-shot | 16.2 | `86cde47` |
+| 8 discharge by an approved checker (`compat`, `buf breaking`, ...) or consumer build (`consumer*`) | 14 | `3f705c3` |
+| 17 obligation card: `Acknowledge with a migration note` · `Rework` | 6.3 | `deeb4e9` |
+| 6 `refresh knowledge` verb: cartographer before the next design | 13.4 | `9eafc86` |
+| (structural) fold moved to `fold.py`; fold name `machine/3`; ratchet 1875 → 1630 | 4 | `cf83c0c` |
+| 13 `set recipe:` and `set discovery:` (discovery.py restored, static file) | 7.5 | `5d2644a` |
+| 10 choosing card for several open features | 16.1 | `d479635` |
+| 12 in-place status line "builder editing ..." | 17.2 | `2bc2a10` |
+| 11 intake `Where` is the plan card default; a fourth repo is named | 9.1 | `fed971f` |
+| 9 `permission_mode` park for an unprobed mode | 7.7 | `03ec63e` |
+| 16 main session's share in the plan card projection | 15 | `155a2af` |
+| 15 context sensor fallback from transcript size | 15 | `5c7f65e` |
+| 14 doctor: state schema and conductor checks | 18 | `0723bde` |
+| 3 `Switch strong roles to economy` routes planner and reviewer | 15 | `dc1d86b` |
+| 2 `Move the work to a worktree` on the in-place default_branch park | 17.1 | `257e5ab` |
+
+Hygiene pass (`cba6b4d`, `34592bd`): ruff (F, B), vulture, jscpd and the built-in scan run on janus itself. Fixed: unused locals and test imports, `raise ... from None`, loop variables bound in lambdas, dead code (hook.handler, three unused path helpers, hostos.POSIX), one shared preamble (`session.bound_feature`), and the scan's false positive on decorator-registered functions. Left for the operator: see the thread's report.
