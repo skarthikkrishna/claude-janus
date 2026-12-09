@@ -81,6 +81,7 @@ PARK_LABELS = {
     "budget_80": ("Continue", "Abandon"),
     "budget_100": ("Re-check", "Abandon"),
     "conductor_drift": ("Re-check", "Abandon"),
+    "answer_timeout": ("Re-check", "Abandon"),
 }
 ADOPT_EDIT, EXCLUDE_EDIT = "Adopt my edit", "Exclude it"
 RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
@@ -187,7 +188,7 @@ PARK_REASONS = frozenset((
     "context_hard", "permission_mode", "conductor_drift", "resize", "operator_stop", "denials",
     "worktree_missing", "fetch_stale", "default_branch", "head_moved", "outside_ownership",
     "test_edited", "foreign_change", "in_place_moved", "in_place_foreign", "commit_failed",
-    "changed_since_evaluation", "wrong_output"))
+    "changed_since_evaluation", "wrong_output", "answer_timeout"))
 
 
 class Refused(Exception):
@@ -1577,9 +1578,10 @@ def _on_park(state, option):
         out += _feature_resume(after)
     elif stage == "build" and (option in REEVALUATE or option in RECOVER_ACTS) \
             and state["park"]["reason"] not in ("fresh_unverified", "repo_missing",
-                                                "default_branch"):
+                                                "default_branch", "answer_timeout"):
         pass  # `janus recover` does the work the option names (P2-06)
-    elif stage == "build" and not after["authorised"] and not after.get("awaiting_note"):
+    elif stage == "build" and not after["authorised"] and not after.get("awaiting_note") \
+            and pending_gate(after) is None:  # a card still waiting (a challenge) goes first
         n = after["attempt"] + 1
         ev = event("changes_requested", {"attempt": n, "stage": "build"})
         out += [ev] + _enter(apply(_copy(after), ev), "build", n)

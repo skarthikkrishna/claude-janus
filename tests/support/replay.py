@@ -115,7 +115,8 @@ class Workspace:
         e = dict(self.env_git)
         e.update(CLAUDE_PLUGIN_ROOT=str(ROOT), CLAUDE_PLUGIN_DATA=str(self.plugin_data),
                  JANUS_HOME=str(self.janus_home), JANUS_PYTHON=sys.executable,
-                 CLAUDE_PROJECT_DIR=str(self.base / "src"))
+                 CLAUDE_PROJECT_DIR=str(self.base / "src"),
+                 CLAUDE_CONFIG_DIR=str(self.base / "claude-config"))  # not the developer's own
         e.update(extra)
         return e
 

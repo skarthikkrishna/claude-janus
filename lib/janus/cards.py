@@ -499,6 +499,15 @@ def show(payload, ctx, lease):
         if rec["status"] == "shown":
             return Decision.deny("janus: the %s card is already on screen; the operator answers "
                                  "it. Wait." % gate)
+        where = answer_timeout(ctx.environ) if rec["kind"] in TIMEOUT_KINDS else None
+        if where:  # 9.2: a dialog that closes and submits by itself must not approve
+            text = ("askUserQuestionTimeout is set in %s: a card could close and answer itself. "
+                    "Remove the setting, then choose Re-check." % where)
+            L.session, L.actor = sid, "main"
+            L.transact(lambda s: machine.park(s, "answer_timeout", {"text": text})
+                       if s["feature"] and s["park"] is None and s["stage"] not in machine.TERMINAL
+                       else None)
+            return Decision.deny("janus: the %s card is withheld: %s Run `janus next`." % (gate, text))
         if gate in BEFORE_SHOW:
             L.session, L.actor = sid, "main"
             BEFORE_SHOW[gate](ctx.environ, home, L, ctx.remaining)
@@ -610,6 +619,8 @@ def reissue_on_prompt(environ, lease, session_id):
 
 # --- the answer-timeout setting (9.2) ---------------------------------------------------
 
+# card kinds that approve work or rule on it; park, confirm and setup cards still show
+TIMEOUT_KINDS = ("spec", "plan", "diff", "slice", "ship", "challenge")
 MANAGED_SETTINGS = ("/etc/claude-code/managed-settings.json",
                     "/Library/Application Support/ClaudeCode/managed-settings.json")
 

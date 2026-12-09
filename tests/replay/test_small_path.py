@@ -213,6 +213,23 @@ class RequestChangesTest(Base):
         self.assertIn("PREVIOUS ATTEMPT: the operator asked for changes: Shout it: HELLO", order)
         self.assertEqual(self.st()["stage"], "diff_review")
 
+    def test_the_diff_card_is_withheld_while_the_answer_timeout_is_set(self):
+        self.first_use_to_build()
+        self.build("def greet():\n    return 'hello'\n")
+        cfg = self.ws.base / "claude-config"
+        cfg.mkdir(exist_ok=True)
+        (cfg / "settings.json").write_text(json.dumps({"askUserQuestionTimeout": 60}))
+        out = self.r.feed(self.b.pre_tool("AskUserQuestion", MODEL_Q))
+        self.assertTrue(out.denied)
+        self.assertIn("askUserQuestionTimeout", out.stderr)
+        st = self.st()
+        self.assertEqual((st["stage"], st["park"]["reason"]), ("diff_review", "answer_timeout"))
+        (cfg / "settings.json").unlink()
+        card, _ = self.card("Re-check")                               # the park card still shows
+        self.assertIn("askUserQuestionTimeout", card["questions"][0]["question"])
+        card, _ = self.card("Approve")                                # the diff card, again
+        self.assertEqual(self.st()["stage"], "ship_prep")
+
     def test_a_click_waits_for_the_next_prompt(self):
         self.first_use_to_build()
         self.build("def greet():\n    return 'hello'\n")
