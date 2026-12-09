@@ -178,7 +178,7 @@ def apply(state, ev):
         state["rotation_required"] = None
     elif name == "value_set" and d.get("field") in ("budget_ack", "conductor_drift",
                                                     "knowledge_missing", "retry_note",
-                                                    "migration_note"):
+                                                    "migration_note", "designs_asked"):
         state[d["field"]] = d.get("value")
     elif name == "value_set" and d.get("field") == "commit_withheld":
         state["commit_withheld"] = d.get("why") or "withheld"
@@ -1523,10 +1523,27 @@ def intake_feature(state, *, feature_id, slug, repo=None, text="", preset="stand
     return [created] + _role_order(_after(state, created), "spec")
 
 
+def undesigned(state):
+    """Listed slices after the current one that have no tasks yet."""
+    plan = state.get("plan") or {}
+    return [n for n in state.get("slices") or [] if n > (state.get("slice") or 0)
+            and not plan.get(str(n))]
+
+
 def _approval_card(state, detail=None):
     gate = "spec" if state["stage"] == "spec" else "plan"
     labels = list(LABELS[gate])
-    if gate == "plan" and state.get("size") == "L":  # U6: no one-shot grant for L
+    missing = undesigned(state) if gate == "plan" else []
+    if missing and state.get("size") == "M" and not state.get("designs_asked"):
+        # 16.2: a one-shot grant covers every slice, so every design is on the one plan
+        # card: the planner designs the listed slices first (asked once)
+        asked = event("value_set", {"field": "designs_asked", "value": True})
+        return [asked] + _role_order(_after(state, asked), "design_delta", note=(
+            "every slice is approved on this one plan card: add the tasks of slice%s %s to "
+            "tasks.jsonl, keeping every existing task as it is" % (
+                "s" if len(missing) > 1 else "", ", ".join(str(n) for n in missing))))
+    if gate == "plan" and (state.get("size") == "L" or missing):
+        # U6: no one-shot grant for L; nor while a listed slice has no design to approve
         labels.remove("Approve and run to ship prep")
     return [_issue(state, gate, labels=labels, detail=detail)]
 

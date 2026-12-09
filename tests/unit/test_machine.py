@@ -857,11 +857,8 @@ class Grants(unittest.TestCase):
         s.do(machine.park, "budget_80", {"month": "2026-12"})
         s.answer("Continue", tid="tuB")
         self.assertEqual(s.state["grant"]["kind"], "stepwise")
-        # one-shot: a later slice with no tasks yet gets its slice card
-        s = self.build(grant="Approve and run to ship prep", plan={"1": ["t01"], "2": []})
-        self.done(s)
-        self.conv(s)
-        self.assertEqual((s.state["stage"], s.state["grant"]), ("slice_ready", None))
+        # one-shot: a later slice with no tasks is designed before the plan card
+        # (OneShotCoversEverySlice), so the one-shot grant never meets one
         # the ship card comes back after Park and Resume
         s = self.build(grant="Approve and run to ship prep", plan={"1": ["t01"]})
         self.done(s)
@@ -905,6 +902,46 @@ class ShipOrder(unittest.TestCase):
         self.assertEqual(order, ["lib", "app1", "app2"])
         self.assertEqual(s.state["stage"], "done")
         self.assertEqual(s.state["ship"], {"lib": "committed", "app1": "committed", "app2": "committed"})
+
+
+class OneShotCoversEverySlice(unittest.TestCase):
+    """16.2: a one-shot grant's slices are all designed and approved on the one plan card."""
+
+    def design(self, data):
+        s = Sim()
+        s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app", preset="prototype")
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done", data={})
+        s.answer("Approve", tid="a1")                                        # the spec
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done", data=data)
+        return s
+
+    def role(self, s, data):
+        tok = s.state["authorised"]
+        self.assertTrue(tok and ".s1." in tok and tokens.role_of(tok) == "planner", tok)
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.role_done, tok, status="done", data=data)
+
+    def test_listed_slices_are_designed_before_the_plan_card(self):
+        s = self.design({"tasks": 2, "repos": 1, "plan": {"1": ["t01"]},
+                         "slice_repo": {"1": "app", "2": "app"}})
+        self.assertEqual(s.state["size"], "M")
+        self.assertIsNone(machine.pending_gate(s.state))                  # no plan card yet
+        self.role(s, {"plan": {"1": ["t01"], "2": ["t02"]}, "slice_repo": {"1": "app", "2": "app"}})
+        self.assertEqual(machine.pending_gate(s.state), "plan")
+        self.assertIn("Approve and run to ship prep", s.state["cards"]["plan"]["labels"])
+
+    def test_a_slice_still_without_tasks_withholds_the_one_shot_grant(self):
+        s = self.design({"tasks": 2, "repos": 1, "plan": {"1": ["t01"]},
+                         "slice_repo": {"1": "app", "2": "app"}})
+        self.role(s, {"plan": {"1": ["t01"]}, "slice_repo": {"1": "app", "2": "app"}})
+        self.assertEqual(machine.pending_gate(s.state), "plan")              # asked once only
+        labels = s.state["cards"]["plan"]["labels"]
+        self.assertNotIn("Approve and run to ship prep", labels)
+        self.assertIn("Approve and run this slice", labels)
 
 
 class PropertyTest(unittest.TestCase):
