@@ -34,13 +34,36 @@ def _deny(rule, text):
     return d
 
 
+# 7.7: the modes probe 0.1 showed hook denials hold in; plan mode is refused outright
+CLEARED_MODES = ("default", "acceptEdits", "auto", "dontAsk", "bypassPermissions")
+
+
+def _uncleared_mode(home, lease, payload):
+    """7.7: a bound feature in a permission mode the probes did not cover parks
+    `permission_mode` (once; `Re-check` after the operator switches). Returns the
+    folded state after it."""
+    mode = payload.get("permission_mode")
+    L = machine.feature_ledger(home, lease["feature"], session=payload.get("session_id"))
+    if not mode or mode == "plan" or mode in CLEARED_MODES:
+        return L.view().state
+
+    def guard(s):
+        if s["feature"] is None or s["stage"] in machine.TERMINAL or s["park"]:
+            return None
+        return machine.park(s, "permission_mode", {"mode": mode, "text": (
+            "permission mode %s was not covered by janus's probes; switch to one of %s"
+            % (mode, ", ".join(CLEARED_MODES)))})
+    L.transact(guard)
+    return L.view().state
+
+
 def check(payload, ctx, lease):
     """None to continue to the next rule (cards, request verbs), or a Decision."""
     tool, ti = payload.get("tool_name"), payload.get("tool_input") or {}
     home = session.home_of(lease, ctx.environ)
     st = None
     if lease.get("feature"):
-        st = machine.feature_ledger(home, lease["feature"]).view().state
+        st = _uncleared_mode(home, lease, payload)
     if st:
         nxt = machine.next_action(st).text
     else:

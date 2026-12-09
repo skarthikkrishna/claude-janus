@@ -10,8 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from janus import MIN_PYTHON, cards, fetch, footprint, gitx, hostos, meter, paths, profiles, \
-    provision, store, workspace
+from janus import MIN_PYTHON, cards, fetch, footprint, gitx, hostos, mainguard, meter, paths, \
+    profiles, provision, store, workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, WARN, FAIL = "ok", "warn", "fail"
@@ -159,7 +159,7 @@ def check_answer_timeout(environ):
 
 GIT_FLOOR = (2, 29)  # --no-write-fetch-head
 # Probe 0.1: a hook's deny holds in these modes, main thread and agents (spec 7.7).
-CLEARED_MODES = ("default", "acceptEdits", "auto", "dontAsk", "bypassPermissions")
+CLEARED_MODES = mainguard.CLEARED_MODES
 FIXTURES = ROOT / "tests" / "fixtures" / "payloads"
 
 

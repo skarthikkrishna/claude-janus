@@ -241,6 +241,22 @@ class RequestChangesTest(Base):
         self.assertIn("spawn janus:builder", self.context(out))
 
 
+class PermissionModeParkTest(Base):
+    def test_an_unprobed_mode_parks_until_the_operator_switches(self):
+        self.first_use_to_build()
+        self.b.permission_mode = "someNewMode"
+        pre, _ = self.main.bash("janus status")
+        st = self.st()
+        self.assertEqual((st["park"] or {}).get("reason"), "permission_mode")
+        self.assertEqual(st["cards"]["park"]["labels"], ["Re-check", "Abandon"])
+        self.b.permission_mode = "default"
+        self.card("Re-check")
+        st = self.st()
+        self.assertIsNone(st["park"])
+        self.assertEqual(st["stage"], "build")
+        self.assertIn("spawn janus:builder", machine.next_action(st).text)
+
+
 class SetStagingTest(Base):
     def test_set_check_reissues_the_setup_card_with_the_value(self):
         self.prompt("/janus make greet say hello")

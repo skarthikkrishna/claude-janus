@@ -64,6 +64,7 @@ PARKS = {
     "budget_80": _park("Continue"),
     "budget_100": _park("Re-check"),
     "conductor_drift": _park("Re-check"),
+    "permission_mode": _park("Re-check"),  # 7.7: a mode the probes did not cover
     "answer_timeout": _park("Re-check"),
 }
 # What a park option does when it is not a plain resume of the wrapped stage:

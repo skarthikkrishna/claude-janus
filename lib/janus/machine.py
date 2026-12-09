@@ -1121,7 +1121,8 @@ def _on_park(state, option):
         out += _feature_resume(after)
     elif stage == "build" and (option in REEVALUATE or option in RECOVER_ACTS) \
             and state["park"]["reason"] not in ("fresh_unverified", "repo_missing",
-                                                "default_branch", "answer_timeout"):
+                                                "default_branch", "answer_timeout",
+                                                "permission_mode"):
         pass  # `janus recover` does the work the option names (P2-06)
     elif stage == "build" and not after["authorised"] and not after.get("awaiting_note") \
             and pending_gate(after) is None:  # a card still waiting (a challenge) goes first
