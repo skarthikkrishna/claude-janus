@@ -11,9 +11,8 @@
   threshold's `rotation_required`.
 """
 import datetime
-import json
 
-from janus import meter, profiles, store, workspace
+from janus import meter, profiles, store, transcript, workspace
 
 BASE_TOKENS = 40000          # a rehydrated session's base, about 39k (spec 15)
 ROTATE_FACTOR = 1.5
@@ -53,22 +52,12 @@ def share(home, tasks):
             "turns": [False] + [True] * (TURNS_PER_TASK * tasks)}
 
 
-def last_row(transcript):
+def last_row(path):
     """(model, usage, timestamp) of the last main-thread assistant row, or None."""
-    last = None
     try:
-        with open(transcript, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    r = json.loads(line)
-                except ValueError:
-                    continue
-                m = r.get("message") if r.get("type") == "assistant" else None
-                if isinstance(m, dict) and m.get("usage") and not r.get("isSidechain"):
-                    last = (m.get("model"), m["usage"], r.get("timestamp"))
+        return transcript.last_main(path)
     except (OSError, TypeError):
         return None
-    return last
 
 
 def drift(home, transcript, effort):

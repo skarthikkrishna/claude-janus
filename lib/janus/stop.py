@@ -24,7 +24,8 @@ the verdict's park (reconcile), or check_failed (checks).
 import json
 
 from janus import checks, compat, drafts, fences, fresh, gitx, hygiene, ingest, inplace, judge, \
-    ledger, machine, meter, orders, provision, reconcile, session, ship, store, tokens, workspace
+    ledger, machine, meter, orders, provision, reconcile, session, ship, store, tokens, transcript, \
+    workspace
 from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
 
@@ -102,23 +103,10 @@ def handed_back(payload):
     continue it (found live, P5-09), so the stop's one retry is spent and the pipeline
     gives up at once (wrong_output or a park with a retry option) instead of waiting
     for a second stop that never comes."""
-    path = payload.get("agent_transcript_path")
-    last = None
     try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    r = json.loads(line)
-                except ValueError:
-                    continue
-                if r.get("type") != "assistant":
-                    continue
-                for c in (r.get("message") or {}).get("content") or []:
-                    if isinstance(c, dict) and c.get("type") == "tool_use":
-                        last = c.get("name")
+        return transcript.last_tool(payload.get("agent_transcript_path")) == "SubagentHandback"
     except (OSError, TypeError):
         return False
-    return last == "SubagentHandback"
 
 
 def _mine(events, tok, ev, **match):
@@ -133,27 +121,18 @@ def _mine(events, tok, ev, **match):
 
 
 def _spend(payload):
-    """Usage summed by message id (agent transcripts repeat assistant rows)."""
-    seen, tot = set(), {"input": 0, "output": 0, "cache_read": 0, "cache_creation": 0}
-    path = payload.get("agent_transcript_path")
+    """Usage summed over the agent's messages, one row per message id (the last)."""
+    tot = {"input": 0, "output": 0, "cache_read": 0, "cache_creation": 0}
     try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    msg = json.loads(line).get("message") or {}
-                except ValueError:
-                    continue
-                u, mid = msg.get("usage"), msg.get("id")
-                if not u or not mid or mid in seen:
-                    continue
-                seen.add(mid)
-                tot["input"] += u.get("input_tokens", 0)
-                tot["output"] += u.get("output_tokens", 0)
-                tot["cache_read"] += u.get("cache_read_input_tokens", 0)
-                tot["cache_creation"] += u.get("cache_creation_input_tokens", 0)
+        rows = transcript.messages(payload.get("agent_transcript_path"))
     except (OSError, TypeError):
         return dict(tot, messages=0, unreadable=True)
-    return dict(tot, messages=len(seen), unreadable=False)
+    for _, _, u, _, _ in rows:
+        for k, field in (("input", "input_tokens"), ("output", "output_tokens"),
+                         ("cache_read", "cache_read_input_tokens"),
+                         ("cache_creation", "cache_creation_input_tokens")):
+            tot[k] += u.get(field, 0)
+    return dict(tot, messages=len(rows), unreadable=False)
 
 
 def spend(home, payload, role, state, tok):

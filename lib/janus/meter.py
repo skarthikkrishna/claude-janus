@@ -17,7 +17,7 @@ import datetime
 import json
 import os
 
-from janus import hostos, store, workspace
+from janus import hostos, store, transcript, workspace
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "prices.json")
 PRICE_MAX_AGE_DAYS = 60
@@ -74,45 +74,11 @@ def cost(model, u, table=None):
 
 
 def read_rows(path, *, with_ts=False):
-    """[(message_id, model, usage)] in order, one per message id (the last row of a
-    message wins). A final message whose rows carry no stop_reason yet is still
-    streaming and is left for the next read."""
-    seen, out, ts, done = {}, [], {}, {}
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            msg = row.get("message") if row.get("type", "assistant") == "assistant" else None
-            if not isinstance(msg, dict) or not msg.get("usage") or not msg.get("id"):
-                continue
-            ts[msg["id"]] = row.get("timestamp")
-            done[msg["id"]] = done.get(msg["id"]) or msg.get("stop_reason") is not None
-            if msg["id"] in seen:
-                out[seen[msg["id"]]] = (msg["id"], msg.get("model"), msg["usage"])  # last wins
-                continue
-            seen[msg["id"]] = len(out)
-            out.append((msg["id"], msg.get("model"), msg["usage"]))
-    if out and not done.get(out[-1][0]) and "stop_reason" in _last_msg_keys(path):
-        out.pop()
+    """[(message_id, model, usage)] in order, one per message id (transcript.messages)."""
+    rows = transcript.messages(path)
     if with_ts:
-        return [(m, mo, u, ts.get(m)) for m, mo, u in out]
-    return out
-
-
-def _last_msg_keys(path):
-    """Keys of the last assistant message (old transcripts may lack stop_reason)."""
-    keys = set()
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if row.get("type", "assistant") == "assistant" and isinstance(row.get("message"), dict):
-                keys = set(row["message"])
-    return keys
+        return [(m, mo, u, ts) for m, mo, u, ts, _ in rows]
+    return [(m, mo, u) for m, mo, u, _, _ in rows]
 
 
 def month_of(now=None):
