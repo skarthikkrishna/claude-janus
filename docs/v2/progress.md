@@ -277,3 +277,13 @@ Budget: gaps 4 h, hygiene 1 h. Actual: about 70 min and 25 min, no live spend. O
 | 2 `Move the work to a worktree` on the in-place default_branch park | 17.1 | `257e5ab` |
 
 Hygiene pass (`cba6b4d`, `34592bd`): ruff (F, B), vulture, jscpd and the built-in scan run on janus itself. Fixed: unused locals and test imports, `raise ... from None`, loop variables bound in lambdas, dead code (hook.handler, three unused path helpers, hostos.POSIX), one shared preamble (`session.bound_feature`), and the scan's false positive on decorator-registered functions. Left for the operator: see the thread's report.
+
+### 2026-12-09 ~04:31Z to ~05:45Z: duplicated functionality, traceability, ratchets at zero
+
+On the operator's word ("3% duplicated code is not the problem; duplicated functionality is"), then the coordinator's release-bar steps 3 and 4 (step 2, the module map, was dropped: the gates are redesigned first; `docs/design/` belongs to that session).
+
+- Merged functionality written twice (lib): transcript reading (`transcript.py`; the stop pipeline counted the first row of a streamed message, the meter the last), reconciliation for the stop pipeline and recover (`stop.verdicts_for`; re-evaluation skipped task ownership), the evaluated tree, state paths (all in `paths.py`), branch names, git repo checks, request-verb preamble and closing text, per-turn counters, the recipe-file rule, git process start, targeted graph extraction, void-if-pending.
+- Tests: shared helpers in `support/replay.py` (git env, registration, card answering) replace about 50 copies.
+- `docs/v2/trace.md`: spec to code to test, with the open items for the operator.
+- Hygiene: clones 18 -> 0 (function bodies only, table rows skipped, f-strings read alike on every Python), dead class members and tuple names caught, function size caps (60, twelve named exceptions at today's length), ownership greps (paths, transcripts, git), every broad except a named fail-safe, function-level imports 15 -> 11.
+- Lint: subprocess.run names `check`; 969 of 1,028 %-formats converted.
