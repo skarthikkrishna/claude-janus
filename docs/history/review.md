@@ -1,3 +1,5 @@
+> Historical. Describes the build, not the current behavior.
+
 # Janus v2 — adversarial review of the spec and task list
 
 Date: 2026-12-06. Reviewed: revision 1 of [spec.md](spec.md) and [tasks.md](tasks.md). Both files are now at revision 2, which is what this record produced.

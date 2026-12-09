@@ -1,7 +1,7 @@
 {
   "name": "janus",
   "displayName": "Janus",
-  "description": "Hook-enforced harness for agent-built software changes: gates you approve on cards, your intent turned into checks, and zero footprint in your repositories.",
+  "description": "Hook-enforced harness for agent-built software changes: gates you approve on cards, your intent turned into checks, and state kept outside your repositories.",
   "version": "2.0.0-dev",
   "author": {
     "name": "Karthik Krishna Subramanian",

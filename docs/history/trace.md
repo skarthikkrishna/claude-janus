@@ -1,3 +1,5 @@
+> Historical. Describes the build, not the current behavior.
+
 # Janus v2: requirements traceability
 
 Every requirement of [spec.md](spec.md), sections 3 to 20, mapped to the code that meets it and the tests that prove it. Written 2026-12-09 against `janus-v2` after the 16 audit gaps were closed. Module names are under `lib/janus/`; tests under `tests/`.

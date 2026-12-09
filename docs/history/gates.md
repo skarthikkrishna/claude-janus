@@ -1,3 +1,5 @@
+> Historical. Describes the build, not the current behavior.
+
 # Janus gates: a design draft
 
 Design, 2026-12-09. Every open question is decided (see Decisions); nothing is built yet. Section numbers refer to `docs/v2/spec.md` unless they say "plan".

@@ -1,3 +1,5 @@
+> Historical. Describes the build, not the current behavior.
+
 # Janus v2 — task decomposition
 
 Status: revision 3, 2026-12-06. The operator's answers are folded in: new tasks P1-08b (fetcher), P2-12 (in-place mode), P2-13 (conductor), P5-10 (plan-card `Where`); changed P1-09, P1-10, P1-17, P1-20, P1-21, P2-09, P4-06, P6-05; then revised for the review of revision 3; the Python 3.9 run is gone. Nothing started.

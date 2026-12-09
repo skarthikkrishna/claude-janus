@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 196" width="720" height="196" role="img" aria-label="Small fix: /janus, then the intake card gate, then a builder in a worktree, the approved checks, and the judge under the Strict preset, then the diff card gate, then the commit">
+  <!-- House style: dark card, outlined stage pills, orange gate bars, mono labels. -->
+  <style>
+    .stage { font: 500 13px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #e9e7e2; }
+    .dim   { font: 500 13px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8a8780; }
+    .note  { font: 500 10.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8a8780; }
+  </style>
+  <rect x="0.5" y="0.5" width="719" height="195" rx="14" fill="#161618" stroke="#26262a"/>
+
+  <!-- stages -->
+  <rect x="22"  y="52" width="82" height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="63"  y="72.5" text-anchor="middle" class="stage">/janus</text>
+  <rect x="124" y="52" width="76" height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="162" y="72.5" text-anchor="middle" class="stage">intake</text>
+  <rect x="222" y="52" width="80" height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="262" y="72.5" text-anchor="middle" class="stage">builder</text>
+  <rect x="330" y="52" width="76" height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="368" y="72.5" text-anchor="middle" class="stage">checks</text>
+  <rect x="434" y="52" width="70" height="32" rx="16" fill="none" stroke="#57544d" stroke-dasharray="4 3"/>
+  <text x="469" y="72.5" text-anchor="middle" class="stage">judge</text>
+  <rect x="532" y="52" width="60" height="32" rx="16" fill="none" stroke="#57544d"/>
+  <text x="562" y="72.5" text-anchor="middle" class="stage">diff</text>
+  <rect x="616" y="52" width="82" height="32" rx="16" fill="none" stroke="#26262a" stroke-dasharray="4 3"/>
+  <text x="657" y="72.5" text-anchor="middle" class="dim">commit</text>
+
+  <!-- hops -->
+  <line x1="106" y1="68" x2="120" y2="68" stroke="#57544d" stroke-width="1.5"/>
+  <line x1="304" y1="68" x2="324" y2="68" stroke="#57544d" stroke-width="1.5"/>
+  <path d="M326 68 l-7 -4 v8 z" fill="#57544d"/>
+  <line x1="408" y1="68" x2="428" y2="68" stroke="#57544d" stroke-width="1.5"/>
+  <path d="M430 68 l-7 -4 v8 z" fill="#57544d"/>
+  <line x1="506" y1="68" x2="526" y2="68" stroke="#57544d" stroke-width="1.5"/>
+  <path d="M528 68 l-7 -4 v8 z" fill="#57544d"/>
+
+  <!-- gates: after the intake card and after the diff card -->
+  <rect x="209" y="46" width="4" height="44" rx="2" fill="#d97757"/>
+  <rect x="602" y="46" width="4" height="44" rx="2" fill="#d97757"/>
+
+  <!-- above: where the work happens -->
+  <text x="262" y="40" text-anchor="middle" class="note">in a worktree</text>
+  <text x="469" y="40" text-anchor="middle" class="note">Strict only</text>
+
+  <!-- below: the evaluation span, and what you click -->
+  <path d="M222 100 v8 h282 v-8" fill="none" stroke="#57544d"/>
+  <text x="363" y="126" text-anchor="middle" class="note">evaluated: own files only,</text>
+  <text x="363" y="140" text-anchor="middle" class="note">checks pass, judge's verdict</text>
+  <line x1="211" y1="90" x2="211" y2="150" stroke="#26262a"/>
+  <text x="211" y="166" text-anchor="middle" class="note">you choose: Small fix</text>
+  <line x1="604" y1="90" x2="604" y2="132" stroke="#26262a"/>
+  <text x="604" y="148" text-anchor="middle" class="note">you choose:</text>
+  <text x="604" y="162" text-anchor="middle" class="note">Approve and commit,</text>
+  <text x="604" y="176" text-anchor="middle" class="note">or Approve</text>
+</svg>

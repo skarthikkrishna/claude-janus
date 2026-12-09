@@ -1,3 +1,5 @@
+> Historical. Describes the build, not the current behavior.
+
 # Janus v2 — rewrite plan
 
 Status: complete and accepted by the operator on 2026-12-06, including the answers to section 9 (U11–U16) and every decision in the spec's decision record. Nothing built yet.

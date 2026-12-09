@@ -1,3 +1,5 @@
+> Historical. Describes the build, not the current behavior.
+
 # Janus v2: build progress log (continuation after the handoff)
 
 Started 2026-12-08 by a session running on the development machine, continuing from `docs/v2/handoff.md` (P1-20 done, `14d834c`).

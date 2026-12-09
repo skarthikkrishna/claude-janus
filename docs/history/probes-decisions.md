@@ -1,3 +1,5 @@
+> Historical. Describes the build, not the current behavior.
+
 # Decision record per platform fork (P0-09)
 
 Status: **closed**, 2026-12-07. The operator closed Phase 0 without the IDE run or a manual-mode desktop 0.9 run. Those cells take the side the other surfaces' evidence supports and are marked "IDE assumed"; spec 21 ("Unprobed surfaces") names the checks that catch a wrong assumption. All five conditional tasks of P1-23 are struck.

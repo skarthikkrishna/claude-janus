@@ -1,3 +1,5 @@
+> Historical. Describes the build, not the current behavior.
+
 # Probe report
 
 Claude Code 2.1.332, WSL2 (Linux 6.18), Python 3.14, run 2026-12-06 from an agent session under the operator's standing consent (spec 21). Headless runs use `tests/probes/kit/run.sh` on Haiku 5.5 with `--setting-sources project --strict-mcp-config`, so the operator's own plugins and MCP servers are not loaded. Evidence is under `tests/probes/evidence/<probe>/`, sanitised; `python3 tests/probes/analyse.py` prints a timeline per probe so each fact below can be re-derived. To re-run: `tests/probes/headless.sh [probe]` and `python3 tests/probes/fs_probe.py`.

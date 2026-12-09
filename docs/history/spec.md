@@ -1,3 +1,5 @@
+> Historical. Describes the build, not the current behavior.
+
 # Janus v2 — implementation spec
 
 Status: revision 4, 2026-12-09. Revision 3 (2026-12-06) was accepted by the operator, reviewed once ([review.md](review.md)) and built in Phases 1 to 6. Revision 4 adds section 23, the gates, from [docs/design/gates.md](../design/gates.md); sections it changes carry a pointer to it.

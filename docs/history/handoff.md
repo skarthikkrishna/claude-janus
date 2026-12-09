@@ -1,3 +1,5 @@
+> Historical. Describes the build, not the current behavior.
+
 # Janus v2: handoff, from the plan to P1-20
 
 Written 2026-12-08 at the end of the session that built P1-01 to P1-20. It is for whoever takes over next (a Claude Project, or a fresh Claude Code session). It explains how the work got here and how to find your way around it. It does not repeat the plan, the spec or the task list: it tells you where to look in them and what happened that they don't say.
