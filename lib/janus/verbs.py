@@ -142,7 +142,8 @@ CONFIRM_TEXT = {
     "go": "Authorise the next task of the stepwise grant?",
     "scope": "Change the scope to: %s\nThis ends the current grant, re-opens the spec and asks the "
              "planner for a delta. Go ahead?",
-    "undo": "Undo decision %s? Its topic re-opens and the tasks that consume it go stale.",
+    "undo": "Undo decision %s? Its topic re-opens. Tasks not yet built that consume it wait for a "
+            "new ruling; finished ones are named as stale on the slice card.",
     "defer": "Defer decision %s? Its topic stays open and blocks the tasks that consume it.",
     "leave": "Leave janus in this session? Nothing will be enforced here until you type /janus again.",
 }

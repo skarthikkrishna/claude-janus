@@ -528,6 +528,11 @@ class Decisions(unittest.TestCase):
         consumers = [t["id"] for t in tasks if "retry" in t.get("consumes_topics", [])]
         s.do(machine.undo_decision, "d3", consumers)
         self.assertEqual(s.state["stale_tasks"], ["t01"])  # exactly the consumers
+        self.assertEqual(machine.stale_done(s.state), [])   # not built yet: nothing to name
+        built = machine.apply(dict(s.state, tasks_done=["t01"]), {"ev": "noop", "data": {}})
+        self.assertEqual(machine.stale_done(built), ["t01"])
+        again = machine.apply(built, {"ev": "task_started", "data": {"id": "t01", "slice": 1}})
+        self.assertEqual(again["stale_tasks"], [])          # built again
         self.assertEqual([machine.blocked_by(s.state, t) for t in tasks], [["retry"], [], []])
         with self.assertRaises(Refused):
             s.do(machine.undo_decision, "d3")

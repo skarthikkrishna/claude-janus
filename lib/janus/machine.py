@@ -399,6 +399,8 @@ def apply(state, ev):
         state["slices"] = sorted({int(k) for k in plan} | {int(k) for k in (d.get("slice_repo") or {})})
     elif name == "task_started":
         state["converge_open"] = None
+        if d["id"] in (state.get("stale_tasks") or []):  # built again: no longer stale
+            state["stale_tasks"] = [t for t in state["stale_tasks"] if t != d["id"]]
         state.update(task={"id": d["id"], "slice": d["slice"]}, attempt=0, judge_rejects=0, needs=0,
                      evaluated=None, change_note="", change_by="janus", awaiting_note=False,
                      awaiting_go=False)
@@ -1885,6 +1887,13 @@ def open_topics(state):
             qs += (card.get("detail") or {}).get("questions") or []
         out |= {q.get("topic") for q in qs + list(d.get("behind") or []) if q.get("topic")}
     return out
+
+
+def stale_done(state):
+    """Finished tasks built on a decision that was undone since (4.6): the slice and
+    ship cards name them, so the operator approves knowing it or asks for changes."""
+    done = set(state.get("tasks_done") or [])
+    return [t for t in state.get("stale_tasks") or [] if t in done]
 
 
 def blocked_by(state, task):

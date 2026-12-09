@@ -270,6 +270,11 @@ def _slice_detail(environ, home, state):
         findings = "Compatibility: consumers still use changed names: %s. Note: %s" % (
             "; ".join("%s: %s" % (c, ", ".join(h[:3])) for c, h in sorted(hits.items())),
             state.get("migration_note") or "none")
+    stale = machine.stale_done(state)
+    if stale:  # 4.6: built on a decision undone since
+        findings = "Stale: %s built on a decision you have since undone. `Request changes` " \
+            "redesigns them.%s" % (", ".join(stale) + (" was" if len(stale) == 1 else " were"),
+                                   "\n" + findings if findings else "")
     if state.get("unresolved"):  # converge findings the redesign added no task for
         findings = ("Converge left this open: %s" % state["unresolved"]) + \
             ("\n" + findings if findings else "")
