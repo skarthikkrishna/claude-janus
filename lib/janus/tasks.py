@@ -3,7 +3,7 @@ stamped pointers, and the text of its requirements from the approved spec, so th
 builder and the judge both see what the task must do."""
 import json
 
-from janus import drafts, slices, store
+from janus import drafts, machine, slices, store
 
 
 def rows(home, state):
@@ -26,7 +26,7 @@ def requirement_texts(home, state):
 def current(home, state):
     """The current task, full; the small path's synthesised task as it is."""
     t = state.get("task") or {}
-    if state.get("size") not in ("M", "L") or not t.get("id"):
+    if not machine.is_feature(state) or not t.get("id"):
         return t
     row = next((x for x in rows(home, state) if x.get("id") == t["id"]), None)
     if row is None:

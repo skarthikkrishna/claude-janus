@@ -2,6 +2,9 @@
 offers, and what each option does. The state machine reads these tables; adding a
 park reason is one row here plus whatever raises it.
 """
+# labels more than one card offers, and the code compares answers with
+APPROVE, APPROVE_COMMIT = "Approve", "Approve and commit"
+REQUEST_CHANGES, PARK, ABANDON = "Request changes", "Park", "Abandon"
 ADOPT_EDIT, EXCLUDE_EDIT = "Adopt my edit", "Exclude it"
 RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
 ACK_WIDER = "Acknowledge the wider change"
@@ -64,7 +67,7 @@ PARKS = {
 # or its inputs, then the order goes ahead or a new attempt starts. reevaluate:
 # `janus recover` re-runs the stop pipeline's checks on the work as it is.
 PARK_OPTIONS = {
-    "Abandon": "redirect", "Edit the recipe": "redirect", RAISE_CAP: "redirect",
+    ABANDON: "redirect", "Edit the recipe": "redirect", RAISE_CAP: "redirect",
     ACCEPT_AS_IS: "redirect", "Raise the time box": "redirect",
     ADD_POINTERS: "redirect", SPLIT_TASK: "redirect",
     "Roll back the task": "recover", "Roll back to the base": "recover",

@@ -157,6 +157,8 @@ def leave_request(environ, lease, sid):
     st = L.view().state
     if machine.live_orders(st):
         return "refused: an order is running (%s); wait for it or type stop" % machine.live_orders(st)[0]
+    if st.get("workflow"):  # 7.6: a grant's workflow is running
+        return "refused: a grant's workflow is running; type stop first"
     return raise_confirm(L, "leave", None)
 
 
@@ -181,7 +183,7 @@ def _remove_lease(environ, sid):
 def status_text(st):
     act = machine.next_action(st)
     park = (" (parked: %s)" % st["park"]["reason"]) if st.get("park") else ""
-    verbs = "scope: <text> to change scope · stop" if st.get("size") != "S" else "stop"
+    verbs = "scope: <text> to change scope · stop" if machine.is_feature(st) else "stop"
     return "janus: %s is at %s%s. Next: %s  |  %s" % (st.get("slug"), st.get("stage"), park,
                                                      act.text, verbs)
 

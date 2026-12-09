@@ -9,9 +9,20 @@ keeps it moving while the next action is its own. SessionStart rehydrates a
 resumed session from the ledger."""
 import json
 import os
+import sys
+import traceback
 from janus import cards, conductor, fences, hostos, intake, ledger, machine, mainguard, meter, \
     paths, render, requests, session, ship, stop, store, verbs
+from janus.hook import log_error
 from janus.hook.decision import Decision
+
+
+def _logged(ctx):
+    """A failure in a best-effort step (metering, drift, rotation advice) must not stop
+    the operator's session, and must not vanish either: it goes to errors.log, which
+    `janus doctor` points at. Returns None."""
+    if not isinstance(sys.exc_info()[1], machine.Refused):
+        log_error(ctx.environ, ctx.event, traceback.format_exc())
 
 
 def _lease(payload, ctx):
@@ -47,7 +58,7 @@ def user_prompt_submit(payload, ctx):
             if home.workspace_json.exists():
                 conductor.profile(home)
         except Exception:
-            pass
+            _logged(ctx)
     context = "janus: %s. janus next: %s" % (b.message, nxt)
     if b.state and b.lease.get("state") == "active":
         st = _feature_state(ctx, b.lease)
@@ -73,9 +84,11 @@ def _bound_prompt(payload, ctx):
     said = None
     if prompt.startswith("<task-notification>") and lease.get("feature"):
         _workflow_may_have_ended(ctx, lease, sid)
-    # takes precedence over staging a note (type a longer sentence to say "stop" as a note)
-    if verbs.parse(prompt) is not None:
-        if verbs.parse(prompt)[0] != "stop":
+    # 7.5: a whole-message verb takes precedence over staging a note (type a longer
+    # sentence to say "stop" as a note)
+    verb = verbs.parse(prompt)
+    if verb is not None:
+        if verb[0] != "stop":
             cards.reissue_on_prompt(ctx.environ, lease, sid)  # 6.3: a prompt re-asks
         routed = verbs.handle(ctx.environ, lease, payload)
         if routed is not None:
@@ -110,7 +123,7 @@ def _workflow_may_have_ended(ctx, lease, sid):
         L.transact(lambda s: [ledger.event("workflow_finished", {"grant": s.get("workflow")})]
                    if s.get("workflow") and not machine.live_orders(s) else None)
     except Exception:
-        pass
+        _logged(ctx)
 
 
 def _rotation(ctx, lease, payload):
@@ -123,7 +136,7 @@ def _rotation(ctx, lease, payload):
         kind, text = conductor.rotation(home, payload.get("transcript_path"),
                                         compacted=mark.exists())
     except Exception:
-        return None
+        return _logged(ctx)
     if mark.exists():  # said once
         mark.unlink()
     if kind == "hard":
@@ -135,7 +148,7 @@ def _rotation(ctx, lease, payload):
             # 15, 16.1: the lease moves to the next session that types /janus, with no card
             session.write_lease(ctx.plugin_data, sid, **dict(lease, transferable=True))
         except Exception:
-            pass
+            _logged(ctx)
     return text or None
 
 
@@ -229,13 +242,13 @@ def main_stop(payload, ctx):
         store.write_text(ctx.plugin_data.path / "transcripts" / (payload["session_id"] + ".txt"),
                           payload["transcript_path"], durable=False)
     except Exception:
-        pass
+        _logged(ctx)
     status = _drift_once(ctx, home, lease, payload)
     try:
         meter.ingest(home, payload.get("transcript_path"), role="main", feature=lease["feature"],
                      session=payload.get("session_id"))
-    except Exception:
-        pass  # metering never blocks the operator's session; doctor reports a broken meter
+    except Exception:  # metering never blocks the operator's session; doctor reports a broken meter
+        _logged(ctx)
     cont = _continue(ctx, home, lease, payload)
     if cont:
         return cont
@@ -254,7 +267,7 @@ def _continue(ctx, home, lease, payload):
     try:
         act = intake.next_for(ctx.environ, lease)
     except Exception:
-        return None
+        return _logged(ctx)
     if act.who != "main" or lease.get("state") != "active":
         return None
     try:  # past the hard threshold spawns are denied: continuing would only collect denials
@@ -262,7 +275,7 @@ def _continue(ctx, home, lease, payload):
         if st.get("rotation_required") in (True, payload.get("session_id")):
             return None
     except Exception:
-        return None
+        return _logged(ctx)
     path = ctx.plugin_data.path / "continue" / (paths.check_session(payload["session_id"]) + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
     with hostos.lock(path.with_suffix(".lock"), timeout=5):
@@ -290,7 +303,7 @@ def _drift_once(ctx, home, lease, payload):
         text = conductor.drift(home, payload.get("transcript_path"),
                                (payload.get("effort") or {}).get("level"))
     except Exception:
-        return None
+        return _logged(ctx)
     if conductor.last_row(payload.get("transcript_path")) is None:
         return None  # no assistant row yet: the first Stop with one decides
     store.write_text(mark, text or "ok", durable=False)
@@ -308,7 +321,7 @@ def _drift_once(ctx, home, lease, payload):
     try:
         L.transact(guard)
     except Exception:
-        pass
+        _logged(ctx)
     return "janus: this session differs from the conductor: %s" % text
 
 

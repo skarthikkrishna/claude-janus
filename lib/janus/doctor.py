@@ -445,6 +445,24 @@ def check_profiles(environ):
     return OK, "every captured model is priced"
 
 
+def check_errors(environ, now=None):
+    """Failures the hooks caught and logged in the last day, newest first."""
+    now = time.time() if now is None else now
+    recent = []
+    for d in plugin_data_dirs(environ):
+        p = d.path / "errors.log"
+        try:
+            if now - p.stat().st_mtime < 86400:
+                lines = [l for l in p.read_text(encoding="utf-8", errors="replace").splitlines()
+                         if l and not l.startswith(" ")]
+                recent.append("%s (last: %s)" % (p, lines[-1][:120] if lines else "?"))
+        except OSError:
+            continue
+    if recent:
+        return WARN, "hook errors logged in the last day: " + "; ".join(recent)
+    return OK, "no hook errors logged in the last day"
+
+
 def run(environ=None, *, out=sys.stdout, rebaseline=False):
     environ = os.environ if environ is None else environ
     try:
@@ -466,7 +484,8 @@ def run(environ=None, *, out=sys.stdout, rebaseline=False):
               ("Fixtures", check_fixtures()),
               ("Transcript", check_transcript_schema(environ)),
               ("Prices", check_prices(environ)),
-              ("Profiles", check_profiles(environ))] + checks
+              ("Profiles", check_profiles(environ)),
+              ("Hook errors", check_errors(environ))] + checks
     worst = OK
     for name, (status, text) in checks:
         out.write("%-4s  %-15s %s\n" % (status, name, text))

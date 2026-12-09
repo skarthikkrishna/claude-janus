@@ -311,7 +311,7 @@ def rehydrate(st, limit=3000):
     lines = ["janus: feature %s (%s, %s preset), stage %s%s." % (
         st.get("slug"), st.get("size"), st.get("preset"), st.get("stage"),
         " (parked: %s)" % st["park"]["reason"] if st.get("park") else "")]
-    if st.get("size") in ("M", "L"):
+    if machine.is_feature(st):
         g = st.get("grant") or {}
         lines.append("Slice %s of %s; grant %s; tasks done: %s; current task: %s." % (
             st.get("slice"), max(st.get("slices") or [st.get("slice") or 0]),

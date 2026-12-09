@@ -18,8 +18,9 @@ from dataclasses import dataclass, field
 
 from janus import pushback, tokens
 from janus.ledger import Fold, Ledger, event
-from janus.parks import ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_EDIT, NO_OPTIONS, PARKS, \
-    RAISE_CAP, RECOVER_ACTS, REEVALUATE, RETRY_NOTE, SHIP_PARKS, SPLIT_TASK
+from janus.parks import ABANDON, ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_EDIT, APPROVE, \
+    APPROVE_COMMIT, EXCLUDE_EDIT, NO_OPTIONS, PARK, PARKS, RAISE_CAP, RECOVER_ACTS, REEVALUATE, \
+    REQUEST_CHANGES, RETRY_NOTE, SHIP_PARKS, SPLIT_TASK
 
 TERMINAL = ("done", "abandoned")
 S_CAPS = {"repos": 1, "files": 5, "lines": 150}  # [assumed] spec 6.1; tuned in the beta
@@ -28,22 +29,23 @@ MAX_CONVERGE_ROUNDS = 2  # 15: converge passes per slice that may send work back
 
 # Card kinds and their fixed labels (spec 9.1).
 LABELS = {
-    "setup": ("Approve", "Not now"),
-    "diff": ("Approve and commit", "Approve", "Request changes", "Park"),
-    "park": ("Resume", "Abandon"),  # default; PARKS has each reason's own options
-    "hand_edit": ("Adopt my edit", "Exclude it"),  # 11: an edit between orders
+    "setup": (APPROVE, "Not now"),
+    "diff": (APPROVE_COMMIT, APPROVE, REQUEST_CHANGES, PARK),
+    "park": ("Resume", ABANDON),  # default; PARKS has each reason's own options
+    "hand_edit": (ADOPT_EDIT, EXCLUDE_EDIT),  # 11: an edit between orders
     # feature path (6.2, 9.1); the challenge card's labels are its items' (P3-04)
-    "spec": ("Approve", "Request changes", "Park"),
+    "spec": (APPROVE, REQUEST_CHANGES, PARK),
     "plan": ("Approve and run to ship prep", "Approve and run this slice", "Approve, stepwise",
-             "Request changes"),
-    "slice": ("Approve", "Request changes", "Park"),  # the repo's last slice adds Approve and commit
-    "ship": ("Commit for me", "I'll commit", "Park"),  # 6.2: after a one-shot grant
-    "release": ("Released", "Released, no pin change needed", "Park"),  # 6.2: awaiting_external
+             REQUEST_CHANGES),
+    "slice": (APPROVE, REQUEST_CHANGES, PARK),  # the repo's last slice adds Approve and commit
+    "ship": ("Commit for me", "I'll commit", PARK),  # 6.2: after a one-shot grant
+    "release": ("Released", "Released, no pin change needed", PARK),  # 6.2: awaiting_external
 }
 F_STAGES = ("spec", "design")
 # the gates a feature stage can wait on, challenge first (it comes before approval)
 FEATURE_GATES = {"spec": ("challenge", "spec"), "design": ("challenge", "plan")}
-CARD_HEADER = {"spec": "Spec", "plan": "Plan", "diff": "Diff", "slice": "Slice"}  # typed change text lives here
+# the question whose answer carries typed change text, per gate
+CARD_HEADER = {"spec": "Spec", "plan": "Plan", "diff": "Diff", "slice": "Slice"}
 GRANTS = {"Approve and run to ship prep": "ship_prep", "Approve and run this slice": "slice",
           "Approve, stepwise": "stepwise"}
 LARGE = {"tasks": 15, "repos": 1}  # 6.2: more than 15 tasks, or more than one repo, is L
@@ -129,7 +131,8 @@ def apply(state, ev):
                 r["undone"] = True
                 if d.get("deferred"):
                     r["deferred"] = True
-        state["stale_tasks"] = sorted(set(state.get("stale_tasks") or []) | set(d.get("stale") or []))
+        state["stale_tasks"] = sorted(set(state.get("stale_tasks") or []) |
+                                      set(d.get("stale") or []))
     elif name == "order_authorised":
         if d.get("kind") == "decision":
             state["decision_note"] = d.get("note", "")
@@ -426,7 +429,7 @@ def token(state, attempt=None):
 
 
 def is_feature(state):
-    return state.get("size") in ("M", "L")
+    return state.get("size") not in (None, "S")  # "feature" at intake, then M or L
 
 
 def workflow_due(state):
@@ -490,11 +493,11 @@ def _issue(state, gate, *, kind=None, labels=None, detail=None):
 
 def park_labels(reason, detail=None):
     row = PARKS.get(reason) or NO_OPTIONS
-    labels = row["labels"] + ("Abandon",) if row["labels"] else LABELS["park"]
+    labels = row["labels"] + (ABANDON,) if row["labels"] else LABELS["park"]
     if row["build"] and (detail or {}).get("stage", "build") != "build":
         labels = LABELS["park"]  # their options act on a builder's work; elsewhere, Resume
     elif row["planner"] and (detail or {}).get("feature"):
-        labels = labels[:-1] + (row["planner"], "Abandon")
+        labels = labels[:-1] + (row["planner"], ABANDON)
     if reason == "env_blocked" and (detail or {}).get("stage") == "build":
         # a builder that reports its environment blocked may only lack a fact the
         # operator can give (live P6-07)
@@ -510,11 +513,11 @@ def _enter(state, stage, attempt=None):
         gate = GATE_OF_STAGE[stage]
         labels = LABELS[gate]
         if gate == "slice" and repo_last(state) and not state.get("commit_withheld"):
-            labels = ("Approve and commit",) + tuple(labels)
+            labels = (APPROVE_COMMIT,) + tuple(labels)
         if gate == "diff" and (state.get("commit_withheld") or (
                 state.get("mode") == "in_place" and state.get("foreign"))):
             # 17.3: core.hooksPath missing; 17.2: an operator edit is present in place
-            labels = [l for l in labels if l != "Approve and commit"]
+            labels = [l for l in labels if l != APPROVE_COMMIT]
         return [_issue(state, gate, labels=labels)]
     if stage == "build":
         if is_feature(state) and not state.get("task"):
@@ -1023,7 +1026,7 @@ def release_seen(state, *, how):
 
 
 def _on_release(state, option):
-    if option == "Park":
+    if option == PARK:
         return park(state, "operator_stop")
     passed = event("gate_passed", {"gate": "release", "option": option})
     conf = event("release_confirmed", {"repo": state["repo"], "how": "operator",
@@ -1296,7 +1299,7 @@ def answer_card(state, tool_use_id, option, *, answers=None, artifacts_now=None)
     if option in NO_ANSWER:
         return [event("card_unanswered", {"gate": gate})]
     if option not in c["labels"]:
-        option = "Request changes" if "Request changes" in c["labels"] else None
+        option = REQUEST_CHANGES if REQUEST_CHANGES in c["labels"] else None
         if option is None:  # free text where no change request exists: no answer
             return [event("card_unanswered", {"gate": gate, "why": "free text"})]
     answered = event("card_answered", {"gate": gate, "tool_use_id": tool_use_id,
@@ -1316,9 +1319,9 @@ def _on_setup(state, option):
 
 
 def _on_diff(state, option):
-    if option == "Park":
+    if option == PARK:
         return park(state, "operator_stop")
-    if option == "Request changes":
+    if option == REQUEST_CHANGES:
         return _change_request(state, "diff")
     out = []
     if state.get("checkout_changed"):  # D9: acknowledged on this card, or not approved
@@ -1329,7 +1332,7 @@ def _on_diff(state, option):
                            detail=dict(c.get("detail") or {}, note=note))]
         out.append(event("checkout_acknowledged", {"paths": state["checkout_changed"]}))
     out.append(event("gate_passed", {"gate": "diff", "option": option, "stage": "ship_prep"}))
-    if option == "Approve and commit":
+    if option == APPROVE_COMMIT:
         out.append(event("commit_requested", {"repo": state["repo"]}))
     return out
 
@@ -1347,7 +1350,7 @@ def _on_park(state, option):
         resumed = event("resumed", {"reason": "resize", "stage": "diff_review", "option": option})
         return [event("gate_passed", {"gate": "park", "option": option}), resumed] + \
             _enter(_after(state, resumed), "diff_review")
-    if option == "Abandon":
+    if option == ABANDON:
         return [event("gate_passed", {"gate": "park", "option": option}),
                 event("abandoned", {"stage": "abandoned"})]
     if option == "Re-open the gate with my edit":  # artifact_edited: the gate decides again
@@ -1497,10 +1500,6 @@ def intake_feature(state, *, feature_id, slug, repo=None, text="", preset="stand
     return [created] + _role_order(_after(state, created), "spec")
 
 
-def _challenge_on(state):
-    return bool(preset(state).get("challenge", True))
-
-
 def _approval_card(state, detail=None):
     gate = "spec" if state["stage"] == "spec" else "plan"
     labels = list(LABELS[gate])
@@ -1512,7 +1511,7 @@ def _approval_card(state, detail=None):
 def _feature_next(state, kind, data):
     """What follows a planner or reviewer draft that was ingested (`done`)."""
     if kind == "spec":
-        return _role_order(state, "challenge") if _challenge_on(state) else _approval_card(state)
+        return _role_order(state, "challenge") if preset(state).get("challenge") else _approval_card(state)
     if kind == "knowledge":  # cards ingested: the planner designs with them
         done = event("value_set", {"field": "knowledge_missing", "value": False})
         return [done] + _role_order(_after(state, done), "design")
@@ -1552,7 +1551,7 @@ def _feature_next(state, kind, data):
             out.append(event("size_set", {"size": "L" if large else "M",
                                           "tasks": data.get("tasks"), "repos": data.get("repos")}))
             after = _after(state, out[0])
-        if _challenge_on(state) and (state["slice"] == 1 or data.get("new_topic")):
+        if preset(state).get("challenge") and (state["slice"] == 1 or data.get("new_topic")):
             return out + _role_order(after, "challenge")
         return out + _approval_card(after)
     return _approval_card(state)  # a delta: the redraft goes to approval
@@ -1593,7 +1592,7 @@ def _change_request(state, gate):
     c = state["cards"][gate]
     typed = (c.get("answers") or {}).get(CARD_HEADER[gate])
     typed = typed[:2000] if typed and typed not in c["labels"] else None
-    passed = event("gate_passed", dict({"gate": gate, "option": "Request changes"},
+    passed = event("gate_passed", dict({"gate": gate, "option": REQUEST_CHANGES},
                                        **({"stage": "design"} if gate == "slice" else {})))
     if gate == "diff":
         n = state["attempt"] + 1
@@ -1700,7 +1699,7 @@ def scope_change(state, text):
     """`scope: <text>` after its confirm card (7.5): the grant ends, the approved spec
     is re-opened, the stage goes back to spec and the planner gets a delta order."""
     _require_live(state)
-    if state.get("size") == "S":
+    if not is_feature(state):
         raise Refused("a small fix has no spec; abandon it and start a feature")
     if live_orders(state):
         raise Refused("an order is running; wait for it or type stop first")
@@ -1742,9 +1741,9 @@ def stale_done(state):
 
 
 def _on_spec(state, option):
-    if option == "Park":
+    if option == PARK:
         return park(state, "operator_stop")
-    if option == "Request changes":
+    if option == REQUEST_CHANGES:
         return _change_request(state, "spec")
     approved = state["cards"]["spec"].get("artifacts") or {}
     passed = event("gate_passed", {"gate": "spec", "option": option, "approved": approved,
@@ -1757,7 +1756,7 @@ def _on_spec(state, option):
 
 
 def _on_plan(state, option):
-    if option == "Request changes":
+    if option == REQUEST_CHANGES:
         return _change_request(state, "plan")
     if option not in GRANTS or (option == "Approve and run to ship prep" and state.get("size") == "L"):
         raise Refused("%r is not a grant here" % option)
@@ -1785,13 +1784,13 @@ def _on_plan(state, option):
 
 def _on_slice(state, option):
     """6.2 slice_ready: the next slice's plan card, or ship prep after the last."""
-    if option == "Park":
+    if option == PARK:
         return park(state, "operator_stop")
-    if option == "Request changes":
+    if option == REQUEST_CHANGES:
         return _change_request(state, "slice")
     if repo_last(state):  # the repo's last slice: its ship prep (one repo at a time)
         out = [event("gate_passed", {"gate": "slice", "option": option, "stage": "ship_prep"})]
-        if option == "Approve and commit":
+        if option == APPROVE_COMMIT:
             out.append(event("commit_requested", {"repo": state["repo"]}))
         return out
     passed = event("gate_passed", {"gate": "slice", "option": option, "stage": "design"})
@@ -1800,7 +1799,7 @@ def _on_slice(state, option):
 
 def _on_ship(state, option):
     """6.2: after a one-shot grant. One-shot grants never commit by themselves."""
-    if option == "Park":
+    if option == PARK:
         return park(state, "operator_stop")
     out = [event("gate_passed", {"gate": "ship", "option": option})]
     if option == "Commit for me":

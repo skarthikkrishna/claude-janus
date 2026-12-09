@@ -112,9 +112,11 @@ def handed_back(payload):
     return last == "SubagentHandback"
 
 
-def _mine(L, tok, ev, **match):
+def _mine(events, tok, ev, **match):
+    """This order's events of one kind, from the ledger as it stood when the run began:
+    every caller asks what an earlier, interrupted run already recorded."""
     out = []
-    for e in L.events():
+    for e in events:
         if e["ev"] == ev and e["data"].get("token") == tok and \
                 all(e["data"].get(k) == v for k, v in match.items()):
             out.append(e["data"])
@@ -160,8 +162,8 @@ def spend(home, payload, role, state, tok):
 
 def run(environ, home, L, tok, payload):
     """Run (or resume) the pipeline for `tok`. Returns a Decision for SubagentStop."""
-    st = L.view().state
-    blocks = len(_mine(L, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
+    st, seen = L.view().state, L.events()
+    blocks = len(_mine(seen, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
         or (1 if handed_back(payload) else 0)  # live P5-09: a handed-back agent cannot continue
 
     def block_or(step, text, give_up):
@@ -178,7 +180,7 @@ def run(environ, home, L, tok, payload):
         return Decision()
 
     # 1. spend
-    if not _mine(L, tok, "usage_recorded"):
+    if not _mine(seen, tok, "usage_recorded"):
         u = spend(home, payload, "builder", st, tok)
         L.transact(lambda s: ledger.event("usage_recorded", dict(u, token=tok, role="builder")))
 
@@ -226,7 +228,7 @@ def run(environ, home, L, tok, payload):
                                new=tuple(tasks_mod.current(home, st).get("new") or ()),
                                mode="in_place" if here else "worktree",
                                ship_record=st["ship"].get(ctx["repo"], "none"))
-    if not _mine(L, tok, "reconciled", phase="stop", tree=rec_tree):
+    if not _mine(seen, tok, "reconciled", phase="stop", tree=rec_tree):
         L.transact(lambda s: ledger.event("reconciled", {
             "token": tok, "phase": "stop", "tree": rec_tree, "full": now["tree"],
             "foreign": foreign,
@@ -244,7 +246,7 @@ def run(environ, home, L, tok, payload):
         return finish(lambda s: machine.order_done(s, tok, status=status, note=note or ""))
 
     # 14: the task's real exported-surface change, against what the plan card acknowledged
-    if machine.is_feature(st) and not _mine(L, tok, "obligation_checked", tree=rec_tree):
+    if machine.is_feature(st) and not _mine(seen, tok, "obligation_checked", tree=rec_tree):
         armed = obligation_check(home, L, st, tok, ctx, base["tree"], diff, rec_tree)
         if armed:  # once per reconciled tree: a later stop re-checks its edits
             return finish(lambda s: machine.order_parked(s, tok, "obligation_armed", armed))
@@ -283,7 +285,7 @@ def run(environ, home, L, tok, payload):
     after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
     if here:
         full_after, after = after, inplace.snapshot(home, st, ctx)
-    if not _mine(L, tok, "reconciled", phase="after_checks"):
+    if not _mine(seen, tok, "reconciled", phase="after_checks"):
         added = [p for s_, p in gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"],
                                                 now["tree"], after) if s_ == "A"] \
             if after != now["tree"] and not here else []
@@ -434,8 +436,8 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
 
 def role_run(environ, home, L, tok, payload, role):
     """Spend, status, ingest, advance for a planner, reviewer, judge or cartographer."""
-    st = L.view().state
-    blocks = len(_mine(L, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
+    st, seen = L.view().state, L.events()
+    blocks = len(_mine(seen, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
         or (1 if handed_back(payload) else 0)  # live P5-09: a handed-back agent cannot continue
     draft = orders.draft_dir(home, tok)
 
@@ -453,7 +455,7 @@ def role_run(environ, home, L, tok, payload, role):
         L.transact(lambda s: ledger.event("stop_blocked", {"token": tok, "step": step}))
         return Decision.block(text[:600])
 
-    if not _mine(L, tok, "usage_recorded"):
+    if not _mine(seen, tok, "usage_recorded"):
         u = spend(home, payload, role, st, tok)
         L.transact(lambda s: ledger.event("usage_recorded", dict(u, token=tok, role=role)))
     if fences.turns(home, tok) > fences.TURN_CAPS[role]:
@@ -471,7 +473,7 @@ def role_run(environ, home, L, tok, payload, role):
         if problems:
             return block_or("ingest", "janus: your draft is not valid; fix it, then stop:\n- "
                             + "\n- ".join(problems))
-        if not _mine(L, tok, "artifact_ingested"):
+        if not _mine(seen, tok, "artifact_ingested"):
             fp = home.feature(st["slug"])
             kdir = home.knowledge(order.get("repo") or st["repo"]) if kind == "knowledge" else None
             data = drafts.ingest(kind, files, feature_dir=fp.dir, knowledge_dir=kdir)
