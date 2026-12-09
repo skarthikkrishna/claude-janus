@@ -47,7 +47,7 @@ PARKS = {
     "check_failed": _park(RETRY_NOTE, "I fixed it", build=True, stop=True, commit=True),
     "check_hung": _park("Re-run", "Raise the time box", build=True, stop=True),
     "test_defect": _park("Unlock the named tests for this task", RETRY_NOTE, build=True),
-    "needs_decision": _park(RETRY_NOTE, build=True),
+    "needs_decision": _park(RETRY_NOTE, build=True, planner=REPLAN),
     "needs_context": _park(RETRY_NOTE, build=True, planner=ADD_POINTERS),
     "turn_cap": _park("Retry", build=True, planner=SPLIT_TASK),
     "wrong_output": _park("Retry", build=True),

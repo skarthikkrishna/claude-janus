@@ -358,8 +358,8 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
                                               lines=lines))
     if status in ("needs_decision", "needs_context"):
         after = _after(state, done)
-        if after["needs"] >= MAX_NEEDS:
-            return [done] + park(after, "resize")
+        if after["needs"] >= MAX_NEEDS:  # a feature's task asks again: the note, with Replan
+            return [done] + (park(after, status, {"text": note[:600]}) if is_feature(after) else park(after, "resize"))
         if status == "needs_decision":  # 10: a small reviewer order makes it one item
             return [done] + _decision_order(after, note)
         return [done] + park(after, status, {"text": note[:600]} if note else None)

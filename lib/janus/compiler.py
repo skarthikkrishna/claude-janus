@@ -23,6 +23,10 @@ class CompileError(Exception):
     pass
 
 
+RATCHET_NOTE = (" (a ratchet: it passes when your change adds no finding; what it found before "
+                "your change does not count, so leave that alone)")
+
+
 def family_of(model):
     m = (model or "").lower()
     for fam in ("haiku", "sonnet", "opus"):
@@ -127,7 +131,8 @@ def compile_order(spec):
     if stale:
         head.append("RULES LEFT OUT (stale): {}".format(", ".join(stale)))
     if spec.get("checks"):
-        done = "; ".join("{} runs `{}`".format(c["id"], " ".join(c["argv"])) for c in spec["checks"])
+        done = "; ".join("{} runs `{}`{}".format(c["id"], " ".join(c["argv"]), RATCHET_NOTE if c.get("ratchet") else "")
+                         for c in spec["checks"])
         tail = [f"DONE WHEN: these checks pass (the hook runs them when you stop): {done}"]
     else:
         tail = ["DONE WHEN: %s" % (spec.get("done_when")

@@ -50,6 +50,14 @@ class Golden(unittest.TestCase):
             compiler.compile_order(builder_spec(uses=["x" * 60] * 40))
         self.assertIn("over the 1750 share", str(e.exception))
 
+    def test_a_ratchet_says_only_what_the_change_adds_counts(self):
+        """Live gates run: a builder read `lint` as "must exit 0" and asked to clear old findings."""
+        text = compiler.compile_order(builder_spec(checks=[
+            {"id": "unit", "argv": ["python3", "-m", "unittest"]},
+            {"id": "lint", "argv": ["python3", "tools/lint.py"], "ratchet": True}]))
+        self.assertIn("unit runs `python3 -m unittest`; lint runs `python3 tools/lint.py`"
+                      + compiler.RATCHET_NOTE, text)
+
     def test_judge(self):
         spec = builder_spec(role="judge", attempt=1, previous=None, rules=[], code=[], checks=[],
                             do="Judge t04's diff against R3. Out of scope: src/other.py (t05).",

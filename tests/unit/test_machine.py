@@ -819,6 +819,22 @@ class Grants(unittest.TestCase):
                 s.answer("Approve and run this slice", tid="tuQ")
                 self.assertEqual(s.state["task"]["id"], "t01a")
 
+    def test_a_feature_task_that_asks_twice_parks_with_its_note_and_replan(self):
+        """Live gates run: on a feature, needs_* twice is not "bigger than a small fix"."""
+        s = self.build()
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.order_done, tok, status="needs_context", note="where is the config?")
+        s.answer("Retry with a note")
+        s.do(machine.stage_note, "look in src/")
+        tok = s.state["authorised"]
+        s.do(machine.release_order, tok, "ag")
+        s.do(machine.order_done, tok, status="needs_context", note="app/main.py is outside my task")
+        card = s.state["cards"]["park"]
+        self.assertEqual((s.state["park"]["reason"], card["detail"].get("text")),
+                         ("needs_context", "app/main.py is outside my task"))
+        self.assertIn("Add pointers", card["labels"])                      # the planner's option
+
     def test_close_runs_at_most_twice_per_slice(self):
         """15: two closes may send work back to design; after the second
         redesign is built the slice card shows what is still open instead of a third."""

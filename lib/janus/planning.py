@@ -35,7 +35,9 @@ SPEC_SHAPE = ("spec.md: a `# <title>` line, two or three sentences on why, then 
               "each requirement, at least one example of it being met, on its own line: `Observe: "
               "<a command, or a step in the running app, and what it shows>`, or `By eye: <what "
               "to look at>` where no command can show it. Last, `## Out of scope` with what is "
-              "left out, one per line (`- none` if nothing)")
+              "left out, one per line (`- none` if nothing). Requirements are what the operator "
+              "asked for, in their words: do not add others, such as clearing findings the repo's "
+              "linters already report (those tools judge only what a change adds)")
 DESIGN_SHAPE = (
     "design.md: the approach in prose, citing existing code as path:line ranges. "
     "delta.json, written FIRST: what this feature changes in the ownership map shown below, a "

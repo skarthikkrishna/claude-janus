@@ -70,7 +70,7 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
             "attempt": t["attempt"], "worktree": worktree, "draft": draft_dir(home, tok),
             "owns": tasks_mod.owned(task), "new": task.get("new") or [],
             "do": _task_do(task) if task.get("title") else state.get("text"), "previous": prev,
-            "checks": [{"id": c["id"], "argv": checks.display_argv(c)} for c in want],
+            "checks": [dict(id=c["id"], argv=checks.display_argv(c), ratchet=c.get("ratchet")) for c in want],
             "code": [], "rules": [],
             "cpt": compiler.chars_per_token(model or "haiku", profile)}
     if profile is None:  # captured at the first spawn that resolves to the role's model
