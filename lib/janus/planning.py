@@ -11,8 +11,8 @@ released order in this feature can run them.
 """
 import re
 
-from janus import checks, compiler, gitx, graph, machine, provision, pushback, session, tokens, \
-    workspace
+from janus import checks, compiler, fences, gitx, graph, machine, provision, pushback, session, \
+    tokens, workspace
 from janus.drafts import SPEC_CAPS
 from janus.hook.decision import Decision
 
@@ -291,9 +291,8 @@ def _reader(payload, ctx, args, usage):
         return None, Decision.deny("janus: usage %s." % usage)
     home = session.home_of(lease, ctx.environ)
     st = machine.feature_ledger(home, lease["feature"]).view().state
-    held = [t for t, o in st["orders"].items() if o["status"] == "released"
-            and o.get("agent") == payload["agent_id"]]
-    if not held or tokens.role_of(held[0]) not in ("planner", "reviewer", "cartographer"):
+    held = fences.held_order(st, payload["agent_id"])
+    if not held or tokens.role_of(held) not in ("planner", "reviewer", "cartographer"):
         return None, Decision.deny("janus: only a planner or reviewer holding an order runs this.")
     try:
         checkout, commit = base_commit(home, st, args[0])

@@ -6,7 +6,8 @@ same request and is fresh. A hook that did not run leaves nothing fresh to print
 import re
 import time
 
-from janus import orders, paths, planning, prepare, recover, ship, store
+from janus import machine, orders, paths, planning, prepare, recover, session, ship, store
+from janus.hook.decision import Decision
 
 VERBS = ("order", "prepare", "commit", "ship", "clean", "recover", "restore", "grep", "show")
 # One `janus` command line and nothing else: literal spaces only (no tab, CR or
@@ -38,6 +39,20 @@ def _builtin():
 
 def handler_for(verb):
     return HANDLERS.get(verb) or _builtin().get(verb)
+
+
+def open_main(payload, ctx, args, verb, usage, nargs):
+    """What every main-session request verb checks first: the caller is the main
+    session, it is bound to a feature, and the feature is the verb's first argument.
+    Returns (lease, state home, ledger), or the Decision that denies the call."""
+    if payload.get("agent_id"):
+        return Decision.deny("janus: only the main session runs `janus %s`." % verb)
+    sid = payload.get("session_id")
+    lease = session.read_lease(ctx.plugin_data, sid)
+    if not lease or not lease.get("feature") or len(args) != nargs or args[0] != lease["feature"]:
+        return Decision.deny("janus: usage `janus %s %s`." % (verb, usage))
+    home = session.home_of(lease, ctx.environ)
+    return lease, home, machine.feature_ledger(home, lease["feature"], session=sid)
 
 
 def parse(command):

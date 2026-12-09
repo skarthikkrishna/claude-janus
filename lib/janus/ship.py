@@ -40,7 +40,7 @@ import shutil
 import textwrap
 
 from janus import checks, fetch, fresh, gitx, inplace, ledger, machine, profiles, provision, \
-    render, session, stop, store, tokens, workspace
+    render, requests, session, stop, store, tokens, workspace
 from janus.hook.decision import Decision
 
 COMMIT_TIMEOUT_S = 300   # 17.4: a first pre-commit run installs its environments
@@ -271,18 +271,6 @@ def _with_eval(home, L, text):
 
 # --- request verbs: shared -------------------------------------------------------------
 
-def _open(payload, ctx, args, verb, usage, nargs):
-    if payload.get("agent_id"):
-        return Decision.deny("janus: only the main session runs `janus %s`." % verb)
-    sid = payload.get("session_id")
-    lease = session.read_lease(ctx.plugin_data, sid)
-    if not lease or not lease.get("feature") or len(args) != nargs or args[0] != lease["feature"]:
-        return Decision.deny("janus: usage `janus %s %s`." % (verb, usage))
-    home = session.home_of(lease, ctx.environ)
-    L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
-    return lease, home, L
-
-
 def _out(L, head, lines=()):
     st = L.view().state
     park = " (parked: %s)" % st["park"]["reason"] if st["park"] else ""
@@ -402,7 +390,7 @@ def commit_timeout(home, repo):
 
 def commit_request(payload, ctx, args):
     """requests HANDLERS['commit']: `janus commit <feature> <repo>` (17.4)."""
-    got = _open(payload, ctx, args, "commit", "<bound feature> <repo>", 2)
+    got = requests.open_main(payload, ctx, args, "commit", "<bound feature> <repo>", 2)
     if isinstance(got, Decision):
         return got, ""
     lease, home, L = got
@@ -656,7 +644,7 @@ def detect(environ, lease, sid):
 
 def ship_request(payload, ctx, args):
     """requests HANDLERS['ship']: the message and the commands to commit by hand."""
-    got = _open(payload, ctx, args, "ship", "<bound feature>", 1)
+    got = requests.open_main(payload, ctx, args, "ship", "<bound feature>", 1)
     if isinstance(got, Decision):
         return got, ""
     lease, home, L = got
@@ -685,7 +673,7 @@ def ship_request(payload, ctx, args):
 def clean_request(payload, ctx, args):
     """requests HANDLERS['clean']. Every step is idempotent, and the ledger says what
     is left, so a run killed half way is finished by the next one."""
-    got = _open(payload, ctx, args, "clean", "<bound feature>", 1)
+    got = requests.open_main(payload, ctx, args, "clean", "<bound feature>", 1)
     if isinstance(got, Decision):
         return got, ""
     lease, home, L = got

@@ -17,7 +17,7 @@ The card's answer is only recorded in PostToolUse; the work runs on the next
 import json
 import shutil
 
-from janus import doctor, fresh, gitx, inplace, ledger, machine, session, stop
+from janus import doctor, fresh, gitx, inplace, ledger, machine, requests, session, stop
 from janus.hook.decision import Decision
 
 FINISH, ROLLBACK, NOT_NOW = "Finish the stop pipeline", "Roll back and retry", "Not now"
@@ -60,14 +60,10 @@ def _finish_offered(home, L, state, tok):
 
 def request(payload, ctx, args):
     """requests.HANDLERS['recover']."""
-    lease = session.read_lease(ctx.plugin_data, payload.get("session_id"))
-    if payload.get("agent_id"):
-        return Decision.deny("janus: only the main session runs `janus recover`."), ""
-    if not lease or not lease.get("feature") or args != [lease["feature"]]:
-        return Decision.deny("janus: usage `janus recover <bound feature>`."), ""
-    home = session.home_of(lease, ctx.environ)
-    L = machine.feature_ledger(home, lease["feature"],
-                      session=payload.get("session_id"))
+    got = requests.open_main(payload, ctx, args, "recover", "<bound feature>", 1)
+    if isinstance(got, Decision):
+        return got, ""
+    lease, home, L = got
     st = L.view().state
     live = machine.live_orders(st)
     pending = st["authorised"] and st["orders"][st["authorised"]]["status"] == "authorised"
@@ -238,14 +234,10 @@ def restore_request(payload, ctx, args):
     """Raises a confirm card naming the paths that differ between rollback point
     `<point>` (a tree id or its prefix) and the work tree now; once `Restore` is
     answered, the next `janus restore` puts those paths back as they were."""
-    lease = session.read_lease(ctx.plugin_data, payload.get("session_id"))
-    if payload.get("agent_id"):
-        return Decision.deny("janus: only the main session runs `janus restore`."), ""
-    if not lease or not lease.get("feature") or len(args) != 2 or args[0] != lease["feature"]:
-        return Decision.deny("janus: usage `janus restore <bound feature> <rollback point>`."), ""
-    home = session.home_of(lease, ctx.environ)
-    L = machine.feature_ledger(home, lease["feature"],
-                      session=payload.get("session_id"))
+    got = requests.open_main(payload, ctx, args, "restore", "<bound feature> <rollback point>", 2)
+    if isinstance(got, Decision):
+        return got, ""
+    lease, home, L = got
     st = L.view().state
     if machine.live_orders(st):
         return Decision.deny("janus: an order is live; wait for the agent."), ""
