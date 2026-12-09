@@ -13,9 +13,12 @@ import builtins
 import keyword
 import os
 import re
+import subprocess
 import symtable
 import tokenize
 import unittest
+
+from janus import definitions, owners
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LIB = os.path.join(ROOT, "lib", "janus")
@@ -41,9 +44,16 @@ MAX_FUNCTION_LINES = {"fold.py:apply": 305, "ship.py:_commit": 138, "stop.py:run
 # (module, name) pairs that are called from outside lib/, hooks/, bin/ and workflows/
 ENTRY_POINTS = {
     ("lib/janus/profiles.py", "record_calibration"),  # tests/calibration/harness.py
+    # the dogfood check below (Ownership) is their first caller; Phase G wires them into
+    # the plugin stage by stage, and each entry goes when lib/ calls the name
+    ("lib/janus/owners.py", "validate"), ("lib/janus/owners.py", "Tree"),
+    ("lib/janus/owners.py", "owner_of"),
+    ("lib/janus/definitions.py", "extract"), ("lib/janus/definitions.py", "added"),
 }
 # modules that are started, not imported
 STARTED = {"__main__.py", "__init__.py", "cli.py", "fetch.py"}
+# modules only this test imports so far (the same Phase G note); empty when G2 lands
+NOT_YET_WIRED = {"owners.py", "definitions.py"}
 
 
 def modules():
@@ -200,7 +210,7 @@ class Rules(unittest.TestCase):
         bad = []
         for p in sources:
             name = os.path.basename(p)[:-3]
-            if os.path.basename(p) in STARTED:
+            if os.path.basename(p) in STARTED | NOT_YET_WIRED:
                 continue
             others = "\n".join(s for q, s in sources.items() if q != p)
             if not re.search(rf"\bimport [^\n]*\b{name}\b|\bfrom janus(\.\w+)*\.{name} import\b", others):
@@ -238,6 +248,108 @@ class Owners(unittest.TestCase):
 
     def test_git_processes_only_in_gitx(self):
         self.assertEqual(outside("gitx.py", r'\["git"|\("git"|"git",'), [])
+
+
+
+# --- janus's own ownership map (spec 23.1, docs/v2/modules.md) ---------------------------
+
+MAP = os.path.join(ROOT, "docs", "v2", "modules.md")
+MAPPED = ("lib", "hooks", "bin", "workflows", "agents", "skills")
+# the rows the map had on the day it became machine-readable; any other row says why
+ORIGINAL = frozenset("""state-paths platform durable-files git transcripts order-tokens ledger
+fold machine parks cards render workspace session request-verbs typed-verbs intake provision
+in-place fences orders stop-pipeline reconcile checks recover ship prepare fetch graph fresh
+knowledge-cards compat pushback planning judge spend conductor footprint doctor hygiene-scan
+hooks cli roles data-tables""".split())
+
+
+def ticks(cell):
+    return re.findall(r"`([^`]+)`", cell)
+
+
+def read_map():
+    """(rows, base commit, owners a change in progress may add definitions to)."""
+    rows, base, allowed = [], None, set()
+    with open(MAP, encoding="utf-8") as f:
+        for line in f:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if line.startswith("Base:"):
+                base = ticks(line)[0]
+            elif line.startswith("| `") and len(cells) == 5:
+                rows.append({"concept": ticks(cells[0])[0], "paths": ticks(cells[1]),
+                             "does": cells[2], "surface": ticks(cells[3]), "reason": cells[4]})
+            elif line.startswith("| ") and base and len(cells) == 2:
+                allowed |= set(ticks(cells[1]))
+    return rows, base, allowed
+
+
+def mapped_files():
+    out = []
+    for top in MAPPED:
+        for d, dirs, fs in os.walk(os.path.join(ROOT, top)):
+            dirs[:] = [x for x in dirs if x != "__pycache__"]
+            out += [rel(os.path.join(d, f)) for f in fs]
+    return sorted(out)
+
+
+def git(*args):
+    r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
+    return r.stdout if r.returncode == 0 else None
+
+
+class Ownership(unittest.TestCase):
+    """Janus held to its own map: the rule Phase G introduces, applied to Phase G."""
+
+    def test_the_map_is_valid(self):
+        rows, base, _ = read_map()
+        self.assertGreater(len(rows), 40)
+        self.assertEqual(owners.validate(rows), [])
+        self.assertTrue(base, "modules.md names no base commit")
+
+    def test_every_file_has_an_owner(self):
+        tree = owners.Tree(read_map()[0])
+        self.assertEqual([p for p in mapped_files() if tree.owner_of(p) is None], [])
+
+    def test_surface_names_are_defined_in_their_owner(self):
+        rows, bad = read_map()[0], []
+        tree = owners.Tree(rows)
+        defined = {}
+        for p in mapped_files():
+            if p.endswith(".py"):
+                with open(os.path.join(ROOT, p), encoding="utf-8") as f:
+                    found, _ = definitions.extract(p, f.read())
+                defined.setdefault(tree.owner_of(p), set()).update(d["name"] for d in found)
+        for r in rows:
+            bad += [f"{r['concept']}: {n}" for n in r["surface"]
+                    if n not in defined.get(r["concept"], ())]
+        self.assertEqual(bad, [])
+
+    def test_a_new_owner_says_why(self):
+        self.assertEqual([r["concept"] for r in read_map()[0]
+                          if r["concept"] not in ORIGINAL and not r["reason"]], [])
+
+    def test_new_definitions_land_only_in_the_owners_a_change_named(self):
+        """Since the base commit, a top-level function or class may be added only to an
+        owner the "Changes in progress" table names. Skipped where the base commit is
+        not in reach (an export, a shallow clone)."""
+        rows, base, allowed = read_map()
+        if git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}") is None:
+            self.skipTest(f"base commit {base} is not in this repository")
+        self.assertEqual(allowed - {r["concept"] for r in rows}, set())
+        tree, bad = owners.Tree(rows), []
+        changed = (git("diff", "--name-only", base, "--", "lib") or "").split() + \
+            (git("ls-files", "--others", "--exclude-standard", "lib") or "").split()
+        for p in sorted(set(changed)):
+            if not p.endswith(".py") or not os.path.exists(os.path.join(ROOT, p)):
+                continue
+            with open(os.path.join(ROOT, p), encoding="utf-8") as f:
+                now, _ = definitions.extract(p, f.read())
+            old = git("show", f"{base}:{p}")
+            before = definitions.extract(p, old)[0] if old is not None else None
+            names = definitions.added(before, now)
+            if names and tree.owner_of(p) not in allowed:
+                bad.append("{} ({}): {}".format(p, tree.owner_of(p), ", ".join(names)))
+        self.assertEqual(bad, [], "name the owner in modules.md, Changes in progress, first")
 
 
 class Ratchets(unittest.TestCase):
