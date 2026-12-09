@@ -228,3 +228,52 @@ class LiveRunFixes(Base):
         self.assertEqual(cards._diff_artifacts(self.env, self.home, st)["tree"], before["tree"])
         (self.c / "src" / "app.py").write_text("def greet():\n    return 'edited'\n")
         self.assertNotEqual(cards._diff_artifacts(self.env, self.home, st)["tree"], before["tree"])
+
+
+MODEL_Q = {"questions": [{"question": "Go ahead?", "header": "Go", "multiSelect": False,
+                          "options": [{"label": "Yes", "description": "y"},
+                                      {"label": "No", "description": "n"}]}]}
+
+
+class MineAtCommit(Base):
+    """6.3: in place, a path the operator edited after the checks ran can be declared
+    theirs on the changed_since_evaluation card. It leaves the change, the rest is
+    checked again, and the commit is the operator's (17.4)."""
+
+    def card(self, option):
+        tid = self.b.tool_use_id()
+        out = self.r.feed(self.b.pre_tool("AskUserQuestion", MODEL_Q, tool_use_id=tid))
+        self.assertFalse(out.denied, out.stderr)
+        qs = out.updated_input["questions"]
+        back = {"questions": qs, "answers": {qs[0]["question"]: option}, "annotations": {}}
+        self.r.feed(self.b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
+        return [o["label"] for o in qs[0]["options"]]
+
+    def commit(self):
+        main = FakeActor(self.r, self.b)
+        pre, _ = main.bash("janus commit fix app")
+        self.assertFalse(pre.denied, pre.stderr)
+
+    def test_they_are_mine_leaves_the_paths_out_and_hands_over_the_commit(self):
+        self.go_in_place()
+        tok, _ = self.order()
+        self.agent.write(self.c / "src" / "app.py", "def greet():\n    return 'hello'\n")
+        self.agent.write(self.c / "src" / "extra.py", "X = 1\n")
+        self.assertEqual(self.stop_with(tok).exit, 0)
+        self.assertIn("Approve and commit", self.card("Approve and commit"))
+        (self.c / "src" / "extra.py").write_text("X = 2  # the operator's own edit\n")
+        self.commit()
+        st = self.st()
+        self.assertEqual(st["park"]["reason"], "changed_since_evaluation")
+        self.assertEqual(st["cards"]["park"]["detail"]["paths"], ["src/extra.py"])
+        labels = self.card("They are mine: leave them out")
+        self.assertEqual(labels, ["Re-run checks on it", "Restore the evaluated tree",
+                                  "They are mine: leave them out", "Abandon"])
+        self.commit()
+        st = self.st()
+        self.assertEqual(inplace.excluded(self.home, st), ["src/extra.py"])
+        self.assertEqual([r[0] for r in st["evaluated"]["diff"]], ["src/app.py"])  # checked again
+        self.assertEqual(st["park"]["reason"], "commit_failed")                   # the commit is theirs
+        self.assertIn("src/extra.py stay yours", st["cards"]["park"]["detail"]["text"])
+        self.assertEqual(gitx.staged_changes(self.c), [])
+        self.assertEqual((self.c / "src" / "extra.py").read_text(), "X = 2  # the operator's own edit\n")

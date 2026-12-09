@@ -496,8 +496,9 @@ def park_labels(reason, detail=None):
     labels = row["labels"] + (ABANDON,) if row["labels"] else LABELS["park"]
     if row["build"] and (detail or {}).get("stage", "build") != "build":
         labels = LABELS["park"]  # their options act on a builder's work; elsewhere, Resume
-    elif row["planner"] and (detail or {}).get("feature"):
-        labels = labels[:-1] + (row["planner"], ABANDON)
+    else:  # options that exist only on the feature path, or only in place
+        more = tuple(l for flag, l in row["extra"].items() if l and (detail or {}).get(flag))
+        labels = labels[:-1] + more + (ABANDON,) if more else labels
     if reason == "env_blocked" and (detail or {}).get("stage") == "build":
         # a builder that reports its environment blocked may only lack a fact the
         # operator can give (live P6-07)
@@ -1157,8 +1158,8 @@ def park(state, reason, detail=None):
     if state["park"] is not None:
         raise Refused("already parked (%s)" % state["park"]["reason"])
     detail = dict(detail or {}, reason=reason, stage=state["stage"])
-    if is_feature(state):
-        detail["feature"] = True
+    detail.update({k: True for k, on in (("feature", is_feature(state)),
+                                         ("in_place", state.get("mode") == "in_place")) if on})
     ended = [event("grant_ended", {"reason": reason, "kind": state["grant"]["kind"],
                                    "id": state["grant"].get("id")})] if state.get("grant") else []
     return ended + [event("parked", {"reason": reason})] + \

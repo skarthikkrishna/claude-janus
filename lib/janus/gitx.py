@@ -366,3 +366,28 @@ def fingerprint(checkout):
             "index": hashlib.sha256(idx.encode("utf-8", "surrogateescape")).hexdigest(),
             "status": hashlib.sha256(st.encode("utf-8", "surrogateescape")).hexdigest(),
             "status_paths": sorted({e[3:] for e in st.split("\0") if len(e) > 3})}
+
+
+def drop_registration(checkout, wt):
+    """The work tree directory is gone but the checkout still lists it: remove that
+    one registration (what `git worktree prune` would do for it, and only for it)."""
+    common = common_dir(checkout)
+    reg = os.path.join(common, "worktrees")
+    try:
+        names = os.listdir(reg)
+    except OSError:
+        return False
+    for name in names:
+        try:
+            with open(os.path.join(reg, name, "gitdir"), encoding="utf-8") as f:
+                gd = f.read().strip()
+        except OSError:
+            continue
+        if os.path.normpath(os.path.dirname(gd)) == os.path.normpath(os.fspath(wt)):
+            shutil.rmtree(os.path.join(reg, name))
+            try:
+                os.rmdir(reg)  # leave no empty worktrees/ behind
+            except OSError:
+                pass
+            return True
+    return False

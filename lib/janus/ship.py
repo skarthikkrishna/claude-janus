@@ -473,7 +473,13 @@ def _commit(environ, home, L, st, c, remaining):
         L.transact(lambda s: ledger.event("reconciled", {"phase": "ship", "tree": ev_tree,
                                                          "how": "restored"}))
         lines.append("restored the evaluated tree (rollback point %s kept)" % point[:12])
-    elif choice == parks.RERUN:
+    mine_now = choice == parks.MINE
+    if mine_now:  # in place: the operator's edits to these paths stay theirs (11), and the
+        # change without them is checked again as RERUN would
+        named = list((st["cards"]["park"].get("detail") or {}).get("paths") or [])
+        inplace.exclude(home, st, named)
+        lines.append("left out as yours: %s" % (", ".join(named) or "nothing"))
+    if choice == parks.RERUN or mine_now:
         _need(remaining, checks_budget(home, c["repo"]), "re-running the checks")
         now = _snapshot(home, st, c)
         green, text = _run_checks(environ, home, L, st, c, now)
@@ -498,6 +504,12 @@ def _commit(environ, home, L, st, c, remaining):
             return _out(L, "janus: the changed tree is over the small-fix caps; nothing committed")
         ev_tree = now
         lines.append("checks green on the changed tree; it is the evaluated tree now")
+        if mine_now:  # 17.4: janus commits only in a checkout that holds nothing but the change
+            text = ("%s stay yours and are left out of the change. janus does not commit in a "
+                    "checkout that holds your own edits: commit the change yourself (`janus ship "
+                    "%s` prints the message and the commands)." % (", ".join(named), st["slug"]))
+            _commit_failed(L, c, text[:EXCERPT])
+            return _out(L, "janus: your paths are left out; the commit is yours", lines + [text])
     # 2. the tree to commit is the evaluated tree
     now = _snapshot(home, st, c)
     if now != ev_tree:
@@ -506,7 +518,7 @@ def _commit(environ, home, L, st, c, remaining):
                                                        " …" if len(changed) > 10 else "")
         L.transact(lambda s: machine.commit_blocked(s, repo=c["repo"],
                                                     reason="changed_since_evaluation",
-                                                    detail={"text": text}))
+                                                    detail={"text": text, "paths": changed}))
         return _out(L, "janus: the work tree is not the evaluated tree; nothing committed", lines)
     floor = min(MIN_COMMIT_S, commit_timeout(home, c["repo"]))
     _need(remaining, 60 + floor + KILL_GRACE_S, "staging and the commit")
@@ -723,31 +735,6 @@ def clean_request(payload, ctx, args):
     return Decision(), _clean(ctx.environ, home, L, st, lease, sid)
 
 
-def drop_registration(checkout, wt):
-    """The work tree directory is gone but the checkout still lists it: remove that
-    one registration (what `git worktree prune` would do for it, and only for it)."""
-    common = gitx.common_dir(checkout)
-    reg = os.path.join(common, "worktrees")
-    try:
-        names = os.listdir(reg)
-    except OSError:
-        return False
-    for name in names:
-        try:
-            with open(os.path.join(reg, name, "gitdir"), encoding="utf-8") as f:
-                gd = f.read().strip()
-        except OSError:
-            continue
-        if os.path.normpath(os.path.dirname(gd)) == os.path.normpath(os.fspath(wt)):
-            shutil.rmtree(os.path.join(reg, name))
-            try:
-                os.rmdir(reg)  # leave no empty worktrees/ behind
-            except OSError:
-                pass
-            return True
-    return False
-
-
 def _clean(environ, home, L, st, lease, sid):
     abandon = st["stage"] == "abandoned"
     lines, kept = [], None
@@ -799,7 +786,7 @@ def _clean_repo(home, L, st, abandon, lines):
             return None, "janus: could not remove %s: %s\nnothing removed; commit or discard " \
                          "what is there, then run `janus clean %s` again\n" % (wt, e, st["slug"])
         lines.append("removed the work tree %s" % wt)
-    elif drop_registration(c["checkout"], wt):
+    elif gitx.drop_registration(c["checkout"], wt):
         lines.append("removed the stale registration of %s" % wt)
     try:
         wt.parent.rmdir()  # wt/<slug>/, now empty

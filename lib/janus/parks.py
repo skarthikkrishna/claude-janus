@@ -11,11 +11,13 @@ ACK_WIDER = "Acknowledge the wider change"
 RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
 RAISE_CAP = "Raise the cap for this change"
 ADD_POINTERS, SPLIT_TASK = "Add pointers", "Split the task"
+MINE = "They are mine: leave them out"
 
 
-def _park(*labels, build=False, stop=False, commit=False, ship=False, planner=None):
+def _park(*labels, build=False, stop=False, commit=False, ship=False, planner=None,
+          in_place=None):
     return {"labels": labels, "build": build, "stop": stop, "commit": commit, "ship": ship,
-            "planner": planner}
+            "extra": {"feature": planner, "in_place": in_place}}
 
 
 # Every park reason (6.3), one row each: its options, then who is concerned.
@@ -27,6 +29,7 @@ def _park(*labels, build=False, stop=False, commit=False, ship=False, planner=No
 # - ship: a commit seen on the branch resolves it.
 # - planner: one more option on the feature path, where a planner exists: the task
 #   goes back to design with the reason, and returns behind a plan card.
+# - in_place: one more option when the work is in the operator's own checkout.
 PARKS = {
     "operator_stop": _park(),
     "denials": _park(),
@@ -34,7 +37,7 @@ PARKS = {
     "env_blocked": _park("Re-run setup", "Edit the recipe"),
     "resize": _park(RAISE_CAP, commit=True),
     "commit_failed": _park("Try again", "I'll commit", ship=True),
-    "changed_since_evaluation": _park(RERUN, RESTORE, commit=True, ship=True),
+    "changed_since_evaluation": _park(RERUN, RESTORE, commit=True, ship=True, in_place=MINE),
     "judge_reject": _park(RETRY_NOTE, ACCEPT_AS_IS),
     # 14: the built change breaks more exported surface than the plan card showed
     "obligation_armed": _park(ACK_WIDER, RETRY_NOTE, stop=True),
@@ -56,7 +59,7 @@ PARKS = {
     "foreign_change": _park("Re-check", "Adopt it", build=True, stop=True),
     "artifact_edited": _park("Re-open the gate with my edit", "Restore the approved version"),
     "in_place_moved": _park("Adopt the new HEAD", "Re-check", build=True, stop=True),
-    "in_place_foreign": _park("They are mine: leave them out", "Roll back those paths", build=True),
+    "in_place_foreign": _park(MINE, "Roll back those paths", build=True),
     "budget_80": _park("Continue"),
     "budget_100": _park("Re-check"),
     "conductor_drift": _park("Re-check"),
@@ -73,7 +76,7 @@ PARK_OPTIONS = {
     "Roll back the task": "recover", "Roll back to the base": "recover",
     "Re-create at the last snapshot": "recover",
     "Unlock the named tests for this task": "recover",
-    "Restore the approved version": "recover", "They are mine: leave them out": "recover",
+    "Restore the approved version": "recover", MINE: "recover",
     "Roll back those paths": "recover",
     "I fixed it": "reevaluate", "Re-run": "reevaluate",
     "Accept the paths into this task": "reevaluate", "Adopt it": "reevaluate",
