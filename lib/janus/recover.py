@@ -17,7 +17,7 @@ The card's answer is only recorded in PostToolUse; the work runs on the next
 import json
 import shutil
 
-from janus import doctor, fresh, gitx, inplace, ledger, machine, requests, session, stop
+from janus import doctor, fresh, gitx, inplace, ledger, machine, parks, requests, session, stop
 from janus.hook.decision import Decision
 
 FINISH, ROLLBACK, NOT_NOW = "Finish the stop pipeline", "Roll back and retry", "Not now"
@@ -68,8 +68,8 @@ def request(payload, ctx, args):
     live = machine.live_orders(st)
     pending = st["authorised"] and st["orders"][st["authorised"]]["status"] == "authorised"
     if not live and st["stage"] == "build" and st["park"] is None and \
-            (not st["authorised"] or (pending and st.get("park_choice") in machine.RECOVER_ACTS)) and \
-            st.get("park_choice") in machine.REEVALUATE + machine.RECOVER_ACTS:
+            (not st["authorised"] or (pending and st.get("park_choice") in parks.RECOVER_ACTS)) and \
+            st.get("park_choice") in parks.REEVALUATE + parks.RECOVER_ACTS:
         return park_option(ctx.environ, home, L, st), _summary(L)
     if not live:
         return Decision.deny("janus: no order is waiting to be recovered."), ""

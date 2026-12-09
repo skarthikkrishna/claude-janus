@@ -7,7 +7,7 @@ import random
 import tempfile
 import unittest
 
-from janus import ledger, machine, paths, tokens
+from janus import ledger, machine, parks, paths, tokens
 from janus.machine import Refused
 
 
@@ -49,9 +49,11 @@ TABLE = {
                                 "spec", "design", "slice_ready", "awaiting_external"},
     ("parked", "card:Abandon"): {"abandoned"},
     ("parked", "card:Edit the recipe"): {"setup"},
-    ("parked", "card:" + machine.RAISE_CAP): {"diff_review"},
+    ("parked", "card:" + parks.RAISE_CAP): {"diff_review"},
     ("parked", "card:Accept as is"): {"diff_review"},
     ("parked", "card:Raise the time box"): {"setup"},
+    ("parked", "card:Add pointers"): {"design"},
+    ("parked", "card:Split the task"): {"design"},
     ("build", "reevaluated"): {"diff_review", "parked", "build", "slice_ready", "ship_prep"},
     ("build", "retry_builder"): {"build"},
     ("build", "hand_edit"): {"build"},
@@ -112,7 +114,7 @@ def grant_tokens(args):
 
 def answer_cause(gate, option):
     """The TABLE cause for a card answer: every park option but Abandon resumes."""
-    if gate == "park" and option not in machine.REDIRECTS:
+    if gate == "park" and option not in parks.REDIRECTS:
         return "card:Resume"
     if gate == "challenge":
         return "card:challenge"
@@ -779,6 +781,28 @@ class Grants(unittest.TestCase):
         self.assertEqual(s.state["unresolved"], "R10: tests still say greet")
         self.assertEqual(machine.current_gate(s.state), "slice")
 
+    def test_a_task_short_of_context_can_go_back_to_the_planner(self):
+        """6.3: on the feature path needs_context offers Add pointers and turn_cap offers
+        Split the task; both send the task to a design delta behind a plan card."""
+        for status, option in (("needs_context", "Add pointers"), ("turn_cap", "Split the task")):
+            with self.subTest(status=status):
+                s = self.build()
+                tok = s.state["authorised"]
+                s.do(machine.release_order, tok, "ag")
+                s.do(machine.order_done, tok, status=status, note="where is the retry helper?")
+                self.assertEqual(s.state["cards"]["park"]["labels"][-2:], [option, "Abandon"])
+                s.answer(option, tid="tuP")
+                st = s.state
+                self.assertEqual((st["stage"], st["park"], st["task"]), ("design", None, None))
+                delta = st["orders"][st["authorised"]]
+                self.assertEqual(delta["kind"], "design_delta")
+                s.do(machine.release_order, st["authorised"], "ag2")
+                s.do(machine.role_done, st["authorised"], status="done",
+                     data={"plan": {"1": ["t01a", "t01b", "t02"], "2": ["t03"]}})
+                self.assertEqual(machine.current_gate(s.state), "plan")
+                s.answer("Approve and run this slice", tid="tuQ")
+                self.assertEqual(s.state["task"]["id"], "t01a")
+
     def test_converge_runs_at_most_twice_per_slice(self):
         """15: two converge passes may send work back to design; after the second
         redesign is built the slice card shows what is still open instead of a third."""
@@ -951,7 +975,7 @@ class PropertyTest(unittest.TestCase):
             causes = [(w * (4 if c[0] in boost else 1), c) for w, c in causes]
         elif st["authorised"] and not st["park"]:
             causes = [(w * (3 if c[0] == "release" else 1), c) for w, c in causes]
-        if st["park"] and st["park"]["reason"] in machine.SHIP_PARKS:
+        if st["park"] and st["park"]["reason"] in parks.SHIP_PARKS:
             causes = [(w * (4 if c[0] in ("commit_seen", "commit_detected") else 1), c)
                       for w, c in causes]
         if st.get("size") in ("feature", "M", "L"):  # the feature path's own causes
@@ -1134,6 +1158,26 @@ class PropertyTest(unittest.TestCase):
         step("go", machine.go)
         task()
         self.assertEqual(s.state["stage"], "slice_ready")
+
+        # 6.3: a task short of context, or out of turns, goes back to the planner
+        for status, option in (("needs_context", "Add pointers"), ("turn_cap", "Split the task")):
+            s = Sim()
+            s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app", preset="prototype")
+            role()
+            s.do(machine.show_card, "tuS")
+            step("answer", machine.answer_card, "tuS", "Approve")
+            role({"tasks": 1, "repos": 1, "plan": {"1": ["t01"]}})
+            s.do(machine.show_card, "tuT")
+            step("answer", machine.answer_card, "tuT", "Approve and run this slice")
+            s.do(lambda st: [ledger.event("base_taken", {"repo": "app", "commit": "c0",
+                                                         "mode": "worktree"})])
+            step("prepared", machine.prepared, repo="app", ok=True)
+            tok = s.state["authorised"]
+            step("release", machine.release_order, tok, "ag")
+            step("order_done", machine.order_done, tok, status=status)
+            s.do(machine.show_card, "tuU")
+            step("answer", machine.answer_card, "tuU", option)
+            self.assertEqual(s.state["stage"], "design")
 
     def check(self, seed, name, before, s, evs, seen_rows):
         st, ctx = s.state, (seed, name, [e["ev"] for e in evs])

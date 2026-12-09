@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 
 from janus import pushback, tokens
 from janus.ledger import Fold, Ledger, event
+from janus.parks import ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_EDIT, NO_OPTIONS, PARKS, \
+    RAISE_CAP, RECOVER_ACTS, REEVALUATE, RETRY_NOTE, SHIP_PARKS, SPLIT_TASK
 
 TERMINAL = ("done", "abandoned")
 S_CAPS = {"repos": 1, "files": 5, "lines": 150}  # [assumed] spec 6.1; tuned in the beta
@@ -48,80 +50,6 @@ LARGE = {"tasks": 15, "repos": 1}  # 6.2: more than 15 tasks, or more than one r
 # planner and reviewer order kinds, and the scope their tokens use (8.1): s0 for the
 # spec, s<n> for slice n's design
 SPEC_KINDS, DESIGN_KINDS = ("spec", "spec_delta"), ("design", "design_delta")
-ADOPT_EDIT, EXCLUDE_EDIT = "Adopt my edit", "Exclude it"
-RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
-ACK_WIDER = "Acknowledge the wider change"
-RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
-RAISE_CAP = "Raise the cap for this change"
-
-
-def _park(*labels, build=False, stop=False, commit=False, ship=False):
-    return {"labels": labels, "build": build, "stop": stop, "commit": commit, "ship": ship}
-
-
-# Every park reason (6.3), one row each: its options, then who is concerned.
-# - labels: the card's options. `Abandon` is always added last; a reason with no
-#   options of its own gets `Resume`. "{age}" is filled from the park's detail.
-# - build: the options act on a builder's work, so the same reason parked in another
-#   stage gets the plain `Resume`.
-# - stop: the stop pipeline may end an order on it. commit: `janus commit` may park it.
-# - ship: a commit seen on the branch resolves it.
-PARKS = {
-    "operator_stop": _park(),
-    "denials": _park(),
-    "fetch_stale": _park("Try again", "Use the base fetched {age} ago"),
-    "env_blocked": _park("Re-run setup", "Edit the recipe"),
-    "resize": _park(RAISE_CAP, commit=True),
-    "commit_failed": _park("Try again", "I'll commit", ship=True),
-    "changed_since_evaluation": _park(RERUN, RESTORE, commit=True, ship=True),
-    "judge_reject": _park(RETRY_NOTE, ACCEPT_AS_IS),
-    # 14: the built change breaks more exported surface than the plan card showed
-    "obligation_armed": _park(ACK_WIDER, RETRY_NOTE, stop=True),
-    "check_failed": _park(RETRY_NOTE, "I fixed it", build=True, stop=True, commit=True),
-    "check_hung": _park("Re-run", "Raise the time box", build=True, stop=True),
-    "test_defect": _park("Unlock the named tests for this task", RETRY_NOTE, build=True),
-    "needs_decision": _park(RETRY_NOTE, build=True),
-    "needs_context": _park(RETRY_NOTE, build=True),
-    "turn_cap": _park("Retry", build=True),
-    "wrong_output": _park("Retry", build=True),
-    "irreversible": _park("Acknowledge", "Roll back the task", build=True, stop=True),
-    "fresh_unverified": _park("Re-check"),
-    "repo_missing": _park("Re-check"),
-    "worktree_missing": _park("Re-create at the last snapshot", build=True, stop=True),
-    "default_branch": _park("Re-check", stop=True),
-    "head_moved": _park("Adopt the new HEAD", "Roll back to the base", build=True, stop=True),
-    "outside_ownership": _park(RETRY_NOTE, "Accept the paths into this task", build=True, stop=True),
-    "test_edited": _park(RETRY_NOTE, "Accept the paths into this task", build=True, stop=True),
-    "foreign_change": _park("Re-check", "Adopt it", build=True, stop=True),
-    "artifact_edited": _park("Re-open the gate with my edit", "Restore the approved version"),
-    "in_place_moved": _park("Adopt the new HEAD", "Re-check", build=True, stop=True),
-    "in_place_foreign": _park("They are mine: leave them out", "Roll back those paths", build=True),
-    "budget_80": _park("Continue"),
-    "budget_100": _park("Re-check"),
-    "conductor_drift": _park("Re-check"),
-    "answer_timeout": _park("Re-check"),
-}
-# What a park option does when it is not a plain resume of the wrapped stage:
-# redirect: leaves for another stage. recover: `janus recover` changes the work tree
-# or its inputs, then the order goes ahead or a new attempt starts. reevaluate:
-# `janus recover` re-runs the stop pipeline's checks on the work as it is.
-PARK_OPTIONS = {
-    "Abandon": "redirect", "Edit the recipe": "redirect", RAISE_CAP: "redirect",
-    ACCEPT_AS_IS: "redirect", "Raise the time box": "redirect",
-    "Roll back the task": "recover", "Roll back to the base": "recover",
-    "Re-create at the last snapshot": "recover",
-    "Unlock the named tests for this task": "recover",
-    "Restore the approved version": "recover", "They are mine: leave them out": "recover",
-    "Roll back those paths": "recover",
-    "I fixed it": "reevaluate", "Re-run": "reevaluate",
-    "Accept the paths into this task": "reevaluate", "Adopt it": "reevaluate",
-    "Acknowledge": "reevaluate", "Adopt the new HEAD": "reevaluate", "Re-check": "reevaluate",
-    ACK_WIDER: "reevaluate",
-}
-REDIRECTS, RECOVER_ACTS, REEVALUATE = (
-    tuple(o for o, k in PARK_OPTIONS.items() if k == kind)
-    for kind in ("redirect", "recover", "reevaluate"))
-SHIP_PARKS = tuple(r for r, p in PARKS.items() if p["ship"])
 CLEAN_LABELS = ("Remove the work trees", "Not now")
 # the diff card's second question when the main checkout changed during the order
 # (D9, 11 step 5): approving needs it acknowledged
@@ -343,6 +271,8 @@ def apply(state, ev):
                      awaiting_go=False)
     elif name == "go":
         state["awaiting_go"] = False
+    elif name == "task_dropped":  # back to design: the plan card decides what replaces it
+        state.update(task=None, authorised=None)
     elif name == "task_finished":
         state.setdefault("tasks_done", []).append(d["id"])
         state["task"] = None
@@ -397,7 +327,7 @@ def apply(state, ev):
     elif name == "clean_failed":
         state["clean_choice"] = None
     elif name == "task_done":
-        state["evaluated"] = {k: d.get(k) for k in ("tree", "files", "lines", "diff", "tests", "base_tree")}
+        state["evaluated"] = {k: d.get(k) for k in ("tree", "files", "lines", "diff", "tests", "base_tree", "weak_tests")}
     elif name == "tests_locked":
         lock = state.setdefault("test_lock", {}).setdefault(d["repo"], {})
         for path, blob in (d.get("paths") or {}).items():
@@ -560,10 +490,12 @@ def _issue(state, gate, *, kind=None, labels=None, detail=None):
 
 
 def park_labels(reason, detail=None):
-    row = PARKS.get(reason) or _park()
+    row = PARKS.get(reason) or NO_OPTIONS
     labels = row["labels"] + ("Abandon",) if row["labels"] else LABELS["park"]
     if row["build"] and (detail or {}).get("stage", "build") != "build":
         labels = LABELS["park"]  # their options act on a builder's work; elsewhere, Resume
+    elif row["planner"] and (detail or {}).get("feature"):
+        labels = labels[:-1] + (row["planner"], "Abandon")
     if reason == "env_blocked" and (detail or {}).get("stage") == "build":
         # a builder that reports its environment blocked may only lack a fact the
         # operator can give (live P6-07)
@@ -783,7 +715,7 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
             return [done] + park(after, "resize")
         if status == "needs_decision":  # 10: a small reviewer order makes it one item
             return [done] + _decision_order(after, note)
-        return [done] + park(after, status)
+        return [done] + park(after, status, {"text": note[:600]} if note else None)
     if status in ("test_defect", "env_blocked", "turn_cap", "wrong_output"):
         return [done] + park(state, status)
     raise Refused("unknown status %r" % status)
@@ -1221,6 +1153,8 @@ def park(state, reason, detail=None):
     if state["park"] is not None:
         raise Refused("already parked (%s)" % state["park"]["reason"])
     detail = dict(detail or {}, reason=reason, stage=state["stage"])
+    if is_feature(state):
+        detail["feature"] = True
     ended = [event("grant_ended", {"reason": reason, "kind": state["grant"]["kind"],
                                    "id": state["grant"].get("id")})] if state.get("grant") else []
     return ended + [event("parked", {"reason": reason})] + \
@@ -1434,6 +1368,17 @@ def _on_park(state, option):
                 event("value_set", {"field": "budget_ack",
                                     "value": (state["cards"]["park"].get("detail") or {}).get("month")}),
                 event("resumed", {"reason": "budget_80", "stage": stage, "option": option})]
+    if option in (ADD_POINTERS, SPLIT_TASK):  # 6.3: the planner reworks the task
+        tid = (state.get("task") or {}).get("id")
+        said = (state["cards"]["park"].get("detail") or {}).get("text") or "no note"
+        why = ("the builder of %s stopped for lack of context (%s): add the pointers it needs"
+               if option == ADD_POINTERS else
+               "the builder of %s ran out of turns (%s): split it into smaller tasks") % (tid, said)
+        out = [event("gate_passed", {"gate": "park", "option": option}),
+               event("resumed", {"reason": state["park"]["reason"], "stage": "design",
+                                 "option": option}),
+               event("task_dropped", {"id": tid})]
+        return out + _role_order(_after(state, *out), "design_delta", note=why[:1500])
     if option == ACK_WIDER:  # obligation_armed: the named files join what was acknowledged;
         # `janus recover` then re-evaluates the work as it is (REEVALUATE)
         pd = state["cards"]["park"].get("detail") or {}

@@ -48,6 +48,26 @@ class Reopens(unittest.TestCase):
         self.assertEqual(stop.locked_paths(s, "app", "t03"), ["tests/test_k.py"])
 
 
+class Tripwire(unittest.TestCase):
+    """12: a test file with fewer assertions than test functions is named, per file."""
+
+    def test_weak_tests(self):
+        import tempfile
+        from pathlib import Path
+        from janus import judge
+        with tempfile.TemporaryDirectory() as d:
+            files = {"tests/test_a.py": "def test_x():\n    pass\n\ndef test_y():\n    assert 1\n",
+                     "tests/test_b.py": "def test_x():\n    assert f() == 2\n",
+                     "t/c.test.js": "it('x', () => {})\ntest('y', () => { expect(1).toBe(1) })\n",
+                     "t/D.java": "@Test void a() { assertEquals(1, f()); }\n",
+                     "tests/data.bin": "\x00"}
+            for rel, text in files.items():
+                (Path(d) / rel).parent.mkdir(parents=True, exist_ok=True)
+                (Path(d) / rel).write_text(text)
+            self.assertEqual(judge.weak_tests(d, list(files) + ["tests/gone.py"]),
+                             ["t/c.test.js", "tests/test_a.py"])
+
+
 class Ownership(unittest.TestCase):
     """Live P5-09: a task that only creates files owns nothing else."""
 

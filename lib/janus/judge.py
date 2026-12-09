@@ -9,6 +9,7 @@
   changed lines. Otherwise it becomes a concern, which does not block.
 - `test_paths()`: tests the task added or changed, for the feature-wide lock.
 """
+import os
 import re
 import shlex
 
@@ -34,6 +35,36 @@ def test_paths(ctx, tree, rows, roots=()):
             blob = gitx.blob_in_tree(ctx["worktree"], ctx["objdir"], ctx["index"], tree, path)
             if blob:
                 out[path] = blob
+    return out
+
+
+# (file suffixes, a test function, an assertion): the tripwire of spec 12
+ASSERTIONS = (
+    ((".py",), re.compile(r"^\s*(?:async\s+)?def test_\w+", re.M),
+     re.compile(r"\bassert\b|\.assert\w+\(|pytest\.raises|\.assert_called")),
+    ((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"), re.compile(r"\b(?:it|test)\s*\(", re.M),
+     re.compile(r"\bexpect\s*\(|\bassert\s*[.(]")),
+    ((".java", ".kt"), re.compile(r"@Test\b"),
+     re.compile(r"\bassert\w*\s*\(|\bverify\s*\(|\bfail\s*\(")),
+)
+
+
+def weak_tests(worktree, paths):
+    """Test files with fewer assertions than test functions (12). A tripwire for empty
+    tests, counted per file: it reads no syntax and proves nothing about a file it
+    passes."""
+    out = []
+    for path in sorted(paths):
+        for suffixes, test, assertion in ASSERTIONS:
+            if path.endswith(suffixes):
+                try:
+                    with open(os.path.join(os.fspath(worktree), path), encoding="utf-8") as f:
+                        text = f.read()
+                except (OSError, UnicodeDecodeError):
+                    break
+                if len(assertion.findall(text)) < len(test.findall(text)):
+                    out.append(path)
+                break
     return out
 
 

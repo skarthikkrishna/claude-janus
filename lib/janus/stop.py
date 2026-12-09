@@ -303,7 +303,8 @@ def evaluated(home, ctx, base_commit, tree, note):
     tests = judge.test_paths(ctx, tree, rows, test_roots(home, ctx["repo"]))
     return {"files": len(rows), "lines": sum(a + r for _, a, r in rows),
             "evidence": {"tree": tree, "diff": rows[:50], "note": note, "tests": tests,
-                         "base_tree": base_tree}}
+                         "base_tree": base_tree,
+                         "weak_tests": judge.weak_tests(ctx["worktree"], tests)}}
 
 
 def obligation_check(home, L, st, tok, ctx, base_tree, diff, tree):

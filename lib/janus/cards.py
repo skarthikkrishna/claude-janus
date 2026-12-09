@@ -14,7 +14,7 @@ Cards before any feature (register, intake) live in the workspace ledger.
 import json
 import os
 
-from janus import checks, drafts, fresh, gitx, inplace, intake, ledger, machine, meter, \
+from janus import checks, drafts, fresh, gitx, inplace, intake, ledger, machine, meter, parks, \
     provision, recover, render, session, ship, stop, store, verbs, workspace
 from janus.hook.decision import Decision
 
@@ -65,7 +65,7 @@ def _diff_detail(environ, home, state):
     return dict({"files": [list(r) for r in (ev.get("diff") or [])], "branch": branch,
                  "message": state.get("message_first_line", ""),
                  "checkout_changed": list(state.get("checkout_changed") or []),
-                 "judge": state.get("judge"),
+                 "judge": state.get("judge"), "weak_tests": ev.get("weak_tests") or [],
                  "conductor": state.get("conductor_drift")},
                 **ship.digest_notes(home, state))
 
@@ -99,7 +99,7 @@ def _hand_edit_artifacts(environ, home, state):
 
 def _hand_edit_answered(environ, home, lease, state, option, answers):
     """Exclude: rollback point, then the work tree goes back to the last snapshot (11)."""
-    if option != machine.EXCLUDE_EDIT:
+    if option != parks.EXCLUDE_EDIT:
         return
     d = state["cards"]["hand_edit"].get("detail") or {}
     ctx = stop.repo_context(home, state)
@@ -331,6 +331,8 @@ def _diff_card(d, state, labels):
         text = "Judge: approve.\n" + text
     if d.get("conductor"):
         text = "Conductor differs: %s\n%s" % (d["conductor"], text)
+    if d.get("weak_tests"):
+        text = "%s\n%s" % (render.weak_tests_line(d["weak_tests"]), text)
     qs = [_ask("Diff", text + "\nApprove this change?", labels, d)]
     changed = d.get("checkout_changed")
     if changed:  # D9: acknowledged on this card

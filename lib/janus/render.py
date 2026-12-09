@@ -133,6 +133,11 @@ def digest_park(reason, stage, detail=""):
 
 # --- the eval card (plan 4.10, spec 11.5, 17.4, 17.5) ------------------------------
 
+def weak_tests_line(paths):
+    return "Tripwire: fewer assertions than tests in %s%s" % (
+        ", ".join(paths[:3]), " +%d more" % (len(paths) - 3) if len(paths) > 3 else "")
+
+
 def eval_card(d):
     """Text the CLI prints for the operator when a change lands (`janus commit` at
     done, and `janus card <feature>` afterwards): what landed, what is now testable
@@ -172,6 +177,8 @@ def eval_card(d):
             ", ".join(ch[:8]), " …" if len(ch) > 8 else ""))
     if d.get("uncalibrated"):
         lines.append("Uncalibrated: %s" % ", ".join(d["uncalibrated"]))
+    if d.get("weak_tests"):
+        lines.append(weak_tests_line(d["weak_tests"]))
     if wt and not d.get("cleaned"):
         lines.append("While the work tree exists, %s cannot be checked out in your main "
                      "checkout; `janus clean %s` removes it (the branch stays)." % (

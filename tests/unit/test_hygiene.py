@@ -24,7 +24,7 @@ MAX_CLONES = 33
 CLONE_TOKENS = 50             # shorter runs are too often coincidence (a dict literal, a call)
 # Per-module line caps. A module not named gets the default. The two named ones are
 # the largest by far; their caps are their sizes on the day this test was written.
-MAX_LINES = {"machine.py": 1930, "ship.py": 935}
+MAX_LINES = {"machine.py": 1885, "ship.py": 935}
 DEFAULT_MAX_LINES = 700
 
 # (module, name) pairs that are called from outside lib/, hooks/, bin/ and workflows/

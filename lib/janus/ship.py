@@ -39,8 +39,8 @@ import shlex
 import shutil
 import textwrap
 
-from janus import checks, fetch, fresh, gitx, inplace, ledger, machine, profiles, provision, \
-    render, requests, session, stop, store, tokens, workspace
+from janus import checks, fetch, fresh, gitx, inplace, ledger, machine, parks, profiles, \
+    provision, render, requests, session, stop, store, tokens, workspace
 from janus.hook.decision import Decision
 
 COMMIT_TIMEOUT_S = 300   # 17.4: a first pre-commit run installs its environments
@@ -245,6 +245,7 @@ def eval_text(home, st):
             "remote": c["remotes"][0] if c["remotes"] else None,
             "checkout_changed": list(st.get("checkout_changed") or []),
             "uncalibrated": _uncalibrated(home, st),
+            "weak_tests": (st.get("evaluated") or {}).get("weak_tests") or [],
             "cleaned": bool(st.get("cleaned")) or not (wt / ".git").exists()})
     except Exception:
         return ""
@@ -462,7 +463,7 @@ def _commit(environ, home, L, st, c, remaining):
         return _out(L, "janus: the commit message is not the one the diff card showed; the diff "
                     "card is issued again, nothing committed")
     choice = st.get("park_choice")
-    if choice == machine.RESTORE:  # the changed_since_evaluation card's answer
+    if choice == parks.RESTORE:  # the changed_since_evaluation card's answer
         point = _snapshot(home, st, c)
         L.transact(lambda s: ledger.event("rollback_point", {"repo": c["repo"], "tree": point,
                                                              "why": "restore the evaluated tree"}))
@@ -473,7 +474,7 @@ def _commit(environ, home, L, st, c, remaining):
         L.transact(lambda s: ledger.event("reconciled", {"phase": "ship", "tree": ev_tree,
                                                          "how": "restored"}))
         lines.append("restored the evaluated tree (rollback point %s kept)" % point[:12])
-    elif choice == machine.RERUN:
+    elif choice == parks.RERUN:
         _need(remaining, checks_budget(home, c["repo"]), "re-running the checks")
         now = _snapshot(home, st, c)
         green, text = _run_checks(environ, home, L, st, c, now)
@@ -615,7 +616,7 @@ def detect(environ, lease, sid):
     st = L.view().state
     if st["feature"] is None or st["stage"] != "ship_prep":
         return None
-    if st["park"] and st["park"]["reason"] not in machine.SHIP_PARKS:
+    if st["park"] and st["park"]["reason"] not in parks.SHIP_PARKS:
         return None
     try:
         c = stop.repo_context(home, st)
