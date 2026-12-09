@@ -36,14 +36,13 @@ class TwelveTasks(TwoSlices):
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
         self.role("cartographer", {"style.md": f"- returns strings [src/app.py@{blob[:12]}]\n", "owners.json": APP_MAP})
         tasks = [{"id": f"t{i:02d}", "slice": 1 if i <= 6 else 2, "title": f"greeting {i}",
-                  "requirement_ids": ["R1" if i <= 6 else "R2"], "owns": [], "new": [f"src/g{i:02d}.py"], "checks": ["test"]}
+                  "requirement_ids": ["R1" if i <= 6 else "R2"], "owner": "App", "new": [f"src/g{i:02d}.py"], "checks": ["test"]}
                  for i in range(1, 13)]
-        self.role("planner", {"design.md": "Twelve files.\n",
+        self.role("planner", {"design.md": "Twelve files.\n", "delta.json": "[]",
                               "slices.json": json.dumps([{"n": 1, "repo": "app", "title": "a"},
                                                          {"n": 2, "repo": "app", "title": "b"}]),
                               "tasks.jsonl": "".join(json.dumps(t) + "\n" for t in tasks)})
         self.role("reviewer", {"items.json": "[]"})                            # design challenge: nothing
-        self.assertEqual(self.st()["size"], "M")
         self.card("Approve and run to ship prep")                              # touch: plan
         self.prepare()
         wt = self.home.worktree(self.st()["slug"], "app")

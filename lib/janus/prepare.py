@@ -32,7 +32,12 @@ def request(payload, ctx, args):
     L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
     st = L.view().state
     if not st["park"] and st["stage"] == "awaiting_external" and st.get("release_wait"):
-        return Decision(), _release_wait(ctx.environ, home, L, st, lease)
+        out, st = _release_wait(ctx.environ, home, L, st, lease), L.view().state
+        if st["park"] or st["stage"] != "prepare":
+            return Decision(), out
+        # 23.3: the consumer's slice opened without a plan card; its base is taken from the
+        # fetch this very call waited for
+        return Decision(), out.split("\n")[0] + "\n" + _prepare(ctx.environ, home, L, st, lease)
     if st["park"] or st["stage"] != "prepare":
         return requests.refused_here(st, "prepare"), ""
     return Decision(), _prepare(ctx.environ, home, L, st, lease)

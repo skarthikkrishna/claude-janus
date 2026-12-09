@@ -50,7 +50,7 @@ def apply(state, ev):
     elif name == "card_shown":
         c = _card(state, d["gate"])
         c.update(status="shown", tool_use_id=d["tool_use_id"], shown_epoch=c["epoch"],
-                 hash=d.get("hash"), artifacts=d.get("artifacts") or {})
+                 hash=d.get("hash"), artifacts=d.get("artifacts") or {}, asked=d.get("asked") or [])
     elif name == "card_answered":
         _card(state, d["gate"]).update(status="answered", option=d["option"],
                                        answers=d.get("answers") or {})
@@ -79,7 +79,7 @@ def apply(state, ev):
             state["decision_note"] = d.get("note", "")
         state["orders"][d["token"]] = {"status": "authorised", "agent": None,
                                        "kind": d.get("kind"), "repo": d.get("repo"),
-                                       "seq": ev.get("seq", state["seq"])}
+                                       "note": d.get("note"), "seq": ev.get("seq", state["seq"])}
         state["authorised"] = d["token"]
     elif name == "spawn_seen":  # PreToolUse(Agent) allowed it; release comes at its start
         state["orders"][d["token"]]["spawned"] = True
@@ -121,8 +121,7 @@ def apply(state, ev):
         state["rotation_required"] = None
     elif name == "value_set" and d.get("field") in ("budget_ack", "conductor_drift",
                                                     "knowledge_missing", "retry_note",
-                                                    "migration_note", "designs_asked",
-                                                    "knowledge_refresh", "economy"):
+                                                    "migration_note", "knowledge_refresh", "economy"):
         state[d["field"]] = d.get("value")
     elif name == "value_set" and d.get("field") == "commit_withheld":
         state["commit_withheld"] = d.get("why") or "withheld"
@@ -179,8 +178,9 @@ def apply(state, ev):
         state.setdefault("discharges", {})["{}/{}".format(d["repo"], d["slice"])] = d.get("hits")
         state.setdefault("discharged_by", {})["{}/{}".format(d["repo"], d["slice"])] = d.get("by")
     elif name == "mode_set":
-        state.update(mode=d["mode"], in_place_branch=d.get("in_place_branch"))
-        state.setdefault("repo_modes", {})[d.get("repo")] = d["mode"]
+        if d.get("repo") in (None, state.get("repo")):  # another repo's waits for its slice
+            state.update(mode=d["mode"], in_place_branch=d.get("in_place_branch"))
+        state.setdefault("repo_modes", {})[d.get("repo")] = (d["mode"], d.get("in_place_branch"))
     elif name == "slice_opened":
         state["slice"] = d["slice"]
         state["hygiene_notes"] = {}  # the slice card shows its own slice's
@@ -188,9 +188,10 @@ def apply(state, ev):
         if r and r != state.get("repo"):  # P6-01: the slice's repo; its own ship record
             state["repo"] = r
             state["ship"].setdefault(r, "none")
+            mode, branch = state.get("repo_modes", {}).get(r, ("worktree", None))
             state.update(shipped=None, to_verify=None, prepped_tree=None, message_hash=None,
                          message_first_line=None, commit_requested=False, evaluated=None, last_tree=None,
-                         mode=state.get("repo_modes", {}).get(r, "worktree"))
+                         mode=mode, in_place_branch=branch)
     elif name == "plan_recorded":
         done = set(state.get("tasks_done") or [])
         plan = {str(k): [t for t in v if t not in done] for k, v in d["plan"].items()}
@@ -252,10 +253,9 @@ def apply(state, ev):
             state.update(resized=d["resized"], task_base_tree={"repo": state.get("repo"),
                                                                "tree": d["resized"].get("tree")})
     elif name == "grant_given":
-        state["grant"] = {k: d.get(k) for k in ("kind", "slice", "id")}
-        state["grants"] = state.get("grants", 0) + 1
-        state["awaiting_go"] = False
-        state["workflow"] = None
+        # grant_kind outlives the grant: later slices run under the same kind (23.3)
+        state.update(grant={k: d.get(k) for k in ("kind", "slice", "id")}, grant_kind=d.get("kind"),
+                     grants=state.get("grants", 0) + 1, awaiting_go=False, workflow=None)
     elif name in ("grant_ended", "scope_changed"):
         if name == "grant_ended" and d.get("reason") not in ("slice_ready", "ship_prep", "stop",
                                                               "converge"):

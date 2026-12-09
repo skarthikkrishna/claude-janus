@@ -50,8 +50,8 @@ class Base(unittest.TestCase):
         pre, _ = self.agent.write(self.draft / name, text)
         self.assertFalse(pre.denied, pre.stderr)
 
-    def stop(self):
-        return self.r.feed(self.b.subagent_stop(*self.agent_ids))
+    def stop(self, active=False):
+        return self.r.feed(self.b.subagent_stop(*self.agent_ids, stop_hook_active=active))
 
 
 class SpecOrder(Base):
@@ -105,17 +105,24 @@ class DesignOrder(Base):
         # approve through the machine (the card round trip is test_cards')
         machine_answer(self.L, "tu1", "Approve")
         out = self.take(2)
-        self.assertIn("Design slice 1", out)
-        self.assertIn("tasks.jsonl", out)
+        self.assertIn("Design the approved spec", out)
+        self.assertIn("delta.json, written FIRST", out)
+        self.assertIn("nothing is mapped yet", out)                # no cartographer ran here
         self.put("design.md", "Add bye next to hello (README.md:1-1).\n")
         self.put("slices.json", json.dumps([{"n": 1, "repo": "app", "title": "bye"}]))
-        self.put("tasks.jsonl", json.dumps({"id": "t01", "slice": 1, "title": "bye",
-                                            "requirement_ids": ["R1"], "owns": ["README.md"]}) + "\n")
+        task = {"id": "t01", "slice": 1, "title": "bye", "requirement_ids": ["R1"], "owner": "Docs"}
+        self.put("tasks.jsonl", json.dumps(task) + "\n")
         self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
-        out = self.stop()
+        out = self.stop()                                          # 23.3: no delta, no owner
+        self.assertEqual(out.exit, 2)
+        self.assertIn("delta.json is missing", out.stderr)
+        self.put("delta.json", json.dumps([{"concept": "Docs", "repo": "app", "change": "mapped",
+                                            "paths": ["README.md"], "does": "what the repo is"}]))
+        out = self.stop(active=True)
         st = self.st()
-        self.assertEqual(st["size"], "M", out.stdout + out.stderr)
-        self.assertEqual(machine.pending_gate(st), "plan")
+        self.assertEqual(machine.pending_gate(st), "plan", out.stdout + out.stderr)
+        stamped = json.loads((self.home.feature(st["slug"]).dir / "tasks.jsonl").read_text())
+        self.assertEqual(stamped["owns"], ["README.md"])           # derived from its owner
 
 
 class ReviewerOrder(Base):

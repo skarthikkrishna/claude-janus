@@ -2,7 +2,8 @@
 
 The planner's design draft carries `slices.json` and `tasks.jsonl`. `validate()`
 checks both against each other and against the repos' trees and returns every
-problem it finds (an empty list is a pass); `stamp()` is the ingest step's
+problem it finds (an empty list is a pass); a task's `owner` and `uses` are checked
+against the ownership map by owners.py (23.3); `stamp()` is the ingest step's
 pointer stamping: a blob sha from the base tree, or `late` for a pointer into a
 file that a task it depends on owns. `stamp_late()` stamps those at release
 from the work tree. Pure apart from read-only git calls on a given tree.
@@ -14,10 +15,10 @@ from janus import gitx
 
 TASK_ID = re.compile(r"^t\d{2,4}$")
 GLOB = re.compile(r"[*?\[\]{}]")
-TASK_KEYS = {"id", "slice", "title", "requirement_ids", "owns", "new", "pointers", "checks",
-             "check_args", "consumes_topics", "depends_on"}
-REQUIRED = ("id", "slice", "title", "owns")
-LIST_KEYS = ("requirement_ids", "owns", "new", "pointers", "checks", "check_args",
+TASK_KEYS = {"id", "slice", "title", "requirement_ids", "owner", "uses", "owns", "new", "pointers",
+             "checks", "check_args", "consumes_topics", "depends_on"}
+REQUIRED = ("id", "slice", "title")  # `owner` is checked against the map (owners.task_problems)
+LIST_KEYS = ("requirement_ids", "uses", "owns", "new", "pointers", "checks", "check_args",
              "consumes_topics", "depends_on")
 
 
@@ -129,8 +130,6 @@ def validate_tasks(tasks, slices, *, exists=None, check_ids=None):
             out.append(f"{tid}: slice {n!r} does not exist")
         if not isinstance(t.get("title", ""), str) or not t.get("title", "x").strip():
             out.append(f"{tid}: `title` must be text")
-        if not t.get("owns") and not t.get("new"):
-            out.append(f"{tid}: owns nothing and creates nothing")
         for k in ("owns", "new"):
             for p in t.get(k, []):
                 why = path_problem(p)

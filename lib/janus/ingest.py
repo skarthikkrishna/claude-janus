@@ -7,8 +7,8 @@ import json
 
 import re
 
-from janus import checks, definitions, drafts, gitx, judge, knowledge, planning, pushback, slices, \
-    store, workspace
+from janus import checks, compiler, definitions, drafts, gitx, judge, knowledge, machine, owners, \
+    planning, pushback, slices, store, workspace
 from janus import tasks as tasks_mod
 
 
@@ -64,10 +64,37 @@ def draft_context(home, state, order=None):
     if (order or {}).get("kind") == "knowledge" and krepo in recs:  # 23.1: rows checked at the base
         ctx.update(map_rows=knowledge.read_map(home, krepo), defines=lambda p, n: _defines(kr, p, n),
                    path_exists=lambda p: exists_in(krepo, p))
+    if (order or {}).get("kind") in machine.DESIGN_KINDS:  # 23.3: the delta and the tasks' owners
+        ctx.update(_ownership_context(home, reader))
     rec = recs.get(krepo) or {}
     ctx["security_paths"] = list(rec.get("security_paths") or [])
     ctx["external_consumers"] = bool(rec.get("external_consumers"))
     return ctx
+
+
+def _ownership_context(home, reader):
+    """What a design's delta and tasks are checked against (23.3): each repo's map at
+    the base, which paths are tests, and whether a task's `uses` fit their share of
+    an order."""
+    def maps(repo):
+        r = reader(repo)
+        return knowledge.map_rows(home, repo, r[2], r[3]) if r else []
+
+    def is_test(repo, path):
+        return judge.is_test_path(path, workspace.declared_test_roots(home, repo))
+
+    def uses_over(tasks, repo_of, applied):
+        budget, out = compiler.uses_budget(compiler.chars_per_token("haiku")), []
+        for t in tasks:
+            repo = repo_of.get(t.get("slice"))
+            rows = {r["concept"]: r for r in applied.get(repo) or []}
+            size = sum(len(line) + 1 for u in t.get("uses") or [] for line in
+                       owners.surface_lines(rows[u], lambda p, repo=repo: _text_at(reader(repo), p)))
+            if size > budget:
+                out.append(f"{t.get('id')}: the surfaces of its `uses` take {size} characters in "
+                           f"its order, over {budget}: use fewer owners, or split the task")
+        return out
+    return {"maps": maps, "is_test": is_test, "uses_over": uses_over}
 
 
 def _text_at(reader, path):
@@ -140,7 +167,8 @@ def stamp_design(home, st):
                 readers[repo] = None
         r = readers[repo]
         return r[1](path) if r else None
-    stamped = tasks_mod.stamp_file(home, st, blob_of)
+    stamped = tasks_mod.stamp_file(home, st, blob_of,
+                                   lambda n: tasks_mod.owner_rows(home, st, slice_repo.get(str(n))))
     return tasks_mod.plan(stamped), {t["id"]: list(t.get("consumes_topics") or [])
                                      for t in stamped if t.get("consumes_topics")}
 
@@ -164,16 +192,6 @@ def slice_map(home, st):
     deps = {str(x["n"]): list(x.get("depends_on_release_of") or []) for x in sl
             if isinstance(x, dict) and x.get("depends_on_release_of")}
     return sr, deps
-
-
-def design_size(fdir):
-    """{"tasks": n, "repos": m} from the ingested design."""
-    try:
-        tasks, _ = slices.parse_tasks((fdir / "tasks.jsonl").read_text(encoding="utf-8"))
-        sl = json.loads((fdir / "slices.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return {"tasks": len(tasks), "repos": len({s.get("repo") for s in sl if isinstance(s, dict)})}
 
 
 def stale_tasks(home, state, before):

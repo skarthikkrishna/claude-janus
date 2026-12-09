@@ -23,6 +23,7 @@ STATUS = {
 }
 KNOWLEDGE_KINDS = ("style", "rules")  # commands and tests come from manifests (13.4)
 MAP_FILE = "owners.json"  # the cartographer's third file: the ownership map (23.1)
+DELTA_FILE = "delta.json"  # a design's first file: what it changes in the map (23.3)
 KNOWLEDGE_MAX_LINES = 40
 CITATION = re.compile(r"\[([^\[\]@\s]+)@([0-9a-f]{7,64})\]\s*$")
 REQ_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**(R\d+)\**[:.)\s]")
@@ -170,29 +171,61 @@ def validate_design(draft, ctx):
         tasks, sl,
         exists=(lambda n, p: ex(repo_of.get(n), p)) if ex else None,
         check_ids=(lambda n: ck(repo_of.get(n))) if ck else None)
-    reqs = set(ctx.get("requirement_ids") or ())
-    if reqs:
-        for t in tasks:
-            for r in t.get("requirement_ids", []) if isinstance(t.get("requirement_ids"), list) else []:
-                if r not in reqs:
-                    out.append("{} names requirement {}, which the spec does not have".format(t.get("id"), r))
-        covered = {r for t in tasks if isinstance(t.get("requirement_ids"), list)
-                   for r in t["requirement_ids"]}
-        # a release or commit requirement is met by a slice gate, not a task (live P6-07)
-        covered |= {r for x in sl if isinstance(x, dict) and isinstance(x.get("gate_requirements"), list)
-                    for r in x["gate_requirements"] if isinstance(r, str)}
-        missing = sorted(reqs - covered, key=lambda r: (len(r), r))
-        # live P5-09: a design of half the spec, with no later slice, went to ship prep.
-        # A later slice in slices.json that has no tasks yet is designed when it opens.
-        designed = {t.get("slice") for t in tasks}
-        top = max([n for n in designed if isinstance(n, int)] or [0])
-        later = [x.get("n") for x in sl if isinstance(x, dict) and isinstance(x.get("n"), int)
-                 and x["n"] > top and x["n"] not in designed]
-        if missing and not later:
-            out.append("no task covers {}: every requirement of the spec needs a task, here or "
-                       "in a later slice listed in slices.json".format(", ".join(missing)))
+    out += _coverage(tasks, sl, set(ctx.get("requirement_ids") or ()))
+    out += _ownership(draft, files, tasks, repo_of, ctx)
     files["tasks.jsonl"] = traw
     return files, out
+
+
+def _coverage(tasks, sl, reqs):
+    """Every requirement has a task or a slice gate, and every slice has tasks: the
+    design is written once, for the whole feature (23.3)."""
+    out = []
+    for t in tasks:
+        for r in t.get("requirement_ids", []) if isinstance(t.get("requirement_ids"), list) else []:
+            if reqs and r not in reqs:
+                out.append("{} names requirement {}, which the spec does not have".format(t.get("id"), r))
+    covered = {r for t in tasks if isinstance(t.get("requirement_ids"), list)
+               for r in t["requirement_ids"]}
+    # a release or commit requirement is met by a slice gate, not a task (live P6-07)
+    covered |= {r for x in sl if isinstance(x, dict) and isinstance(x.get("gate_requirements"), list)
+                for r in x["gate_requirements"] if isinstance(r, str)}
+    missing = sorted(reqs - covered, key=lambda r: (len(r), r))
+    if missing:
+        out.append("no task covers {}: every requirement of the spec needs a task".format(
+            ", ".join(missing)))
+    designed = {t.get("slice") for t in tasks}
+    empty = [str(x["n"]) for x in sl if isinstance(x, dict) and isinstance(x.get("n"), int)
+             and x["n"] not in designed]
+    if empty:
+        out.append("slice{} {} has no tasks: the design covers every slice, once".format(
+            "s" if len(empty) > 1 else "", ", ".join(empty)))
+    return out
+
+
+def _ownership(draft, files, tasks, repo_of, ctx):
+    """23.3: the delta against each repo's map, then every task against both. Skipped
+    when the caller gives no maps (a unit check of the other rules)."""
+    maps_of = ctx.get("maps")
+    if maps_of is None:
+        return []
+    raw = _read(draft, DELTA_FILE)
+    if raw is None:
+        return [f"{DELTA_FILE} is missing (write [] when every owner is already in the map)"]
+    try:
+        delta = json.loads(raw)
+    except ValueError:
+        return [f"{DELTA_FILE} is not JSON"]
+    repos = sorted({r for r in repo_of.values() if isinstance(r, str)})
+    problems, applied = owners.validate_delta(delta, {r: maps_of(r) for r in repos},
+                                              exists=ctx.get("exists_in") or (lambda r, p: True))
+    if not problems:
+        is_test = ctx.get("is_test") or (lambda repo, path: False)
+        problems = owners.task_problems(tasks, repo_of, applied, is_test=is_test)
+        over = ctx.get("uses_over")
+        problems += over(tasks, repo_of, applied) if over and not problems else []
+    files[DELTA_FILE] = raw
+    return problems
 
 
 def validate_knowledge(draft, ctx):

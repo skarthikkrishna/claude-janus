@@ -1082,9 +1082,13 @@ Checked at ingest, each failure one line the planner can act on:
 
 **The reviewer's design challenge** reads the delta and the map rows near it, and asks one thing: is this concept already owned somewhere. It runs once, on the first design.
 
+**The planner sees the map** in its design order: the rows near the feature in its repo (23.2), and up to 8 rows of every other mapped repo. The cartographer maps the feature's first repo only; owners in the feature's other repos come in as `mapped` rows of the delta.
+
+**An order's reason reaches the planner.** A planner delta order carries the text it was authorised with (a park's text, the 3b findings, the slice it must add tasks to) in its `DO` line. Before revision 4 that text was recorded on the event and never read, so a redesign after converge was written blind.
+
 **What is cut** (G1, and the M/L split):
 
-- The per-slice design loop. `slice_ready` no longer leads to `design`: approving a slice card opens the next slice's build directly (through `janus prepare` when its repo is new to the feature), under a new grant of the kind chosen on the plan card. The plan card is issued once per feature, and again only for a delta (a `Replan`, converge findings at 3b, `Request changes`, a scope change).
+- The per-slice design loop. `slice_ready` no longer leads to `design`: approving a slice card opens the next slice's build directly (through `janus prepare` when its repo is new to the feature), under a new grant of the kind chosen on the plan card. After a `Released` answer the same `janus prepare` call that waits for the consumer's fetch goes on to take its base. The plan card's `Where` questions cover every repo entering build, not only the first; an answer is kept until that repo's slice opens. The plan card is issued once per feature, and again only for a delta (a `Replan`, converge findings at 3b, `Request changes`, a scope change).
 - Slices order repositories (provider before consumer, `awaiting_external`); a single-repo feature normally has one.
 - Sizes M and L. A feature is `S` or `feature`. `Approve and run to ship prep` is offered when the design has at most 15 tasks **[assumed]**, whatever the number of repos.
 - `Replan` joins the park options of `outside_ownership` and a second `judge_reject`: the task goes back to the planner with the park's text and returns behind the plan card. `needs_context` (`Add pointers`) and `turn_cap` (`Split the task`) already do this.

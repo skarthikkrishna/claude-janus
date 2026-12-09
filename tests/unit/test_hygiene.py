@@ -30,7 +30,7 @@ MAX_CLONES = 0
 CLONE_TOKENS = 50             # shorter runs are too often coincidence (a dict literal, a call)
 # Per-module line caps. A module not named gets the default. The two named ones are
 # the largest by far; their caps are their sizes on the day this test was written.
-MAX_LINES = {"machine.py": 1630, "ship.py": 900}
+MAX_LINES = {"machine.py": 1610, "ship.py": 900}
 DEFAULT_MAX_LINES = 700
 # Function length caps. A function not named gets the default; the named ones are the
 # longest on 2026-12-09, capped at that length: split them, then lower or drop the entry.

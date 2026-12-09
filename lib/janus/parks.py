@@ -10,7 +10,7 @@ RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
 ACK_WIDER, REWORK = "Acknowledge with a migration note", "Rework"
 RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
 RAISE_CAP, RESIZE = "Raise the cap for this change", "Re-size to a feature"
-ADD_POINTERS, SPLIT_TASK = "Add pointers", "Split the task"
+ADD_POINTERS, SPLIT_TASK, REPLAN = "Add pointers", "Split the task", "Replan"
 MINE = "They are mine: leave them out"
 MOVE = "Move the work to a worktree"  # default_branch in place (17.1): leave the checkout
 ECONOMY = "Switch strong roles to economy"  # budget_80 (15): planner and reviewer on haiku
@@ -41,7 +41,7 @@ PARKS = {
     "resize": _park(RAISE_CAP, RESIZE, commit=True),
     "commit_failed": _park("Try again", "I'll commit", ship=True),
     "changed_since_evaluation": _park(RERUN, RESTORE, commit=True, ship=True, in_place=MINE),
-    "judge_reject": _park(RETRY_NOTE, ACCEPT_AS_IS),
+    "judge_reject": _park(RETRY_NOTE, ACCEPT_AS_IS, planner=REPLAN),
     # 14: the built change breaks more exported surface than the plan card showed
     "obligation_armed": _park(ACK_WIDER, REWORK, stop=True),
     "check_failed": _park(RETRY_NOTE, "I fixed it", build=True, stop=True, commit=True),
@@ -57,7 +57,8 @@ PARKS = {
     "worktree_missing": _park("Re-create at the last snapshot", build=True, stop=True),
     "default_branch": _park("Re-check", stop=True, in_place=MOVE),
     "head_moved": _park("Adopt the new HEAD", "Roll back to the base", build=True, stop=True),
-    "outside_ownership": _park(RETRY_NOTE, "Accept the paths into this task", build=True, stop=True),
+    "outside_ownership": _park(RETRY_NOTE, "Accept the paths into this task", build=True, stop=True,
+                               planner=REPLAN),
     "test_edited": _park(RETRY_NOTE, "Accept the paths into this task", build=True, stop=True),
     "foreign_change": _park("Re-check", "Adopt it", build=True, stop=True),
     "artifact_edited": _park("Re-open the gate with my edit", "Restore the approved version"),
@@ -76,7 +77,7 @@ PARKS = {
 PARK_OPTIONS = {
     ABANDON: "redirect", "Edit the recipe": "redirect", RAISE_CAP: "redirect",
     ACCEPT_AS_IS: "redirect", "Raise the time box": "redirect",
-    ADD_POINTERS: "redirect", SPLIT_TASK: "redirect", RESIZE: "redirect",
+    ADD_POINTERS: "redirect", SPLIT_TASK: "redirect", REPLAN: "redirect", RESIZE: "redirect",
     "Roll back the task": "recover", "Roll back to the base": "recover",
     "Re-create at the last snapshot": "recover",
     "Unlock the named tests for this task": "recover",

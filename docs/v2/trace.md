@@ -24,7 +24,7 @@ Status:
 | 5.4 | Slices and tasks: schema, validation, pointer stamping | `slices`, `tasks`, `ingest` | `unit/test_slices`, `replay/test_slices` | Built |
 | 5.5 | Machine-local files (leases, heartbeats, agents) | `session`, `paths.PluginData` | `replay/test_binding`, `unit/test_hook_entry` | Built |
 | 6.1 | Small path: intake, setup, prepare, build, diff, ship | `machine`, `intake`, `prepare` | `replay/test_small_path`, `unit/test_machine` (state table) | Built |
-| 6.2 | Feature path: spec, challenge, design, slices, grants, converge, ship, release | `machine`, `planning`, `ship` | `unit/test_machine`, `replay/test_slices`, `replay/test_multirepo` | Built |
+| 6.2 | Feature path: spec, challenge, design (once per feature, 23.3), slices, grants, converge, ship, release | `machine`, `planning`, `ship` | `unit/test_machine`, `replay/test_slices`, `replay/test_multirepo` | Built |
 | 6.2 | `Released` waits for a consumer fetch finished after the answer | `machine.release_fetched`, `prepare._release_wait` | `replay/test_multirepo` | Built (2026-12-09) |
 | 6.2 | The pin question alone stays after an automatic release confirmation | — | — | Gap |
 | 6.3 | Parks: each reason's card (rows below) | `parks`, `machine._on_park`, `recover.park_option` | `replay/test_parks`, `unit/test_machine` | Built, one gap below |
@@ -181,7 +181,18 @@ Built in the stages of tasks.md, Phase G; a row is added when its stage lands.
 | 23.2 | Definitions through `ctags` when installed | — | — | G4 |
 | 23.2 | Import edges per language; `unparsed`, never a wrong edge | `imports` | `unit/test_imports` (corpus and property) | Built (G2) |
 | 23.2 | `git grep -w` for importers and same-package JVM mentions; the files near a feature | `graph.neighbourhood` | `unit/test_map` (Neighbourhood) | Built (G2) |
-| 23.2 | The planner's slice of the map: two hops, 20 rows | `owners.near` | `unit/test_map` | Built (G2); used by the planner's order from G3 |
+| 23.2 | The planner's slice of the map: two hops, 20 rows | `owners.near`, `planning.map_block` | `unit/test_map`, `replay/test_gates` | Built (G2, G3) |
+| 23.3 | `delta.json`: new, changed, mapped; one concept one owner; a new owner needs a reason | `owners.validate_delta`, `drafts._ownership` | `unit/test_map` (Delta), `replay/test_gates`, `replay/test_planning` | Built (G3) |
+| 23.3 | A task has one `owner` and its `uses`; its paths fall inside the owner; tests are exempt; `owns` is derived | `owners.task_problems`, `owners.derived_owns`, `tasks.stamp_file` | `unit/test_map` (TaskOwners), `replay/test_gates`, `replay/test_slices` | Built (G3) |
+| 23.3 | Every slice has tasks; the design is written once | `drafts._coverage` | `unit/test_live_fixes` | Built (G3) |
+| 23.3 | Size: 8 paths a task, 12 delta rows, `uses` within a fifth of the code budget (refused at ingest) | `owners`, `ingest._ownership_context`, `compiler.uses_budget` | `unit/test_map`, `unit/test_compiler` | Built (G3); the ingest refusal for `uses` has no replay scenario |
+| 23.3 | Orders carry the `uses` surfaces as signatures | `orders._uses`, `owners.surface_lines`, `compiler` | `unit/test_compiler` (golden `builder_uses`), `replay/test_gates` | Built (G3) |
+| 23.3 | Plan card: the delta digest, at most 8 lines | `owners.digest`, `cards._plan_detail` | `unit/test_map`, `replay/test_gates`, `replay/test_multirepo` | Built (G3) |
+| 23.3 | The design's challenge is about ownership, with the map | `planning.reviewer_spec` | `replay/test_gates` | Built (G3) |
+| 23.3 | Cut: the per-slice design loop; a slice card opens the next slice's build under the plan card's grant kind | `machine._open_next_slice` | `unit/test_machine` (Grants, ShipOrder, PropertyTest), `replay/test_slices`, `replay/test_multirepo` | Built (G3) |
+| 23.3 | Cut: sizes M and L; the one-shot grant is capped at 15 tasks | `machine.task_count`, `machine._approval_card` | `unit/test_machine` (FeaturePath) | Built (G3) |
+| 23.3 | `Replan` on `outside_ownership` and a second `judge_reject` | `parks`, `machine._on_park` | `unit/test_machine` (Replan), `replay/test_gates` | Built (G3) |
+| 23.3 | `Where` on the plan card for every repo entering build | `cards._plan_detail`, `machine._on_plan` | `replay/test_slices` (WherePlan: one repo) | Partial: a second repo's `Where` answer has no replay scenario |
 
 ## Open: build or cut (for the operator)
 

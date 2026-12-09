@@ -9,6 +9,10 @@ from tests.replay.test_slices import Agent
 from tests.replay.test_small_path import Base, FILES
 
 
+LIB_DELTA = [{"concept": "Lib", "repo": "lib", "change": "mapped", "paths": ["src/"],
+              "does": "the library"}]
+
+
 class TwoRepos(Base):
     def setUp(self):
         super().setUp()
@@ -50,16 +54,18 @@ class TwoRepos(Base):
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
         self.role("cartographer", {"style.md": f"- strings [src/app.py@{blob[:12]}]\n", "owners.json": APP_MAP})
         tasks = [{"id": "t01", "slice": 1, "title": "lib bye", "requirement_ids": ["R1"],
-                  "owns": ["src/app.py"], "checks": ["test"]},
+                  "owner": "Lib", "owns": ["src/app.py"], "checks": ["test"]},
                  {"id": "t02", "slice": 2, "title": "app bye", "requirement_ids": ["R2"],
-                  "owns": ["src/app.py"], "checks": ["test"]}]
-        self.role("planner", {"design.md": "Lib first.\n",
+                  "owner": "App", "owns": ["src/app.py"], "checks": ["test"]}]
+        # the cartographer mapped the feature's repo; the planner maps the other one
+        self.role("planner", {"design.md": "Lib first.\n", "delta.json": json.dumps(LIB_DELTA),
                               "slices.json": json.dumps([{"n": 1, "repo": "lib", "title": "lib"},
                                                          {"n": 2, "repo": "app", "title": "app"}]),
                               "tasks.jsonl": "".join(json.dumps(t) + "\n" for t in tasks)})
         st = self.st()
-        self.assertEqual((st["size"], st["repo"]), ("L", "lib"))          # two repos: L
-        self.card("Approve and run this slice")
+        self.assertEqual((st["size"], st["repo"]), ("feature", "lib"))
+        card, _ = self.card("Approve and run this slice")                 # the one plan card
+        self.assertIn("Mapped      Lib   src/", card["questions"][0]["question"])
         self.prepare()
         lib_wt = self.home.worktree(st["slug"], "lib")
         self.assertTrue((lib_wt / ".git").exists())
@@ -75,9 +81,9 @@ class TwoRepos(Base):
         git(self.ws.env_git, lib_wt, "commit", "-qm", "lib says bye")      # the operator commits
         self.prompt("committed")
         st = self.st()
-        self.assertEqual((st["ship"], st["slice"], st["repo"]),
-                         ({"app": "none", "lib": "committed"}, 2, "app"))
-        self.card("Approve and run this slice")
+        self.assertEqual((st["ship"], st["slice"], st["repo"], st["stage"]),
+                         ({"app": "none", "lib": "committed"}, 2, "app", "prepare"))
+        self.assertEqual(st["grant"]["kind"], "slice")                    # no second plan card
         self.prepare()
         app_wt = self.home.worktree(st["slug"], "app")
         b = self.agent("builder")
@@ -106,10 +112,11 @@ class ProviderFirst(TwoRepos):
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
         self.role("cartographer", {"style.md": f"- strings [src/app.py@{blob[:12]}]\n", "owners.json": APP_MAP})
         tasks = [{"id": "t01", "slice": 1, "title": "lib bye", "requirement_ids": ["R1"],
-                  "owns": ["src/app.py"], "checks": ["test"]},
+                  "owner": "App", "owns": ["src/app.py"], "checks": ["test"]},
                  {"id": "t02", "slice": 2, "title": "app bye", "requirement_ids": ["R2"],
-                  "owns": ["src/app.py"], "checks": ["test"]}]
-        self.role("planner", {"design.md": "Lib first.\n",
+                  "owner": "Consumer", "owns": ["src/app.py"], "checks": ["test"]}]
+        delta = [{"concept": "Consumer", "repo": "app", "change": "mapped", "paths": ["src/"]}]
+        self.role("planner", {"design.md": "Lib first.\n", "delta.json": json.dumps(delta),
                               "slices.json": json.dumps([{"n": 1, "repo": "lib", "title": "lib"},
                                                          {"n": 2, "repo": "app", "title": "app",
                                                           "depends_on_release_of": [1]}]),
@@ -165,7 +172,7 @@ class ProviderFirst(TwoRepos):
                 self.prompt("anything new?")
                 st = self.st()
                 self.assertIsNone(st["park"])
-                self.assertEqual((st["stage"], st["slice"], st["repo"]), ("design", 2, "app"))
+                self.assertEqual((st["stage"], st["slice"], st["repo"]), ("prepare", 2, "app"))
                 self.assertIn(st["released"]["lib"]["how"],
                               {"merge": ("ancestry",), "squash": ("tree", "patch-id"),  # one commit
                                "rebase": ("patch-id",)}[how])
@@ -177,16 +184,14 @@ class ProviderFirst(TwoRepos):
         self.assertEqual(st["stage"], "awaiting_external")                 # 13.5: not yet
         self.assertIn("janus prepare", machine.next_action(st).text)
         released_at = st["released"]["lib"]["at"]
-        self.prepare()                                                         # the wait point
+        self.prepare()                                    # the wait point, then the base (23.3)
         st = self.st()
-        self.assertEqual((st["stage"], st["repo"]), ("design", "app"))
+        self.assertEqual((st["stage"], st["repo"]), ("build", "app"))
         from janus import fetch
         import datetime
         at = datetime.datetime.fromisoformat(released_at.replace("Z", "+00:00")).timestamp()
         app = fetch.read_result(self.home, "app")
         self.assertGreaterEqual(app.get("finished") or 0, at)  # the consumer, after the answer
-        self.card("Approve and run this slice")
-        self.prepare()                                                         # the base
         res = fetch.read_result(self.home, "app")
         self.assertGreaterEqual(res.get("finished") or 0, at - 1)  # ledger stamps are to the second
 
@@ -210,4 +215,4 @@ class ProviderFirst(TwoRepos):
         self.prepare()
         st = self.st()
         self.assertIsNone(st["park"])
-        self.assertEqual((st["stage"], st["repo"]), ("design", "app"))
+        self.assertEqual((st["stage"], st["repo"]), ("build", "app"))

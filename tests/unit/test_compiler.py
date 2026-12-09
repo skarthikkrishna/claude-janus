@@ -38,6 +38,18 @@ class Golden(unittest.TestCase):
     def test_builder(self):
         self.check("builder", compiler.compile_order(builder_spec()))
 
+    def test_builder_with_the_owners_it_must_use(self):
+        """23.3: signatures of the `uses` owners, never their bodies, inside a fifth of
+        the code budget."""
+        uses = ["Clock.now: def now() -> float  [src/clock.py:3]",
+                "Policy.limit  [src/policy.py] (not written yet)"]
+        text = compiler.compile_order(builder_spec(uses=uses))
+        self.check("builder_uses", text)
+        self.assertLess(text.index("USE, DO NOT RE-IMPLEMENT"), text.index("CONTEXT:"))
+        with self.assertRaises(compiler.CompileError) as e:
+            compiler.compile_order(builder_spec(uses=["x" * 60] * 40))
+        self.assertIn("over the 1750 share", str(e.exception))
+
     def test_judge(self):
         spec = builder_spec(role="judge", attempt=1, previous=None, rules=[], code=[], checks=[],
                             do="Judge t04's diff against R3. Out of scope: src/other.py (t05).",

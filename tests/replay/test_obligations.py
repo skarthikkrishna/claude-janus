@@ -49,8 +49,8 @@ class Obligations(TwoRepos):
         blob = git(self.ws.env_git, self.ws.repos["lib"].checkout, "rev-parse", "origin/main:src/lib.py").strip()
         self.role("cartographer", {"style.md": f"- plain functions [src/lib.py@{blob[:12]}]\n", "owners.json": APP_MAP})
         tasks = [{"id": "t01", "slice": 1, "title": "shout", "requirement_ids": ["R1"],
-                  "owns": ["src/lib.py"], "checks": ["test"]}]
-        self.role("planner", {"design.md": "One task.\n",
+                  "owner": "App", "owns": ["src/lib.py"], "checks": ["test"]}]
+        self.role("planner", {"design.md": "One task.\n", "delta.json": "[]",
                               "slices.json": json.dumps([{"n": 1, "repo": "lib", "title": "lib"}]),
                               "tasks.jsonl": "".join(json.dumps(t) + "\n" for t in tasks)})
         if preset == "Standard":

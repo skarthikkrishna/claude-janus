@@ -485,8 +485,7 @@ def role_run(environ, home, L, tok, payload, role):
             if stale:  # 7.5: tasks whose requirements the delta changed or removed
                 L.transact(lambda s: ledger.event("tasks_stale", dict(stale, token=tok)))
         out = {k: doc[k] for k in ("note", "evidence") if k in doc}
-        if kind in ("design", "design_delta"):  # 6.2: the first design sizes the feature
-            out.update(ingest.design_size(home.feature(st["slug"]).dir))
+        if kind in ("design", "design_delta"):
             out["plan"], out["consumes"] = ingest.stamp_design(home, st)
             out["slice_repo"], out["depends"] = ingest.slice_map(home, st)
             out["reopens"] = ingest.design_reopens(home, st)

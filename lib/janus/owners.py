@@ -2,11 +2,12 @@
 
 A row is `{concept, paths, surface, does, not}`. `validate()` returns every problem
 with a list of rows; `Tree` answers "who owns this file" by the longest path prefix,
-at the cost of the path's depth. Pure: no I/O.
+at the cost of the path's depth. The second half is gate 2 (23.3): a design's delta
+against the map, and its tasks against both. Pure: no I/O.
 """
 import re
 
-from janus import slices
+from janus import definitions, slices
 
 CONCEPT = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{1,39}$")
 MAX_SURFACE, TEXT_CHARS = 12, 160
@@ -155,3 +156,149 @@ def stamped(rows, defines, exists):
         out.append({"concept": c, "paths": r.get("paths"), "surface": surface,
                     "does": r.get("does", ""), "not": r.get("not", "")})
     return out, problems
+
+
+# --- gate 2: the delta a design brings, and the tasks bound to owners (23.3) ---------------
+
+DELTA_KINDS = ("new", "changed", "mapped")
+DELTA_ROWS, TASK_PATHS, DIGEST_LINES = 12, 8, 8
+
+
+def apply_delta(rows, delta):
+    """The map a feature works under: `rows` with one repo's delta rows applied. A
+    `changed` row updates the concept's row (its paths only when the delta gives some);
+    `new` and `mapped` rows are added."""
+    out, by = [dict(r) for r in rows], {}
+    for r in out:
+        by[r["concept"]] = r
+    for d in delta:
+        row = {k: d[k] for k in ("concept", "paths", "surface", "does", "not") if d.get(k)}
+        if d.get("change") == "changed" and d.get("concept") in by:
+            by[d["concept"]].update(row)
+        else:
+            out.append(dict({"paths": [], "surface": []}, **row))
+    return out
+
+
+def validate_delta(delta, maps, *, exists=lambda repo, path: True):
+    """Every problem with a design's delta.json. `maps` is {repo: map rows}: a delta row
+    names one of those repos. Returns (problems, {repo: the map with the delta applied})."""
+    if not isinstance(delta, list):
+        return ["delta.json is not a list (write [] when every owner is in the map)"], dict(maps)
+    out = []
+    if len(delta) > DELTA_ROWS:
+        out.append(f"delta.json has {len(delta)} rows, over {DELTA_ROWS}: a feature this wide "
+                   f"is more than one feature")
+    per_repo = {r: [] for r in maps}
+    for i, d in enumerate(delta, 1):
+        if not isinstance(d, dict) or d.get("repo") not in maps:
+            out.append(f"delta row {i}: `repo` must be one of {', '.join(sorted(maps))}")
+            continue
+        c, kind, known = d.get("concept"), d.get("change"), {r["concept"] for r in maps[d["repo"]]}
+        if kind not in DELTA_KINDS:
+            out.append(f"delta row {i} ({c}): `change` must be one of {', '.join(DELTA_KINDS)}")
+        elif kind == "changed" and c not in known:
+            out.append(f"{c}: `changed`, but the map has no such concept in {d['repo']}; "
+                       f"use `new`, or `mapped` for code that exists")
+        elif kind != "changed" and c in known:
+            out.append(f"{c} is already in the map of {d['repo']}: one concept has one owner "
+                       f"(use `changed`)")
+        if kind == "new" and not (isinstance(d.get("reason"), str) and d["reason"].strip()):
+            out.append(f"{c}: a new owner needs a `reason`: why no existing owner takes this")
+        if kind in ("new", "mapped") and not d.get("paths"):
+            out.append(f"{c}: `paths` must list the files or directory this owner has")
+        if kind == "mapped":
+            out += [f"{c}: `mapped` path {p} is not in {d['repo']}" for p in d.get("paths") or []
+                    if isinstance(p, str) and not exists(d["repo"], slices.norm(p))]
+        per_repo[d["repo"]].append(d)
+    applied = {r: apply_delta(maps[r], per_repo[r]) for r in maps}
+    for r in sorted(applied):
+        out += validate(applied[r])
+    return out, applied
+
+
+def task_problems(tasks, repo_of, applied, *, is_test=lambda repo, path: False):
+    """23.3: every task has one owner in the map plus the delta, its `uses` are owners
+    too, and its paths fall inside the owner's paths (test files aside). `repo_of` maps
+    a slice number to its repo; `applied` is validate_delta's second result."""
+    out = []
+    for t in tasks:
+        tid, repo = t.get("id"), repo_of.get(t.get("slice"))
+        rows = {r["concept"]: r for r in applied.get(repo) or []}
+        owner = t.get("owner")
+        if not isinstance(owner, str) or owner not in rows:
+            out.append(f"{tid}: owner {owner!r} is not in the map or the delta of {repo}: "
+                       f"name the one concept this task changes")
+            continue
+        for u in t.get("uses") or []:
+            if u not in rows:
+                out.append(f"{tid}: uses {u!r}, which is not in the map or the delta of {repo}")
+            elif u == owner:
+                out.append(f"{tid}: uses its own owner {u}")
+        paths = [p for k in ("owns", "new") for p in t.get(k) or [] if isinstance(p, str)]
+        if len(paths) > TASK_PATHS:
+            out.append(f"{tid}: {len(paths)} paths, over {TASK_PATHS}: split the task")
+        inside = rows[owner].get("paths") or []
+        out += [f"{tid}: path {p} is outside its owner {owner} ({', '.join(inside)})"
+                for p in paths if not is_test(repo, p)
+                and not any(slices.covers(q, p) for q in inside)]
+    return out
+
+
+def derived_owns(task, rows):
+    """A task's `owns` when the planner wrote none: its owner's paths (23.3)."""
+    row = next((r for r in rows if r["concept"] == task.get("owner")), None)
+    return list(task.get("owns") or (row or {}).get("paths") or [])
+
+
+def surface_lines(row, text_of, files_in=lambda directory: ()):
+    """One line per surface name of `row`: its signature and where it is, for an order's
+    `USE` block. `text_of(path)` gives a file's text as the builder will find it, or
+    None; `files_in(directory)` lists the files under an owner's directory. A name not
+    written yet says so."""
+    files = [f for p in row.get("paths") or [] for f in ([p] if not p.endswith("/") else files_in(p))]
+    out = []
+    for s in row.get("surface") or []:
+        name, hint = (s.get("name"), s.get("path")) if isinstance(s, dict) else (s, None)
+        found = None
+        for path in ([hint] if hint else files):
+            text = text_of(path)
+            hit = next((d for d in definitions.extract(path, text)[0] if d["name"] == name), None) \
+                if text is not None else None
+            if hit:
+                found = "{}.{}: {}  [{}:{}]".format(row["concept"], name, hit["signature"], path,
+                                                    hit["line"])
+                break
+        out.append(found or "{}.{}  [{}] (not written yet)".format(
+            row["concept"], name, hint or ", ".join(row.get("paths") or [])))
+    return out
+
+
+def row_text(row):
+    """A map row as one line for a planner, a reviewer or a judge."""
+    names = ", ".join(s.get("name") if isinstance(s, dict) else str(s) for s in row.get("surface") or [])
+    return "{} [{}]: {}{}{}".format(
+        row["concept"], ", ".join(row.get("paths") or []), row.get("does") or "(no description)",
+        f"; not: {row['not']}" if row.get("not") else "", f"; surface: {names}" if names else "")
+
+
+def digest(delta, tasks):
+    """The plan card's ownership lines, at most DIGEST_LINES (G4)."""
+    lines = []
+    for d in delta:
+        if d.get("change") == "changed":
+            lines.append("Changed     {}   {}".format(d["concept"], d.get("does") or ""))
+        else:
+            lines.append("{}   {}   {}   {}".format(
+                "New owner" if d.get("change") == "new" else "Mapped   ", d["concept"],
+                (d.get("paths") or ["?"])[0], d.get("does") or ""))
+    mine = {t.get("owner") for t in tasks}
+    used = sorted({u for t in tasks for u in t.get("uses") or []} - {d["concept"] for d in delta})
+    kept = sorted(mine - {d["concept"] for d in delta} - {None})
+    if kept:
+        lines.append("Tasks in    {}".format(", ".join(kept)))
+    if used:
+        lines.append("Uses        {} (no second copy)".format(", ".join(used)))
+    if len(lines) > DIGEST_LINES:
+        lines = lines[:DIGEST_LINES - 1] + [f"+{len(lines) - DIGEST_LINES + 1} more in delta.json"]
+    return [l.rstrip()[:150] for l in lines]

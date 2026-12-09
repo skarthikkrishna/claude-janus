@@ -15,7 +15,9 @@ import json
 import os
 
 from janus import checks, conductor, decisions, drafts, fresh, gitx, hygiene, inplace, intake, ledger, \
-    machine, meter, parks, provision, recover, render, session, ship, stop, store, verbs, workspace
+    machine, meter, owners, parks, provision, recover, render, session, ship, stop, store, verbs, \
+    workspace
+from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
 
 def _register_artifacts(environ, home, state):
@@ -112,11 +114,11 @@ def _hand_edit_answered(environ, home, lease, state, option, answers):
 
 
 # --- feature-path gates (6.2, 9.1; P3-01) ----------------------------------------
-# The spec card approves spec.md; the plan card the slice's design.md, slices.json and
-# tasks.jsonl. What they hash is what an approval keeps under local/approved/ (9.3),
+# The spec card approves spec.md; the plan card the feature's design.md, delta.json,
+# slices.json and tasks.jsonl. What they hash is what an approval keeps under local/approved/ (9.3),
 # so `Restore the approved version` has something to restore.
 
-GATE_FILES = {"spec": ("spec.md",), "plan": ("design.md", "slices.json", "tasks.jsonl")}
+GATE_FILES = {"spec": ("spec.md",), "plan": ("design.md", "delta.json", "slices.json", "tasks.jsonl")}
 
 
 def _gate_artifacts(gate):
@@ -141,17 +143,13 @@ def _spec_detail(environ, home, state):
 
 def _plan_detail(environ, home, state):
     fdir = home.feature(state["slug"]).dir
-    try:
-        tasks = [l for l in (fdir / "tasks.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
-    except OSError:
-        tasks = []
+    tasks = tasks_mod.rows(home, state)
     where = []
     sr = state.get("slice_repo") or {}
     n = state.get("slice") or 0
-    # 17.2, 9.1: repos entering build for the first time under this card: the slice's,
-    # and for an M feature (one card for every slice) the later slices' too
-    span = [state.get("repo")] + ([sr[k] for k in sorted(sr, key=int) if int(k) > n]
-                                  if state.get("size") == "M" else [])
+    # 17.2, 9.1: every repo entering build for the first time under this card: the one
+    # plan card covers every slice (23.3)
+    span = [state.get("repo")] + [sr[k] for k in sorted(sr, key=int) if int(k) > n]
     for repo in dict.fromkeys(r for r in span if r and r not in (state.get("bases") or {})):
         try:
             branch, _ = provision.in_place_eligible(home, repo)
@@ -162,18 +160,18 @@ def _plan_detail(environ, home, state):
                           "default": state.get("where_default") if repo == state.get("repo")
                           and n <= 1 else None})
     obl = [o for o in state.get("obligations") or [] if not o.get("acknowledged")]
-    n = len((state.get("plan") or {}).get(str(state.get("slice"))) or [])
-    roles = {"builder": n, **({"judge": n} if machine.preset(state).get("judge") else {})}
-    try:  # 15: this slice's agents at what each role has cost here so far
-        cost = meter.projected(roles, meter.role_means(home), conductor=conductor.share(home, n))
+    todo = {t for v in (state.get("plan") or {}).values() for t in v}
+    roles = {"builder": len(todo), **({"judge": len(todo)} if machine.preset(state).get("judge") else {})}
+    try:  # 15: the agents still to run at what each role has cost here so far
+        cost = meter.projected(roles, meter.role_means(home), conductor=conductor.share(home, len(todo)))
     except Exception:  # noqa: BLE001 - fail-safe: a projection must never withhold the plan card
         cost = None
-    return {"path": str(fdir / "design.md"), "tasks": len(tasks), "size": state.get("size"),
-            "projected": cost,
-            "slice": state.get("slice"), "where": where[:3],
+    return {"path": str(fdir / "design.md"), "tasks": len(tasks), "todo": len(todo),
+            "slices": len(state.get("slices") or []) or 1, "projected": cost,
+            "ownership": owners.digest(tasks_mod.delta(home, state), tasks),
+            "where": where[:3],
             "worktree_only": [w["repo"] for w in where[3:]], "obligations": obl,
-            "reopens": {t: v for t, v in (state.get("reopens") or {}).items()
-                        if t in set(state.get("plan", {}).get(str(state.get("slice"))) or [])},
+            "reopens": {t: v for t, v in (state.get("reopens") or {}).items() if t in todo},
             "migration_note": state.get("migration_note")}
 
 
@@ -382,16 +380,19 @@ def _spec_card(d, state, labels):
 
 
 def _plan_card(d, state, labels):
-    text = "Design for slice %s: %d tasks (feature size %s). Read it at %s.\nApprove, and how " \
-           "far should it run?" % (d.get("slice", "?"), d.get("tasks", 0), d.get("size") or "?",
-                                   d.get("path", "design.md"))
+    text = "Design: {} tasks{}{}. Read it at {}.\nApprove, and how far should it run?".format(
+        d.get("tasks", 0), " in {} slices".format(d["slices"]) if d.get("slices", 1) > 1 else "",
+        " ({} still to build)".format(d["todo"]) if d.get("todo") not in (None, d.get("tasks")) else "",
+        d.get("path", "design.md"))
     cost = d.get("projected")
     if cost and not cost["unknown"]:  # 15: agents plus the main session's share
-        text += "\nThis slice: about {:.2f} USD (agents at what they have cost here so far, plus " \
+        text += "\nTo build: about {:.2f} USD (agents at what they have cost here so far, plus " \
                 "the main session's turns).".format(cost["usd"])
     elif cost:
-        text += "\nThis slice's cost is not projected: no {} run is measured here yet.".format(
+        text += "\nThe cost is not projected: no {} run is measured here yet.".format(
                 " or ".join(cost["unknown"]))
+    if d.get("ownership"):  # 23.3 (G4): who owns what this feature adds or changes
+        text = "Ownership:\n{}\n{}".format("\n".join("  " + l for l in d["ownership"]), text)
     obl = d.get("obligations")
     if obl:  # 14: approving acknowledges them, with the migration note
         lines = [o.get("error") or "{} changes exported surface in {} ({}{}; consumers: {})".format(
@@ -407,8 +408,8 @@ def _plan_card(d, state, labels):
              for t, v in sorted(d["reopens"].items())]
         text = "Tests: {}{}.\n{}".format("; ".join(r[:4]), _more(r, 4), text)
     qs = [_ask("Plan", text, labels, d, {
-        "Approve and run to ship prep": "Runs every slice; stops before any commit.",
-        "Approve and run this slice": "Runs this slice, then asks again.",
+        "Approve and run to ship prep": "Runs every slice of a repo; stops before any commit.",
+        "Approve and run this slice": "Runs one slice at a time; each slice card starts the next.",
         "Approve, stepwise": "One task at a time; type `go` for each."})]
     if d.get("worktree_only"):  # 9.1: at most three Where questions; the rest say so
         qs[0]["question"] += "\n{} will get a worktree (a card asks Where for three repos " \
@@ -433,7 +434,7 @@ def _slice_card(d, state, labels):
         text = d["findings"] + "\n" + text
     return [_ask("Slice", text, labels, d, {
         "Approve and commit": "The last slice: janus commits the feature branch (never pushes).",
-        "Approve": "The next slice's plan, or ship prep after the last."})]
+        "Approve": "The next slice's build, or ship prep after the last."})]
 
 
 def _ship_card(d, state, labels):
@@ -549,7 +550,8 @@ def show(payload, ctx, lease):
             c = state["cards"].get(gate) or {}
             if c.get("status") != "issued" or c.get("epoch") != epoch:
                 raise machine.Refused(f"the {gate} card changed while it was being shown")
-            return machine.show_card(state, tid, hash=store.sha(canon), artifacts=arts, gate=gate)
+            return machine.show_card(state, tid, hash=store.sha(canon), artifacts=arts, gate=gate,
+                                     asked=[w["repo"] for w in (rec.get("detail") or {}).get("where") or []])
         L.session, L.actor = sid, "main"
         try:
             L.transact(guard)

@@ -109,11 +109,12 @@ class DesignCoverage(unittest.TestCase):
         (d / "tasks.jsonl").write_text(json.dumps(t) + "\n")
         _, probs = drafts.validate_design(d, {"repo_ids": ["app"], "requirement_ids": ["R1", "R2", "R10"]})
         self.assertTrue(any("no task covers R2, R10" in p for p in probs), probs)
-        # a later slice still to be designed may take them
+        # 23.3: the design is written once, so a slice listed without tasks is refused too
         (d / "slices.json").write_text(json.dumps([{"n": 1, "repo": "app", "depends_on_release_of": []},
                                                    {"n": 2, "repo": "app", "depends_on_release_of": []}]))
         _, probs = drafts.validate_design(d, {"repo_ids": ["app"], "requirement_ids": ["R1", "R2", "R10"]})
-        self.assertFalse(any("no task covers" in p for p in probs), probs)
+        self.assertTrue(any("no task covers" in p for p in probs), probs)
+        self.assertIn("slice 2 has no tasks: the design covers every slice, once", probs)
         # a requirement a slice gate meets (a release) needs no task
         (d / "slices.json").write_text(json.dumps([{"n": 1, "repo": "app", "depends_on_release_of": [],
                                                     "gate_requirements": ["R2", "R10"]}]))

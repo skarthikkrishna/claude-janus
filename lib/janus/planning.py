@@ -35,15 +35,25 @@ SPEC_SHAPE = ("spec.md: a `# <title>` line, two or three sentences on why, then 
               "nothing after the requirements but optional `## Out of scope` lines")
 DESIGN_SHAPE = (
     "design.md: the approach in prose, citing existing code as path:line ranges. "
-    "slices.json: a JSON list, one object per slice: {\"n\": 1, \"repo\": \"<repo id>\", "
-    "\"title\": \"...\", \"depends_on_release_of\": [], \"gate_requirements\": []}; "
-    "`gate_requirements` lists requirement ids met by the slice's gates (a release, a "
-    "commit), not by code; every other requirement needs a task. "
+    "delta.json, written FIRST: what this feature changes in the ownership map shown below, a "
+    "JSON list, [] when it changes nothing: {\"concept\": \"ShortName\", \"repo\": \"<repo id>\", "
+    "\"change\": \"new\" (no owner does this yet; add \"reason\": why none of the existing owners "
+    "takes it) or \"changed\" (a map row whose job changes) or \"mapped\" (code that exists and "
+    "the map lacks), \"paths\": [\"a/dir/ or a/file\"], \"surface\": [\"names others call\"], "
+    "\"does\": \"...\", \"not\": \"...\"}. One concept has one owner: look in the map for an owner "
+    "that already does the job before adding one. "
+    "slices.json: a JSON list, one object per repository in build order (a single-repo feature "
+    "has one): {\"n\": 1, \"repo\": \"<repo id>\", \"title\": \"...\", \"depends_on_release_of\": [], "
+    "\"gate_requirements\": []}; `gate_requirements` lists requirement ids met by the slice's "
+    "gates (a release, a commit), not by code; every other requirement needs a task. "
     "tasks.jsonl: one JSON object per line: {\"id\": \"t01\", \"slice\": 1, \"title\": \"...\", "
-    "\"requirement_ids\": [\"R1\"], \"owns\": [\"existing/path\"], \"new\": [\"new/path\"], "
-    "\"pointers\": [{\"path\": \"existing/path\", \"lines\": [a, b], \"why\": \"...\"}], "
-    "\"checks\": [\"<approved check id>\"], \"consumes_topics\": [], \"depends_on\": []}. "
-    "Tasks are small: one builder session each, a few files")
+    "\"requirement_ids\": [\"R1\"], \"owner\": \"<the ONE concept this task changes, from the map or "
+    "the delta>\", \"uses\": [\"<concepts it must call and not write again>\"], \"new\": "
+    "[\"new/path\"], \"pointers\": [{\"path\": \"existing/path\", \"lines\": [a, b], \"why\": \"...\"}], "
+    "\"checks\": [\"<approved check id>\"], \"consumes_topics\": [], \"depends_on\": []}. A task "
+    "edits its owner's paths and its own test files, nothing else; add \"owns\": [...] only to "
+    "narrow that. Tasks are small: one builder session each, a few files")
+MAP_ROWS, OTHER_REPO_ROWS = 20, 8
 
 
 def base_commit(home, state, repo_id):
@@ -171,6 +181,32 @@ def show(checkout, commit, spec):
     return "\n".join(f"{i:5d}  {lines[i - 1]}" for i in range(a, b + 1)) or "(empty)"
 
 
+def map_block(home, state, repo):
+    """The ownership map as an order shows it (23.2): the rows near the feature in its
+    repo, then a few rows of every other mapped repo. A stale row is named, not shown."""
+    lines = []
+    for r in workspace.read(home).get("repos", []):
+        rid = r["id"]
+        try:
+            checkout, commit = base_commit(home, state, rid)
+            rows = knowledge.map_rows(home, rid, checkout, commit)
+            if rid == repo and len(rows) > MAP_ROWS:
+                anchors = anchor_files(checkout, commit, (state.get("text") or "") + " "
+                                       + _spec_words(home.feature(state["slug"]).dir))
+                near = graph.neighbourhood(home, rid, checkout, commit, anchors)
+                rows = owners.near(rows, anchors, near["edges"], cap=MAP_ROWS)[0] or rows[:MAP_ROWS]
+        except (LookupError, gitx.GitError):
+            continue
+        shown = rows if rid == repo else rows[:OTHER_REPO_ROWS]
+        lines += [f"{rid}: {owners.row_text(x)}" for x in shown if not x.get("stale")]
+        stale = [x["concept"] for x in shown if x.get("stale")]
+        if stale:
+            lines.append("{}: stale, read the code before relying on: {}".format(rid, ", ".join(stale)))
+    text = "\n".join(lines) or "(nothing is mapped yet: add what this feature touches as `mapped` rows)"
+    return {"path": "ownership map", "lines": [1, len(text.splitlines())], "text": text,
+            "why": "concept [paths]: what only it does; one concept, one owner", "raw": True}
+
+
 # --- order text ---------------------------------------------------------------------
 
 def _rulings(state):
@@ -183,6 +219,9 @@ def _rulings(state):
 def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
     """DO, CONTEXT and FINISH for a planner order (8.3)."""
     repo = state.get("repo") or "?"
+    # the reason the order was authorised with (a park's text, the end-of-feature findings):
+    # without it the planner redrafts blind (live P6-07: a redesign that added no task)
+    note = note or (state["orders"].get(tok) or {}).get("note")
     reads = (f"To read more code at the base, run `janus show {repo} <path>:<from>-<to>` or `janus grep "
              f"{repo} <word>` (one janus command per shell call).")
     if kind in ("design", "design_delta"):  # found live: the planner wrote commands, not ids
@@ -204,21 +243,23 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
               f"{reads}")
         files = "spec.md"
     elif kind == "design":
-        do = ("Design slice %d of the approved spec at %s/spec.md: the smallest design that meets "
-              "its requirements in repo %s. Write %s. Every requirement id must be covered by a "
-              "task; cite existing code with pointers. %s" % (state.get("slice") or 1, feature_dir,
-                                                             repo, DESIGN_SHAPE, reads))
-        files = "design.md, slices.json, tasks.jsonl"
+        do = ("Design the approved spec at %s/spec.md, once, for the whole feature: the smallest "
+              "design that meets its requirements, starting in repo %s. Write %s. Every "
+              "requirement id must be covered by a task; cite existing code with pointers. %s" % (
+                  feature_dir, repo, DESIGN_SHAPE, reads))
+        files = "design.md, delta.json, slices.json, tasks.jsonl"
     else:  # design_delta
-        do = (f"Revise the design at {feature_dir} (design.md, slices.json, tasks.jsonl). "
-              f"{_why(state, note)} Write all three "
-              f"files again to your draft directory ({DESIGN_SHAPE}). {reads}")
-        files = "design.md, slices.json, tasks.jsonl"
+        do = (f"Revise the design at {feature_dir} (design.md, delta.json, slices.json, tasks.jsonl). "
+              f"{_why(state, note)} Write all four files again to your draft directory, keeping "
+              f"every finished task as it is ({DESIGN_SHAPE}). {reads}")
+        files = "design.md, delta.json, slices.json, tasks.jsonl"
     code = []
     if kind in ("spec", "design"):
         text = scouting(home, state, repo, (state.get("text") or "") + " " + _spec_words(feature_dir))
         code = [{"path": "scouting", "lines": [1, len(text.splitlines()) or 1], "text": text,
                  "why": "git grep at the base; janus show for more", "raw": True}]
+    if kind in ("design", "design_delta"):  # 23.3: the delta is written against this
+        code.insert(0, map_block(home, state, repo))
     return {"do": do, "code": code, "checks": [],
             "done_when": f"{files} in your draft directory and pass janus's validation when you stop",
             "finish": compiler.finish(draft, compiler.DONE_SHAPE + ' (or "needs_context" with what is missing)')}
@@ -260,12 +301,19 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
                                                       pushback.ITEM_SHAPE, repo))
         return _reader_order(do, "items.json with one item in your draft directory passes "
                                  "janus's validation when you stop", draft)
-    if state["stage"] == "spec":
-        what = f"the spec at {feature_dir}/spec.md"
-    else:
-        what = ("the design for slice %d at %s (design.md, slices.json, tasks.jsonl), against the "
-                "approved spec.md there" % (state.get("slice") or 1, feature_dir))
-    do = (f"Challenge {what}. Raise only what would make the build go wrong or decide something the "
+    if state["stage"] != "spec":  # 23.3: the design's challenge is about ownership, with the map
+        do = (f"Challenge the design at {feature_dir} (design.md, delta.json, tasks.jsonl) on one "
+              "question: ownership. delta.json says which owners the feature adds or changes; the "
+              "map below says who owns what today. Raise an item only where a concept the delta "
+              "adds is already owned (name the owner and its file), where two tasks would build "
+              "the same idea, or where a task's owner is the wrong one for what the task does. "
+              "Anchor every item to a requirement id or a path:line at the base. Nothing else: "
+              f"no style, no alternative designs. Write {pushback.ITEM_SHAPE}. Read code at the "
+              f"base with `janus show {repo} <path>:<from>-<to>` or `janus grep {repo} <word>`.")
+        return _reader_order(do, "items.json in your draft directory passes janus's validation "
+                                 "when you stop", draft, [map_block(home, state, repo)])
+    do = (f"Challenge the spec at {feature_dir}/spec.md. Raise only what would make the build go "
+          "wrong or decide something the "
           "operator must decide: missing behaviour, forks with different outcomes, risks, "
           "contradictions. Anchor every item to a requirement id or a path:line at the base; say "
           f"what goes wrong and what you would do instead. No style opinions. Write "
@@ -328,6 +376,8 @@ def _check_ids(home):
 
 
 def _why(state, note):
+    if note and note != state.get("change_note"):  # janus's own reason: a park, findings
+        return f"Why: {note[:1500]}."
     if note or state.get("change_note"):
         return "The operator asked for these changes: {}.".format((note or state["change_note"])[:1500])
     r = _rulings(state)

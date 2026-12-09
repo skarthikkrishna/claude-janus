@@ -139,6 +139,103 @@ class Neighbourhood(unittest.TestCase):
         self.assertTrue(knowledge.has_cartographer_cards(self.home, "repo"))
 
 
+MAP = [{"concept": "Http", "paths": ["src/http/"], "does": "sends requests",
+        "surface": [{"name": "send", "path": "src/http/client.py", "blob": "b1"}]},
+       {"concept": "Clock", "paths": ["src/clock.py"], "does": "tells the time", "not": "sleeping",
+        "surface": [{"name": "now", "path": "src/clock.py", "blob": "b2"}]}]
+NEW = {"concept": "RetryBudget", "repo": "app", "change": "new", "paths": ["src/retry/"],
+       "surface": ["Budget"], "does": "counts attempts", "reason": "nothing counts attempts today"}
+
+
+class Delta(unittest.TestCase):
+    """23.3: a design's delta against the map."""
+
+    def problems(self, delta, **kw):
+        return owners.validate_delta(delta, {"app": MAP}, **kw)[0]
+
+    def test_a_good_delta_gives_the_map_the_feature_works_under(self):
+        problems, applied = owners.validate_delta(
+            [NEW, {"concept": "Http", "repo": "app", "change": "changed", "does": "asks the budget first"}],
+            {"app": MAP})
+        self.assertEqual(problems, [])
+        rows = {r["concept"]: r for r in applied["app"]}
+        self.assertEqual(sorted(rows), ["Clock", "Http", "RetryBudget"])
+        self.assertEqual((rows["Http"]["does"], rows["Http"]["paths"]),
+                         ("asks the budget first", ["src/http/"]))        # paths kept
+        self.assertEqual(MAP[0]["does"], "sends requests")                # the map itself is untouched
+
+    def test_each_rule_is_one_line(self):
+        self.assertIn("not a list", self.problems({})[0])
+        self.assertIn("a new owner needs a `reason`", self.problems([dict(NEW, reason=" ")])[0])
+        self.assertIn("Clock is already in the map of app: one concept has one owner",
+                      self.problems([dict(NEW, concept="Clock")])[0])
+        self.assertIn("`changed`, but the map has no such concept",
+                      self.problems([dict(NEW, change="changed")])[0])
+        self.assertEqual(self.problems([dict(NEW, paths=["src/http/"])]),
+                         ["RetryBudget: path src/http/ is already owned by Http"])
+        self.assertIn("`repo` must be one of app", self.problems([dict(NEW, repo="other")])[0])
+        self.assertIn("`change` must be one of", self.problems([dict(NEW, change="add")])[0])
+        self.assertIn("`paths` must list", self.problems([dict(NEW, paths=[])])[0])
+        self.assertIn("13 rows, over 12", self.problems(
+            [dict(NEW, concept=f"C{i}", paths=[f"p{i}/"]) for i in range(13)])[0])
+
+    def test_mapped_is_for_code_that_exists(self):
+        row = {"concept": "Config", "repo": "app", "change": "mapped", "paths": ["src/config.py"]}
+        self.assertEqual(self.problems([row], exists=lambda repo, p: True), [])
+        self.assertEqual(self.problems([row], exists=lambda repo, p: False),
+                         ["Config: `mapped` path src/config.py is not in app"])
+
+
+class TaskOwners(unittest.TestCase):
+    def setUp(self):
+        self.applied = owners.validate_delta([NEW], {"app": MAP})[1]
+
+    def problems(self, **task):
+        t = dict({"id": "t01", "slice": 1, "owner": "RetryBudget"}, **task)
+        return owners.task_problems([t], {1: "app"}, self.applied,
+                                    is_test=lambda repo, p: p.startswith("tests/"))
+
+    def test_a_task_has_one_owner_from_the_map_or_the_delta(self):
+        self.assertEqual(self.problems(new=["src/retry/budget.py", "tests/test_budget.py"],
+                                       uses=["Clock"]), [])
+        self.assertIn("owner None is not in the map or the delta of app", self.problems(owner=None)[0])
+        self.assertIn("owner 'Budget' is not in the map", self.problems(owner="Budget")[0])
+        self.assertIn("uses 'Timer', which is not in the map", self.problems(uses=["Timer"])[0])
+        self.assertIn("uses its own owner", self.problems(uses=["RetryBudget"])[0])
+
+    def test_task_paths_fall_inside_the_owner_and_tests_are_exempt(self):
+        self.assertEqual(self.problems(owns=["src/http/client.py"]),
+                         ["t01: path src/http/client.py is outside its owner RetryBudget (src/retry/)"])
+        self.assertEqual(self.problems(new=["tests/retry/test_x.py"]), [])
+        self.assertIn("9 paths, over 8", self.problems(new=[f"src/retry/f{i}.py" for i in range(9)])[0])
+
+    def test_owns_is_derived_from_the_owner(self):
+        rows = self.applied["app"]
+        self.assertEqual(owners.derived_owns({"owner": "RetryBudget"}, rows), ["src/retry/"])
+        self.assertEqual(owners.derived_owns({"owner": "RetryBudget", "owns": ["src/retry/a.py"]}, rows),
+                         ["src/retry/a.py"])
+        self.assertEqual(owners.derived_owns({"owner": "Nobody"}, rows), [])
+
+    def test_the_use_lines_are_signatures_and_say_what_is_not_written_yet(self):
+        text = {"src/clock.py": "import time\n\ndef now() -> float:\n    return time.time()\n"}
+        self.assertEqual(owners.surface_lines(MAP[1], text.get),
+                         ["Clock.now: def now() -> float  [src/clock.py:3]"])
+        new = next(r for r in self.applied["app"] if r["concept"] == "RetryBudget")
+        self.assertEqual(owners.surface_lines(new, text.get),
+                         ["RetryBudget.Budget  [src/retry/] (not written yet)"])
+
+    def test_the_plan_cards_digest_is_at_most_eight_lines(self):
+        tasks = [{"owner": "RetryBudget", "uses": ["Clock"]}, {"owner": "Http", "uses": ["RetryBudget"]}]
+        self.assertEqual(owners.digest([NEW], tasks),
+                         ["New owner   RetryBudget   src/retry/   counts attempts",
+                          "Tasks in    Http", "Uses        Clock (no second copy)"])
+        many = [dict(NEW, concept=f"C{i}") for i in range(12)]
+        got = owners.digest(many, tasks)
+        self.assertEqual((len(got), got[-1]), (8, "+7 more in delta.json"))
+        self.assertEqual(owners.row_text(MAP[1]),
+                         "Clock [src/clock.py]: tells the time; not: sleeping; surface: now")
+
+
 TS = """import { a } from './a'
 export interface Budget {
   limit: number

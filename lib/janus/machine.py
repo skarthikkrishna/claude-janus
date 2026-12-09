@@ -21,7 +21,8 @@ from janus.fold import FOLD, apply
 from janus.ledger import Ledger, event
 from janus.parks import ABANDON, ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_EDIT, APPROVE, \
     APPROVE_COMMIT, CLEAN_LABELS, ECONOMY, EXCLUDE_EDIT, MOVE, NO_OPTIONS, PARK, PARKS, RAISE_CAP, \
-    RECOVER_ACTS, REEVALUATE, REQUEST_CHANGES, RESIZE, RETRY_NOTE, REWORK, SHIP_PARKS, SPLIT_TASK
+    RECOVER_ACTS, REEVALUATE, REPLAN, REQUEST_CHANGES, RESIZE, RETRY_NOTE, REWORK, SHIP_PARKS, \
+    SPLIT_TASK
 
 TERMINAL = ("done", "abandoned")
 S_CAPS = {"repos": 1, "files": 5, "lines": 150}  # [assumed] spec 6.1; tuned in the beta
@@ -49,7 +50,14 @@ FEATURE_GATES = {"spec": ("challenge", "spec"), "design": ("challenge", "plan")}
 CARD_HEADER = {"spec": "Spec", "plan": "Plan", "diff": "Diff", "slice": "Slice"}
 GRANTS = {"Approve and run to ship prep": "ship_prep", "Approve and run this slice": "slice",
           "Approve, stepwise": "stepwise"}
-LARGE = {"tasks": 15, "repos": 1}  # 6.2: more than 15 tasks, or more than one repo, is L
+ONE_SHOT_TASKS = 15  # [assumed] 23.3: a design with more tasks is not offered a one-shot grant
+# park options that send the current task back to the planner, and what the planner is told
+REPLANS = {
+    ADD_POINTERS: "the builder of %s stopped for lack of context (%s): add the pointers it needs",
+    SPLIT_TASK: "the builder of %s ran out of turns (%s): split it into smaller tasks",
+    REPLAN: "task %s cannot be built as designed (%s): change the design, its owners or its "
+            "tasks, so that it can",
+}
 # planner and reviewer order kinds, and the scope their tokens use (8.1): s0 for the
 # spec, s<n> for slice n's design
 SPEC_KINDS, DESIGN_KINDS = ("spec", "spec_delta"), ("design", "design_delta")
@@ -92,7 +100,7 @@ def token(state, attempt=None):
 
 
 def is_feature(state):
-    return state.get("size") not in (None, "S")  # "feature" at intake, then M or L
+    return state.get("size") not in (None, "S")  # S, or "feature" (23.3: one feature size)
 
 
 def workflow_due(state):
@@ -259,10 +267,8 @@ def _slice_end(state):
     """The slice is built. A slice grant ends here; a one-shot grant passes the slice
     gate itself (16.2) unless a main-checkout change waits to be acknowledged."""
     g = state.get("grant") or {}
-    nxt_tasks = (state.get("plan") or {}).get(str(state["slice"] + 1))
     dis = (state.get("discharges") or {}).get("{}/{}".format(state.get("repo"), state["slice"]), {})
-    if g.get("kind") == "ship_prep" and not state.get("checkout_changed") and dis == {} and \
-            (repo_last(state) or nxt_tasks):  # a slice still to be designed gets its card
+    if g.get("kind") == "ship_prep" and not state.get("checkout_changed") and dis == {}:
         # (an obligation with consumer hits, or one search cannot discharge, stops it: 4.12)
         auto = event("slice_auto_passed", {"slice": state["slice"], "grant": g.get("id")})
         if repo_last(state):
@@ -270,9 +276,7 @@ def _slice_end(state):
             moved = event("ship_ready", {"stage": "ship_prep"})
             after = _after(state, auto, ended, moved)
             return [auto, ended, moved, _issue(after, "ship", kind="ship", labels=LABELS["ship"])]
-        opened = event("slice_opened", {"slice": state["slice"] + 1})
-        after = _after(state, auto, opened)
-        return [auto, opened] + _next_task(after)
+        return [auto] + _open_next_slice(_after(state, auto))
     out = []
     if g.get("kind"):
         out.append(event("grant_ended", {"reason": "slice_ready", "kind": g["kind"], "id": g.get("id")}))
@@ -669,9 +673,8 @@ def repo_last(state):
 
 
 def _after_repo_ship(state):
-    """A repo shipped and slices remain: the next slice's plan card (P6-01); when a
-    later slice waits for this repo's release, awaiting_external and the release card
-    first (P6-05)."""
+    """A repo shipped and slices remain: the next slice (P6-01); when a later slice
+    waits for this repo's release, awaiting_external and the release card first (P6-05)."""
     mine = {k for k, v in (state.get("slice_repo") or {}).items() if v == state.get("repo")}
     waits = any(set(str(x) for x in deps) & mine for k, deps in (state.get("depends") or {}).items()
                 if int(k) > state["slice"])
@@ -683,14 +686,17 @@ def _after_repo_ship(state):
 
 
 def _open_next_slice(state):
+    """The next slice builds at once (23.3: the design and its plan card covered every
+    slice): through `janus prepare` when its repo is new to the feature, under the grant
+    in force, or a new one of the kind the plan card chose when that grant has ended."""
     nxt = state["slice"] + 1
-    opened = event("slice_opened", {"slice": nxt, "stage": "design"})
-    after = _after(state, opened)
-    if not (after.get("plan") or {}).get(str(nxt)):  # listed, not yet designed: design it now
-        return [opened] + _role_order(after, "design_delta", note=(
-            "slice %d (repo %s) has no tasks yet: add its tasks to tasks.jsonl, keeping every "
-            "existing task as it is" % (nxt, (after.get("slice_repo") or {}).get(str(nxt), "?"))))
-    return [opened] + _approval_card(after)
+    repo = (state.get("slice_repo") or {}).get(str(nxt)) or state.get("repo")
+    stage = "build" if repo in (state.get("bases") or {}) else "prepare"
+    out = [event("slice_opened", {"slice": nxt, "stage": stage})]
+    if not (state.get("grant") or {}).get("kind"):
+        out.append(event("grant_given", {"kind": state.get("grant_kind") or "stepwise", "slice": nxt,
+                                         "id": "g%d" % (state.get("grants", 0) + 1)}))
+    return out + _enter(_after(state, *out), stage)
 
 
 def _void_pending(state, gate, why):
@@ -958,7 +964,7 @@ def bump_card(state, gate, *, detail=None):
     return out
 
 
-def show_card(state, tool_use_id, *, hash=None, artifacts=None, gate=None):
+def show_card(state, tool_use_id, *, hash=None, artifacts=None, gate=None, asked=None):
     gate = gate or pending_gate(state)
     if gate is None:
         raise Refused("no card is pending")
@@ -966,7 +972,7 @@ def show_card(state, tool_use_id, *, hash=None, artifacts=None, gate=None):
     if c.get("status") != "issued":
         raise Refused("the {} card is not waiting to be shown ({})".format(gate, c.get("status")))
     return [event("card_shown", {"gate": gate, "tool_use_id": tool_use_id, "hash": hash,
-                                 "artifacts": artifacts or {}})]
+                                 "artifacts": artifacts or {}, "asked": list(asked or ())})]
 
 
 def shown_gate(state, tool_use_id):
@@ -1078,12 +1084,10 @@ def _on_park(state, option):
             ([event("value_set", {"field": "economy", "value": month})] if option == ECONOMY
              else []) + \
             [event("resumed", {"reason": "budget_80", "stage": stage, "option": option})]
-    if option in (ADD_POINTERS, SPLIT_TASK):  # 6.3: the planner reworks the task
+    if option in REPLANS:  # 6.3, 23.3: the planner reworks the task
         tid = (state.get("task") or {}).get("id")
         said = (state["cards"]["park"].get("detail") or {}).get("text") or "no note"
-        why = ("the builder of %s stopped for lack of context (%s): add the pointers it needs"
-               if option == ADD_POINTERS else
-               "the builder of %s ran out of turns (%s): split it into smaller tasks") % (tid, said)
+        why = REPLANS[option] % (tid, said)
         out = [event("gate_passed", {"gate": "park", "option": option}),
                event("resumed", {"reason": state["park"]["reason"], "stage": "design",
                                  "option": option}),
@@ -1243,28 +1247,16 @@ def intake_feature(state, *, feature_id, slug, repo=None, text="", preset="stand
     return [created] + _role_order(_after(state, created), "spec")
 
 
-def undesigned(state):
-    """Listed slices after the current one that have no tasks yet."""
-    plan = state.get("plan") or {}
-    return [n for n in state.get("slices") or [] if n > (state.get("slice") or 0)
-            and not plan.get(str(n))]
+def task_count(state):
+    """Every task of the design, built or not."""
+    return len(state.get("tasks_done") or []) + sum(len(v) for v in (state.get("plan") or {}).values())
 
 
 def _approval_card(state, detail=None):
     gate = "spec" if state["stage"] == "spec" else "plan"
     labels = list(LABELS[gate])
-    missing = undesigned(state) if gate == "plan" else []
-    if missing and state.get("size") == "M" and not state.get("designs_asked"):
-        # 16.2: a one-shot grant covers every slice, so every design is on the one plan
-        # card: the planner designs the listed slices first (asked once)
-        asked = event("value_set", {"field": "designs_asked", "value": True})
-        return [asked] + _role_order(_after(state, asked), "design_delta", note=(
-            "every slice is approved on this one plan card: add the tasks of slice{} {} to "
-            "tasks.jsonl, keeping every existing task as it is".format(
-                "s" if len(missing) > 1 else "", ", ".join(str(n) for n in missing))))
-    if gate == "plan" and (state.get("size") == "L" or missing):
-        # U6: no one-shot grant for L; nor while a listed slice has no design to approve
-        labels.remove("Approve and run to ship prep")
+    if gate == "plan" and task_count(state) > ONE_SHOT_TASKS:
+        labels.remove("Approve and run to ship prep")  # 23.3: the one-shot grant's cap
     return [_issue(state, gate, labels=labels, detail=detail)]
 
 
@@ -1306,19 +1298,9 @@ def _feature_next(state, kind, data):
                                        "unresolved": co.get("summary") or "see the converge note"})
             return [rec, mark] + _slice_end(_after(state, mark))
         return [rec] + _feature_next(state, kind, dict(data, plan=None))
-    if kind == "design":
-        out, after = [], state
-        if state.get("size") not in ("M", "L"):  # the first design decides M or L
-            if not isinstance(data.get("tasks"), int):
-                raise Refused("the first design's task count is needed to size the feature")
-            large = int(data.get("tasks") or 0) > LARGE["tasks"] or \
-                int(data.get("repos") or 1) > LARGE["repos"]
-            out.append(event("size_set", {"size": "L" if large else "M",
-                                          "tasks": data.get("tasks"), "repos": data.get("repos")}))
-            after = _after(state, out[0])
-        if preset(state).get("challenge") and (state["slice"] == 1 or data.get("new_topic")):
-            return out + _role_order(after, "challenge")
-        return out + _approval_card(after)
+    if kind == "design" and preset(state).get("challenge") and \
+            (state["slice"] == 1 or data.get("new_topic")):
+        return _role_order(state, "challenge")  # 23.3: once, on the delta
     return _approval_card(state)  # a delta: the redraft goes to approval
 
 
@@ -1500,19 +1482,21 @@ def _on_spec(state, option):
 def _on_plan(state, option):
     if option == REQUEST_CHANGES:
         return _change_request(state, "plan")
-    if option not in GRANTS or (option == "Approve and run to ship prep" and state.get("size") == "L"):
+    if option not in GRANTS or (option == "Approve and run to ship prep"
+                                and task_count(state) > ONE_SHOT_TASKS):
         raise Refused(f"{option!r} is not a grant here")
     approved = state["cards"]["plan"].get("artifacts") or {}
     # a repo's first slice prepares it first (17.3): base, work tree, recipe, first check
     stage = "build" if state.get("repo") in (state.get("bases") or {}) else "prepare"
     c = state["cards"]["plan"]
     here = []
-    # P5-10: `Where 1` is the feature's repo when it enters build for the first time (the
-    # card asks only then, and only where 17.2 allows in place); `Here, on <branch>`
-    ans = (c.get("answers") or {}).get("Where 1") or ""
-    if ans.startswith("Here, on ") and stage == "prepare":
-        here.append(event("mode_set", {"repo": state.get("repo"), "mode": "in_place",
-                                       "in_place_branch": ans[len("Here, on "):].strip()}))
+    # P5-10: `Where <n>` is the n-th repo the card asked about (those entering build for
+    # the first time, where 17.2 allows in place); `Here, on <branch>` is in place
+    for n, repo in enumerate(c.get("asked") or [state.get("repo")], 1):
+        ans = (c.get("answers") or {}).get(f"Where {n}") or ""
+        if ans.startswith("Here, on ") and repo not in (state.get("bases") or {}):
+            here.append(event("mode_set", {"repo": repo, "mode": "in_place",
+                                           "in_place_branch": ans[len("Here, on "):].strip()}))
     acks = [event("obligations_acknowledged", {"note": state.get("migration_note"),
                                                "count": len(state.get("obligations") or [])})] \
         if any(not o.get("acknowledged") for o in state.get("obligations") or []) else []
@@ -1525,7 +1509,7 @@ def _on_plan(state, option):
 
 
 def _on_slice(state, option):
-    """6.2 slice_ready: the next slice's plan card, or ship prep after the last."""
+    """6.2 slice_ready: the next slice's build, or ship prep after the repo's last."""
     if option == PARK:
         return park(state, "operator_stop")
     if option == REQUEST_CHANGES:
@@ -1535,7 +1519,7 @@ def _on_slice(state, option):
         if option == APPROVE_COMMIT:
             out.append(event("commit_requested", {"repo": state["repo"]}))
         return out
-    passed = event("gate_passed", {"gate": "slice", "option": option, "stage": "design"})
+    passed = event("gate_passed", {"gate": "slice", "option": option})
     return [passed] + _open_next_slice(_after(state, passed))
 
 

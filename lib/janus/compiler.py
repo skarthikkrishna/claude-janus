@@ -13,6 +13,7 @@ from janus import gitx
 
 INSTRUCTION_TOKENS = 1500
 CODE_TOKENS = 2500
+USES_SHARE = 5          # a task's `uses` surfaces take at most a fifth of the code budget (23.3)
 MAX_RULES = 12
 NOTE_CHARS = 1200       # a previous-attempt note longer than this fails the release
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "families.json")
@@ -38,6 +39,11 @@ def chars_per_token(model, profile=None):
     with open(DATA) as f:
         table = json.load(f)["chars_per_token"]
     return float(table.get(family_of(model), table["default"]))
+
+
+def uses_budget(cpt):
+    """Characters the `USE` block of an order may take."""
+    return int(CODE_TOKENS * cpt / USES_SHARE)
 
 
 def _scope_line(spec):
@@ -94,7 +100,8 @@ def compile_order(spec):
     """spec keys: role, feature, scope, task, attempt, worktree, draft, do, and
     optionally owns, new, cap_files, cap_lines, previous, rules (knowledge card
     lines), code (inlined blocks), checks ([{id, argv}]), done_when (text, for
-    roles without checks), finish (text), cpt (characters per token)."""
+    roles without checks), finish (text), cpt (characters per token), uses (lines: the
+    surfaces of the owners a task must call)."""
     wt = str(spec["worktree"])
     cpt = float(spec.get("cpt") or 4.0)
     head = [
@@ -134,6 +141,13 @@ def compile_order(spec):
                            f"nothing is truncated")
     code = _code(spec.get("code"))
     code_text = ("CONTEXT:\n" + "\n".join(code) + "\n") if code else ""
+    uses = list(spec.get("uses") or ())
+    if uses:  # 23.3: signatures of the owners this task calls; never the bodies
+        block = "USE, DO NOT RE-IMPLEMENT (call these; write no second copy):\n" + "\n".join(uses) + "\n"
+        if len(block) > uses_budget(cpt):
+            raise CompileError(f"the `uses` surfaces are {len(block)} characters, over the "
+                               f"{uses_budget(cpt)} share; nothing is truncated")
+        code_text = block + code_text
     cbudget = int(CODE_TOKENS * cpt)
     if len(code_text) > cbudget:
         raise CompileError(f"inlined code is {len(code_text)} characters, over the {cbudget} "
@@ -143,6 +157,25 @@ def compile_order(spec):
     return body
 
 
+def work_text(worktree, path):
+    """A work tree file's text as it is now, or None when it is not there."""
+    try:
+        with open(os.path.join(os.fspath(worktree), path), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def work_files(worktree, directory, limit=40):
+    """Files under a work tree directory, relative to the work tree, at most `limit`."""
+    out, root = [], os.fspath(worktree)
+    for d, _, names in os.walk(os.path.join(root, directory)):
+        out += [os.path.relpath(os.path.join(d, n), root).replace(os.sep, "/") for n in sorted(names)]
+        if len(out) >= limit:
+            break
+    return sorted(out)[:limit]
+
+
 def inline(task, *, repo_dir, worktree):
     """Code blocks for a task's stamped pointers: a blob from the object store, or
     for a `late` pointer the work tree's file as it is at release."""
@@ -150,12 +183,9 @@ def inline(task, *, repo_dir, worktree):
     for p in task.get("pointers", []):
         first, last = p["lines"]
         if p.get("late"):
-            path = os.path.join(os.fspath(worktree), p["path"])
-            try:
-                with open(path, encoding="utf-8", errors="replace") as f:
-                    text = f.read()
-            except OSError:
-                raise CompileError("pointer {} is missing from the work tree".format(p["path"])) from None
+            text = work_text(worktree, p["path"])
+            if text is None:
+                raise CompileError("pointer {} is missing from the work tree".format(p["path"]))
         else:
             if not p.get("blob"):
                 raise CompileError("pointer {} was never stamped".format(p["path"]))

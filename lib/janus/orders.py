@@ -12,7 +12,8 @@ layout and budgets are compiler.py's (P2-03).
 """
 
 from janus import checks, compiler, drafts, fresh, gitx, hygiene, inplace, judge, knowledge, \
-    ledger, machine, meter, planning, profiles, provision, session, slices, stop, store, tokens, workspace
+    ledger, machine, meter, owners, planning, profiles, provision, session, slices, stop, store, tokens, \
+    workspace
 from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
 
@@ -82,6 +83,8 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
                                            worktree=worktree)
         except (LookupError, compiler.CompileError) as e:
             raise OrderRefused(f"cannot inline the task's code: {e}") from None
+    if t["role"] == "builder" and task.get("uses"):  # 23.3: signatures as the tree has them now
+        spec["uses"] = _uses(home, state, task, worktree)
     if t["role"] == "judge":
         spec.update(_judge_spec(home, state, tok, task))
     elif t["role"] == "planner":
@@ -110,6 +113,15 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
         return compiler.compile_order(spec)
     except compiler.CompileError as e:
         raise OrderRefused(str(e)) from None
+
+
+def _uses(home, state, task, worktree):
+    """The `USE` lines of a builder's order: each used owner's surface, read from the
+    work tree, so what an earlier task of the feature wrote is there."""
+    rows = {r["concept"]: r for r in tasks_mod.owner_rows(home, state, state.get("repo"))}
+    return [line for u in task["uses"] if u in rows
+            for line in owners.surface_lines(rows[u], lambda p: compiler.work_text(worktree, p),
+                                             lambda d: compiler.work_files(worktree, d))]
 
 
 def _judge_spec(home, state, tok, task):

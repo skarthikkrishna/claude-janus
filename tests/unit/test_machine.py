@@ -20,7 +20,8 @@ TABLE = {
     (None, "intake"): {"setup", "prepare"},
     ("setup", "card:Approve"): {"prepare"},
     ("setup", "card:Not now"): {"parked"},
-    ("prepare", "prepared"): {"build", "parked"},
+    # a slice opened with nothing left to build ends at once (its card, or ship prep)
+    ("prepare", "prepared"): {"build", "parked", "slice_ready", "ship_prep", "converge"},
     ("build", "release"): {"build"},
     ("build", "order_done"): {"diff_review", "parked", "build", "slice_ready", "ship_prep"},
     ("build", "judge_done"): {"diff_review", "build", "parked", "slice_ready", "ship_prep"},
@@ -33,14 +34,16 @@ TABLE = {
     ("diff_review", "card:Approve and commit"): {"ship_prep", "diff_review"},
     ("diff_review", "card:Request changes"): {"build"},
     ("diff_review", "card:Park"): {"parked"},
-    ("ship_prep", "commit_seen"): {"done", "parked", "design", "awaiting_external"},
+    # 23.3: the next slice builds at once (prepare first when its repo is new)
+    ("ship_prep", "commit_seen"): {"done", "parked", "build", "prepare", "awaiting_external",
+                                   "slice_ready", "converge"},
     # provider first (6.2, P6-05)
     # 13.5: the answer waits for a later fetch (`janus prepare`), then the next slice opens
     ("awaiting_external", "card:Released"): {"awaiting_external"},
     ("awaiting_external", "card:Released, no pin change needed"): {"awaiting_external"},
-    ("awaiting_external", "release_fetched"): {"design"},
+    ("awaiting_external", "release_fetched"): {"build", "prepare", "slice_ready", "converge"},
     ("awaiting_external", "card:Park"): {"parked"},
-    ("awaiting_external", "release_seen"): {"design"},
+    ("awaiting_external", "release_seen"): {"build", "prepare", "slice_ready", "converge"},
     ("ship_prep", "commit_failed"): {"parked"},
     ("ship_prep", "commit_blocked"): {"parked"},
     ("ship_prep", "commit_detected"): {"ship_prep"},
@@ -84,7 +87,7 @@ TABLE = {
     ("design", "card:Approve and run this slice"): {"build", "prepare"},
     ("design", "card:Approve, stepwise"): {"build", "prepare"},
     # slices (6.2, P5-01)
-    ("slice_ready", "card:Approve"): {"design", "ship_prep"},
+    ("slice_ready", "card:Approve"): {"build", "prepare", "ship_prep", "slice_ready", "converge"},
     ("slice_ready", "card:Approve and commit"): {"ship_prep"},
     ("slice_ready", "card:Request changes"): {"design"},
     ("slice_ready", "card:Park"): {"parked"},
@@ -465,9 +468,9 @@ class FeaturePath(unittest.TestCase):
         s.answer("Approve", tid="tu2")
         self.assertEqual((s.state["stage"], s.state["slice"]), ("design", 1))
         self.assertEqual(s.state["authorised"], "f1.s1.t00.p1")
-        self.run_role(s, data={"tasks": 12, "repos": 1})
-        self.assertEqual(s.state["size"], "M")
-        self.assertEqual(s.state["authorised"], "f1.s1.t00.r1")  # challenge at slice 1
+        self.run_role(s, data={"plan": {"1": ["t%02d" % i for i in range(1, 13)]}})
+        self.assertEqual(s.state["size"], "feature")  # 23.3: one feature size
+        self.assertEqual(s.state["authorised"], "f1.s1.t00.r1")  # the design's one challenge
         self.run_role(s, data={})  # nothing admitted: straight to the plan card
         self.assertEqual(machine.current_gate(s.state), "plan")
         self.assertIn("Approve and run to ship prep", s.state["cards"]["plan"]["labels"])
@@ -476,13 +479,12 @@ class FeaturePath(unittest.TestCase):
         self.assertEqual(s.state["grant"], {"kind": "slice", "slice": 1, "id": "g1"})
         self.assertEqual(machine.next_action(s.state).verb, "janus prepare")
 
-    def test_prototype_skips_the_challenge_and_large_has_no_one_shot(self):
+    def test_prototype_skips_the_challenge_and_a_long_design_has_no_one_shot(self):
         s = self.start("prototype")
         self.run_role(s)
         self.assertEqual(machine.current_gate(s.state), "spec")
         s.answer("Approve")
-        self.run_role(s, data={"tasks": 3, "repos": 2})
-        self.assertEqual(s.state["size"], "L")
+        self.run_role(s, data={"plan": {"1": ["t%02d" % i for i in range(1, 17)]}})  # 16 tasks
         self.assertNotIn("Approve and run to ship prep", s.state["cards"]["plan"]["labels"])
         s.do(machine.show_card, "tu9")
         evs = s.do(machine.answer_card, "tu9", "Approve and run to ship prep")
@@ -584,14 +586,15 @@ class FeaturePath(unittest.TestCase):
         self.assertEqual([r["answer"] for r in s.state["rulings"]], ["A", "B", "A", "B", "A"])
         self.assertEqual({r["scope"] for r in s.state["rulings"]}, {"s0"})
 
-    def test_the_first_design_needs_its_task_count(self):
+    def test_two_repos_do_not_withhold_the_one_shot_grant(self):
+        """23.3: the M/L split is gone; only the task count caps the one-shot grant."""
         s = self.start("prototype")
         self.run_role(s)
         s.answer("Approve")
-        tok = s.state["authorised"]
-        s.do(machine.release_order, tok, "ag")
-        with self.assertRaises(Refused):
-            s.do(machine.role_done, tok, status="done", data={})
+        self.run_role(s, data={"plan": {"1": ["t01"], "2": ["t02"]},
+                               "slice_repo": {"1": "lib", "2": "app"}})
+        self.assertIn("Approve and run to ship prep", s.state["cards"]["plan"]["labels"])
+        self.assertEqual(machine.task_count(s.state), 2)
 
 
 class Decisions(unittest.TestCase):
@@ -825,20 +828,33 @@ class Grants(unittest.TestCase):
         self.assertEqual(s.state["unresolved"], "round 2")
         self.assertEqual(sum(1 for o in s.state["orders"].values() if o.get("kind") == "converge"), 2)
 
-    def test_a_listed_slice_without_tasks_is_designed_when_it_opens(self):
-        """Live P6-07: slices.json listed slices 2 and 3 with no tasks yet, and the
-        feature went to done after slice 1."""
-        s = self.build(plan={"1": ["t01", "t02"]})
-        s.do(lambda st: [ledger.event("plan_recorded", {"plan": {"1": ["t01", "t02"]},
+    def test_the_next_slice_builds_without_a_second_plan_card(self):
+        """23.3: one design and one plan card per feature. Approving a slice card opens
+        the next slice's build under a new grant of the kind the plan card chose."""
+        s = self.build(plan={"1": ["t01"], "2": ["t02"]})
+        s.do(lambda st: [ledger.event("plan_recorded", {"plan": {"1": ["t01"], "2": ["t02"]},
                                                          "slice_repo": {"1": "app", "2": "app"}})])
-        self.assertEqual(s.state["slices"], [1, 2])
-        self.done(s)
         self.done(s)
         self.conv(s)
+        self.assertIsNone(s.state["grant"])                                   # ended at the slice card
         s.answer("Approve", tid="tuA")
-        tok = s.state["authorised"]
-        self.assertEqual((s.state["stage"], s.state["slice"]), ("design", 2))
-        self.assertEqual(s.state["orders"][tok]["kind"], "design_delta")
+        self.assertEqual((s.state["stage"], s.state["slice"]), ("build", 2))
+        self.assertEqual(s.state["grant"], {"kind": "slice", "slice": 2, "id": "g2"})
+        self.assertEqual(s.state["authorised"], "f1.s2.t02.b1")
+        self.assertNotIn("plan", [e["data"].get("gate") for e in s.log[-6:] if e["ev"] == "card_issued"])
+
+    def test_a_slice_in_a_new_repo_is_prepared_first(self):
+        s = self.build(plan={"1": ["t01"], "2": ["t02"]})
+        s.do(lambda st: [ledger.event("plan_recorded", {"plan": {"1": ["t01"], "2": ["t02"]},
+                                                         "slice_repo": {"1": "app", "2": "lib"}})])
+        self.done(s)
+        self.conv(s)
+        s.answer("Approve", tid="tuA")                                        # app's last slice
+        s.do(machine.commit_seen, repo="app", commit="c1", tree_matches=True)
+        self.assertEqual((s.state["stage"], s.state["slice"], s.state["repo"]), ("prepare", 2, "lib"))
+        self.assertEqual(machine.next_action(s.state).verb, "janus prepare")
+        s.do(machine.prepared, repo="lib", ok=True)
+        self.assertEqual(s.state["authorised"], "f1.s2.t02.b1")
 
     def test_review_fixes(self):
         # a second `go` while the task it started runs is refused
@@ -882,12 +898,14 @@ class ShipOrder(unittest.TestCase):
             s.do(machine.role_done, tok, status="done", data=data or {})
         role()
         s.answer("Approve", tid="a1")
-        role({"tasks": 3, "repos": 3, "plan": {"1": ["t01"], "2": ["t02"], "3": ["t03"]},
+        role({"plan": {"1": ["t01"], "2": ["t02"], "3": ["t03"]},
               "slice_repo": {"1": "lib", "2": "app1", "3": "app2"}, "depends": {"2": [1], "3": [1]}})
         order = []
+        s.answer("Approve and run this slice", tid="p1")                      # the one plan card
         for n, repo in ((1, "lib"), (2, "app1"), (3, "app2")):
+            self.assertEqual((s.state["stage"], s.state["repo"]), ("prepare", repo))
             s.do(lambda st, r=repo: [ledger.event("base_taken", {"repo": r, "commit": "c0", "mode": "worktree"})])
-            s.answer("Approve and run this slice", tid=f"p{n}")
+            s.do(machine.prepared, repo=repo, ok=True)
             tok = s.state["authorised"]
             s.do(machine.release_order, tok, "ag")
             s.do(machine.order_done, tok, status="done", checks_green=True, reconciled=True, files=1, lines=2)
@@ -904,44 +922,30 @@ class ShipOrder(unittest.TestCase):
         self.assertEqual(s.state["ship"], {"lib": "committed", "app1": "committed", "app2": "committed"})
 
 
-class OneShotCoversEverySlice(unittest.TestCase):
-    """16.2: a one-shot grant's slices are all designed and approved on the one plan card."""
+class Replan(unittest.TestCase):
+    """23.3 (G1): a park that shows the design was wrong sends the task back to the
+    planner, and the work returns behind the plan card."""
 
-    def design(self, data):
-        s = Sim()
-        s.do(machine.intake_feature, feature_id="f1", slug="feat", repo="app", preset="prototype")
+    def test_outside_ownership_and_a_second_reject_offer_replan_on_the_feature_path(self):
+        self.assertEqual(machine.park_labels("outside_ownership", {"feature": True}),
+                         ["Retry with a note", "Accept the paths into this task", "Replan", "Abandon"])
+        self.assertEqual(machine.park_labels("judge_reject", {"feature": True}),
+                         ["Retry with a note", "Accept as is", "Replan", "Abandon"])
+        self.assertNotIn("Replan", machine.park_labels("outside_ownership", {}))   # the small path
+
+    def test_replan_is_a_planner_delta_and_then_the_plan_card(self):
+        s = Grants().build(plan={"1": ["t01", "t02"]})
         tok = s.state["authorised"]
         s.do(machine.release_order, tok, "ag")
-        s.do(machine.role_done, tok, status="done", data={})
-        s.answer("Approve", tid="a1")                                        # the spec
+        s.do(machine.order_parked, tok, "outside_ownership", {"text": "new definitions outside Clock"})
+        self.assertIn("Replan", s.state["cards"]["park"]["labels"])
+        s.answer("Replan", tid="tuR")
         tok = s.state["authorised"]
-        s.do(machine.release_order, tok, "ag")
-        s.do(machine.role_done, tok, status="done", data=data)
-        return s
-
-    def role(self, s, data):
-        tok = s.state["authorised"]
-        self.assertTrue(tok and ".s1." in tok and tokens.role_of(tok) == "planner", tok)
-        s.do(machine.release_order, tok, "ag")
-        s.do(machine.role_done, tok, status="done", data=data)
-
-    def test_listed_slices_are_designed_before_the_plan_card(self):
-        s = self.design({"tasks": 2, "repos": 1, "plan": {"1": ["t01"]},
-                         "slice_repo": {"1": "app", "2": "app"}})
-        self.assertEqual(s.state["size"], "M")
-        self.assertIsNone(machine.pending_gate(s.state))                  # no plan card yet
-        self.role(s, {"plan": {"1": ["t01"], "2": ["t02"]}, "slice_repo": {"1": "app", "2": "app"}})
+        self.assertEqual((s.state["stage"], s.state["orders"][tok]["kind"]), ("design", "design_delta"))
+        self.assertIn("cannot be built as designed", s.state["orders"][tok]["note"])
+        s.do(machine.release_order, tok, "ag2")
+        s.do(machine.role_done, tok, status="done", data={"plan": {"1": ["t01", "t02", "t03"]}})
         self.assertEqual(machine.pending_gate(s.state), "plan")
-        self.assertIn("Approve and run to ship prep", s.state["cards"]["plan"]["labels"])
-
-    def test_a_slice_still_without_tasks_withholds_the_one_shot_grant(self):
-        s = self.design({"tasks": 2, "repos": 1, "plan": {"1": ["t01"]},
-                         "slice_repo": {"1": "app", "2": "app"}})
-        self.role(s, {"plan": {"1": ["t01"]}, "slice_repo": {"1": "app", "2": "app"}})
-        self.assertEqual(machine.pending_gate(s.state), "plan")              # asked once only
-        labels = s.state["cards"]["plan"]["labels"]
-        self.assertNotIn("Approve and run to ship prep", labels)
-        self.assertIn("Approve and run this slice", labels)
 
 
 class KnowledgeRefresh(unittest.TestCase):
@@ -1161,11 +1165,18 @@ class PropertyTest(unittest.TestCase):
         step("scope", machine.scope_change, "more")
         to_slice_ready()
         s.do(machine.show_card, "tuK")
-        step("answer", machine.answer_card, "tuK", "Approve")  # slice 2's plan card
-        s.do(machine.show_card, "tuL")
-        step("answer", machine.answer_card, "tuL", "Approve, stepwise")
+        step("answer", machine.answer_card, "tuK", "Approve")  # 23.3: slice 2 builds at once
         self.assertEqual(s.state["stage"], "build")  # the repo is prepared already
+        self.assertEqual(s.state["grant"]["kind"], "slice")  # the kind the plan card chose
         step("scope", machine.scope_change, "less")
+        for grant in ("Approve, stepwise",):  # a redraft's plan card takes any grant
+            to_slice_ready()
+            s.do(machine.show_card, "tuK2")
+            step("answer", machine.answer_card, "tuK2", "Request changes")
+            step("change_note", machine.stage_note, "also say bye")
+            role({"plan": {"1": ["t09"], "2": ["t02"]}})
+            s.do(machine.show_card, "tuL")
+            step("answer", machine.answer_card, "tuL", grant)
 
         # grants (P5-02): one-shot passes slice gates and ends on the ship card; stepwise `go`
         def to_build(grant, plan):
@@ -1222,10 +1233,10 @@ class PropertyTest(unittest.TestCase):
                 self.assertEqual(s.state["release_wait"]["repo"], "app")    # the consumer's fetch
                 self.assertIn("janus prepare", machine.next_action(s.state).text)
                 step("release_fetched", machine.release_fetched, fetched_at=1.0)
-                self.assertEqual((s.state["stage"], s.state["repo"]), ("design", "app"))
+                self.assertEqual((s.state["stage"], s.state["repo"]), ("prepare", "app"))
         to_awaiting()
         step("release_seen", machine.release_seen, how="ancestry")
-        self.assertEqual((s.state["stage"], s.state["repo"]), ("design", "app"))
+        self.assertEqual((s.state["stage"], s.state["repo"]), ("prepare", "app"))
         to_build("Approve, stepwise", {"1": ["t01", "t02"]})
         task()
         self.assertTrue(s.state["awaiting_go"])

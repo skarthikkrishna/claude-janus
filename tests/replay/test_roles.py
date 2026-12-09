@@ -92,11 +92,13 @@ class ReviewerFence(Base):
 
 class PlannerDesign(Base):
     role, kind, letter = "planner", "design", "p"
-    TASKS = ('{"id": "t01", "slice": 1, "title": "budget", "requirement_ids": ["R1"], '
+    TASKS = ('{"id": "t01", "slice": 1, "title": "budget", "requirement_ids": ["R1"], "owner": "App", '
              '"owns": ["src/app.py"], "new": ["src/budget.py"], "checks": ["test"]}\n')
+    DELTA = [{"concept": "App", "repo": "app", "change": "mapped", "paths": ["src/"]}]
 
     def good(self):
         self.put("design.md", "# Design\nAdd a budget beside greet.\n")
+        self.put("delta.json", json.dumps(self.DELTA))
         self.put("slices.json", json.dumps([{"n": 1, "repo": "app", "depends_on_release_of": []}]))
         self.put("tasks.jsonl", self.TASKS)
         self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
@@ -144,7 +146,8 @@ class PlannerDesign(Base):
                           for l in self.TASKS.splitlines()])
         ing = [e["data"] for e in self.L.events() if e["ev"] == "artifact_ingested"]
         self.assertEqual(ing[0]["kind"], "design")
-        self.assertEqual({f["path"] for f in ing[0]["files"]}, {"design.md", "slices.json", "tasks.jsonl"})
+        self.assertEqual({f["path"] for f in ing[0]["files"]},
+                         {"design.md", "delta.json", "slices.json", "tasks.jsonl"})
         self.assertEqual(self.completed()[0]["status"], "done")
 
 

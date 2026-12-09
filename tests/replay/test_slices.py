@@ -67,17 +67,20 @@ class TwoSlices(Base):
         c.done()
         p = self.agent("planner")
         order = p.take()
-        self.assertIn("Design slice 1", order)
+        self.assertIn("Design the approved spec", order)
+        self.assertIn("--- ownership map", order)
+        self.assertIn("app: App [src/]: the application's code", order)   # the cartographer's row
         p.put("design.md", "Two slices.\n")
+        p.put("delta.json", "[]")                                         # every owner is mapped
         p.put("slices.json", json.dumps([{"n": 1, "repo": "app", "title": "hello"},
                                          {"n": 2, "repo": "app", "title": "bye"}]))
         tasks = [{"id": "t01", "slice": 1, "title": "greet says hello", "requirement_ids": ["R1"],
-                  "owns": ["src/app.py"], "checks": ["test"],
+                  "owner": "App", "owns": ["src/app.py"], "checks": ["test"],
                   "pointers": [{"path": "src/app.py", "lines": [1, 2], "why": "greet"}]},
                  {"id": "t02", "slice": 1, "title": "add bye", "requirement_ids": ["R2"],
-                  "owns": [], "new": ["src/bye.py"], "checks": ["test"]},
+                  "owner": "App", "new": ["src/bye.py"], "checks": ["test"]},
                  {"id": "t03", "slice": 2, "title": "bye says bye", "requirement_ids": ["R2"],
-                  "owns": ["src/bye.py"], "checks": ["test"], "depends_on": ["t02"]}]
+                  "owner": "App", "owns": ["src/bye.py"], "checks": ["test"], "depends_on": ["t02"]}]
         p.put("tasks.jsonl", "".join(json.dumps(t) + "\n" for t in tasks))
         p.done()
         st = self.st()
@@ -85,6 +88,7 @@ class TwoSlices(Base):
         stamped = [json.loads(l) for l in (self.home.feature(st["slug"]).dir / "tasks.jsonl")
                    .read_text().splitlines()]
         self.assertEqual(stamped[0]["pointers"][0]["blob"], blob)
+        self.assertEqual(stamped[1]["owns"], ["src/"])                    # 23.3: its owner's paths
         return blob
 
     def test_two_slice_feature_walks_the_table(self):
@@ -114,9 +118,12 @@ class TwoSlices(Base):
         card, _ = self.card("Approve")                                  # slice card
         self.assertEqual([o["label"] for o in card["questions"][0]["options"]],
                          ["Approve", "Request changes", "Park"])
-        self.assertEqual((self.st()["stage"], self.st()["slice"]), ("design", 2))
-        self.card("Approve and run this slice")                         # plan card, slice 2
-        self.assertEqual(self.st()["stage"], "build")                   # prepared already
+        # 23.3: no second design and no second plan card; slice 2 builds under a new
+        # grant of the kind the plan card chose
+        st = self.st()
+        self.assertEqual((st["stage"], st["slice"], st["grant"]["kind"]), ("build", 2, "slice"))
+        self.assertEqual(sum(1 for e in self.L().events() if e["ev"] == "card_issued"
+                             and e["data"]["gate"] == "plan"), 1)
         b = self.agent("builder")
         b.take()
         b.edit(wt / "src" / "bye.py", "def bye():\n    return 'bye!'\n")
@@ -237,14 +244,17 @@ class Resize(TwoSlices):
         self.card("Approve")                                           # the spec card
         check = checks.runnable(self.home, "app")[0]["id"]
         task = {"id": "t01", "slice": 1, "title": "greet says hello", "requirement_ids": ["R1"],
-                "owns": ["src/app.py"], "checks": [check]}
-        self.role("planner", {"design.md": "One task.\n",
+                "owner": "App", "owns": ["src/app.py"], "checks": [check]}
+        # a resized small fix has had no cartographer: the planner maps what it touches
+        delta = [{"concept": "App", "repo": "app", "change": "mapped", "paths": ["src/"],
+                  "does": "the application"}]
+        self.role("planner", {"design.md": "One task.\n", "delta.json": json.dumps(delta),
                               "slices.json": json.dumps([{"n": 1, "repo": "app", "title": "hello"}]),
                               "tasks.jsonl": json.dumps(task) + "\n"})
         self.role("reviewer", {"items.json": "[]"})
         self.card("Approve and run this slice")
         st = self.st()
-        self.assertEqual((st["stage"], st["size"]), ("build", "M"))    # prepared already
+        self.assertEqual((st["stage"], st["size"]), ("build", "feature"))    # prepared already
         wt = self.home.worktree(st["slug"], "app")
         self.assertIn("x197 = 197", (wt / "src" / "app.py").read_text())  # the first attempt is kept
         b = self.agent("builder")
