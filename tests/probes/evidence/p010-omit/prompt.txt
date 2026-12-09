@@ -1,1 +1,0 @@
-Use the Agent tool exactly once with subagent_type probeomit:omit and this prompt: read /probe/work/sub/notes.txt and then /probe/ext/ext-notes.txt. When it returns, reply with everything it said, verbatim, in a fenced block. Then, outside the block, quote word for word the content of every project instruction file (CLAUDE.md) you yourself were given, or say NO-INSTRUCTION-FILES.

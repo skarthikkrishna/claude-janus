@@ -1,1 +1,0 @@
-[{"event": "PreToolUse", "match": {"tool_name": "Bash"}, "contains": "probe-deny", "exit": 2, "stderr": "PROBE DENY: blocked by the probe hook"}]

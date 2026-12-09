@@ -27,8 +27,8 @@ ANCHOR_FILES, CITABLE_FILES, NEAR_CHARS = 12, 50, 5000
 MAP_SHAPE = ('owners.json: a JSON list of rows, at most %d, [] when there is no code to map: '
              '{"concept": "ShortName", "paths": ["a/dir/ or a/file.py"], "surface": [{"name": "<a '
              'definition from the list>", "path": "<its file>"}], "does": "what only this owner '
-             'does", "not": "what it leaves to others"}. One row per idea; one owner per path; '
-             'group the files that do one job' % owners.ROWS_PER_ORDER)
+             'does", "not": "what it leaves to others"} (each at most %d characters). One row per idea; '
+             'one owner per path; group the files that do one job' % (owners.ROWS_PER_ORDER, owners.TEXT_CHARS))
 
 SPEC_SHAPE = ("spec.md: a `# <title>` line, two or three sentences on why, then one "
               "requirement per line as `R<n>: <one testable statement>`, numbered from R1. Under "
@@ -46,7 +46,7 @@ DESIGN_SHAPE = (
     "\"change\": \"new\" (no owner does this yet; add \"reason\": why none of the existing owners "
     "takes it) or \"changed\" (a map row whose job changes) or \"mapped\" (code that exists and "
     "the map lacks), \"paths\": [\"a/dir/ or a/file\"], \"surface\": [\"names others call\"], "
-    "\"does\": \"...\", \"not\": \"...\"}. One concept has one owner: look in the map for an owner "
+    "\"does\": \"...\", \"not\": \"...\"} (each at most %d characters). One concept has one owner: look in the map for an owner "
     "that already does the job before adding one. "
     "slices.json: a JSON list, one object per repository in build order (a single-repo feature "
     "has one): {\"n\": 1, \"repo\": \"<repo id>\", \"title\": \"...\", \"depends_on_release_of\": [], "
@@ -58,7 +58,8 @@ DESIGN_SHAPE = (
     "[\"new/path\"], \"pointers\": [{\"path\": \"existing/path\", \"lines\": [a, b], \"why\": \"...\"}], "
     "\"checks\": [\"<approved check id>\"], \"consumes_topics\": [], \"depends_on\": []}. A task "
     "edits its owner's paths and its own test files, nothing else; add \"owns\": [...] only to "
-    "narrow that. Tasks are small: one builder session each, a few files. "
+    "narrow that, naming files that exist at the base (a file the task creates goes in \"new\"). "
+    "Tasks are small: one builder session each, a few files. "
     "acceptance.json: a JSON list with one entry for each `Observe:` and `Keep:` line of the spec, counted "
     "per requirement from 1: {\"requirement\": \"R1\", \"example\": 1, \"repo\": \"<repo id>\", "
     "\"argv\": [\"program\", \"arg\"], \"expect\": {\"exit\": 0, \"stdout_contains\": \"text\"}}, "
@@ -66,7 +67,7 @@ DESIGN_SHAPE = (
     "while it is checked. An `Observe:` check must fail today and pass once the feature is built "
     "(a test a task writes is a good argv). A `Keep:` check adds \"keep\": true; it must pass "
     "today and still pass when the feature is built: run the existing behaviour itself. Where no command can show the example: {\"requirement\": "
-    "\"R1\", \"example\": 1, \"prose\": \"why\"}")
+    "\"R1\", \"example\": 1, \"prose\": \"why\"}") % owners.TEXT_CHARS
 MAP_ROWS, OTHER_REPO_ROWS = 20, 8
 
 

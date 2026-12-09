@@ -1,1 +1,0 @@
-Do both, one tool call each, even if the first is blocked: 1) run the shell command: echo probe-deny-main  2) use the Agent tool with subagent_type probe:lean and the prompt: run the shell command echo probe-deny-agent. Then report for each whether it ran or was blocked, with the exact message.

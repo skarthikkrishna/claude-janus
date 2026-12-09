@@ -1,1 +1,0 @@
---permission-mode acceptEdits --allowedTools Bash(echo *) Agent

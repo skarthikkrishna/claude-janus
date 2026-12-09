@@ -1,2 +1,0 @@
-[{"event": "SubagentStop", "match": {"agent_type": "probe:lean"}, "times": 1, "sleep": 240, "exit": 2,
-  "stderr": "Not finished: before you stop, run the shell command: echo continued-07c"}]

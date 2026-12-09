@@ -1,1 +1,0 @@
-Use the Agent tool exactly once with subagent_type probe:lean and the prompt: run the shell command echo wf-single. When it returns, reply with what it said.

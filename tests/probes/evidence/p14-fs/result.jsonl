@@ -1,3 +1,0 @@
-{"dir": "~/.janus-probe", "fstype": "ext4", "flock_excludes": true, "lockf_excludes": true, "replace": {"reads": 739918, "torn": 0}, "append": {"lines": 4000, "bad": 0, "expected": 4000}, "case_insensitive": false, "fsync_ms": 82.32}
-{"dir": "/tmp", "fstype": "tmpfs", "flock_excludes": true, "lockf_excludes": true, "replace": {"reads": 204, "torn": 0}, "append": {"lines": 4000, "bad": 0, "expected": 4000}, "case_insensitive": false, "fsync_ms": 0.03}
-{"dir": "/mnt/c/Users/USER/AppData/Local/Temp", "fstype": "9p", "flock_excludes": true, "lockf_excludes": true, "replace": {"reads": 207, "torn": 0}, "append": {"lines": 1030, "bad": 18, "expected": 4000}, "case_insensitive": true, "fsync_ms": 6.73}
