@@ -97,11 +97,38 @@ COMPACTED = ("this session's context was compacted, so part of what it was told 
              "new session is safer (open one and type /janus; it rehydrates from the ledger)")
 
 
+FALLBACK_MIN_BYTES = 20000  # below this a transcript without usage rows is just young
+
+
+def estimated_context(transcript, chars_per_token):
+    """15, the sensor's fallback when no usage row can be read (the transcript format
+    changed): the bytes written since the last compaction, over the profile's
+    characters-per-token factor. An over-estimate (JSON framing counts), so it errs
+    towards rotating early. None when the transcript is small or unreadable."""
+    try:
+        with open(transcript, "rb") as f:
+            data = f.read()
+    except (OSError, TypeError):
+        return None
+    cut = data.rfind(b"compact_boundary")
+    tail = data[data.find(b"\n", cut) + 1:] if cut >= 0 else data
+    if len(tail) < FALLBACK_MIN_BYTES:
+        return None
+    return int(len(tail) / max(float(chars_per_token or 4.0), 1.0))
+
+
 def rotation(home, transcript, *, now=None, compacted=False):
     """(kind, text): kind None, 'advice' or 'hard'. A compaction counts as past the soft
     threshold whatever the context size now reads (7.2)."""
     row = last_row(transcript)
     if row is None:
+        prof = profile(home)
+        est = estimated_context(transcript, prof.get("chars_per_token"))
+        if est is not None and est >= prof["thresholds"]["hard"]:
+            return "hard", ("context is about %dk (estimated from the transcript's size: its "
+                            "usage rows could not be read), past the hard threshold of %dk: open "
+                            "a new session and type /janus" % (est // 1000,
+                                                              prof["thresholds"]["hard"] // 1000))
         return ("advice", COMPACTED) if compacted else (None, "")
     _, u, ts = row
     ctx = meter.prompt_tokens(u)

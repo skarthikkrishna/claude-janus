@@ -67,6 +67,19 @@ class Conductor(unittest.TestCase):
                                 conductor={"context": 50000, "turns": [True, False]})
         self.assertGreater(withc["usd"], base["usd"] + 0.4)
 
+    def test_unreadable_usage_falls_back_to_the_transcript_size(self):
+        p = Path(self.tmp.name) / "changed.jsonl"
+        row = json.dumps({"kind": "turn", "payload": {"text": "x" * 1000}}) + "\n"
+        p.write_text(row * 50)                                   # 50 kB, no usage rows
+        self.assertEqual(conductor.rotation(self.home, str(p), now=NOW)[0], None)
+        p.write_text(row * 800)                                  # about 800 kB: past 150k tokens
+        kind, text = conductor.rotation(self.home, str(p), now=NOW)
+        self.assertEqual(kind, "hard")
+        self.assertIn("estimated from the transcript's size", text)
+        p.write_text(row * 800 + json.dumps({"type": "system", "subtype": "compact_boundary"})
+                     + "\n" + row * 10)                         # compacted since: small again
+        self.assertEqual(conductor.rotation(self.home, str(p), now=NOW)[0], None)
+
     def test_the_plan_cards_share_scales_with_tasks(self):
         two, four = conductor.share(self.home, 2), conductor.share(self.home, 4)
         self.assertEqual((two["turns"].count(False), two["turns"].count(True)), (1, 4))
