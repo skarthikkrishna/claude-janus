@@ -147,6 +147,26 @@ def append_jsonl(path, obj):
         os.close(fd)
 
 
+def count_in_turn(path, turn, key, *, cap=None):
+    """A counter that starts again with each operator turn (prompt id), kept in a small
+    JSON file under its own lock. Adds one to `key` and returns the new count; with
+    `cap`, returns None instead once the count has reached it (nothing is added)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with hostos.lock(path.with_suffix(".lock"), timeout=5):
+        try:
+            doc = json.loads(path.read_text())
+        except (OSError, ValueError):
+            doc = {}
+        if doc.get("turn") != (turn or ""):
+            doc = {"turn": turn or "", "counts": {}}
+        n = doc["counts"].get(key, 0)
+        if cap is not None and n >= cap:
+            return None
+        doc["counts"][key] = n + 1
+        write_text(path, json.dumps(doc), durable=False)
+        return n + 1
+
+
 def read_jsonl(path):
     """Complete lines only: a partial last line (no newline) is ignored, and an
     unparseable complete line raises."""

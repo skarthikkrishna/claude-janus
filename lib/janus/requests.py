@@ -42,16 +42,32 @@ def handler_for(verb):
     return HANDLERS.get(verb) or _builtin().get(verb)
 
 
+class Refusal(Exception):
+    """A request verb refuses: the hook denies the call with `decision`."""
+
+    def __init__(self, decision):
+        super().__init__(decision.reason)
+        self.decision = decision
+
+
+def run(fn, payload, ctx, args):
+    """Call a request verb's handler; a Refusal becomes its deny."""
+    try:
+        return fn(payload, ctx, args)
+    except Refusal as e:
+        return e.decision, ""
+
+
 def open_main(payload, ctx, args, verb, usage, nargs):
     """What every main-session request verb checks first: the caller is the main
     session, it is bound to a feature, and the feature is the verb's first argument.
-    Returns (lease, state home, ledger), or the Decision that denies the call."""
+    Returns (lease, state home, ledger); raises Refusal otherwise."""
     if payload.get("agent_id"):
-        return Decision.deny("janus: only the main session runs `janus %s`." % verb)
+        raise Refusal(Decision.deny("janus: only the main session runs `janus %s`." % verb))
     sid = payload.get("session_id")
     lease = session.read_lease(ctx.plugin_data, sid)
     if not lease or not lease.get("feature") or len(args) != nargs or args[0] != lease["feature"]:
-        return Decision.deny("janus: usage `janus %s %s`." % (verb, usage))
+        raise Refusal(Decision.deny("janus: usage `janus %s %s`." % (verb, usage)))
     home = session.home_of(lease, ctx.environ)
     return lease, home, machine.feature_ledger(home, lease["feature"], session=sid)
 

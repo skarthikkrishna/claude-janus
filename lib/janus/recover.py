@@ -62,10 +62,7 @@ def _finish_offered(home, L, state, tok):
 
 def request(payload, ctx, args):
     """requests.HANDLERS['recover']."""
-    got = requests.open_main(payload, ctx, args, "recover", "<bound feature>", 1)
-    if isinstance(got, Decision):
-        return got, ""
-    lease, home, L = got
+    lease, home, L = requests.open_main(payload, ctx, args, "recover", "<bound feature>", 1)
     st = L.view().state
     live = machine.live_orders(st)
     pending = st["authorised"] and st["orders"][st["authorised"]]["status"] == "authorised"
@@ -260,10 +257,7 @@ def restore_request(payload, ctx, args):
     """Raises a confirm card naming the paths that differ between rollback point
     `<point>` (a tree id or its prefix) and the work tree now; once `Restore` is
     answered, the next `janus restore` puts those paths back as they were."""
-    got = requests.open_main(payload, ctx, args, "restore", "<bound feature> <rollback point>", 2)
-    if isinstance(got, Decision):
-        return got, ""
-    lease, home, L = got
+    lease, home, L = requests.open_main(payload, ctx, args, "restore", "<bound feature> <rollback point>", 2)
     st = L.view().state
     if machine.live_orders(st):
         return Decision.deny("janus: an order is live; wait for the agent."), ""

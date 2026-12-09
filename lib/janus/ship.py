@@ -373,10 +373,7 @@ def commit_timeout(home, repo):
 
 def commit_request(payload, ctx, args):
     """requests HANDLERS['commit']: `janus commit <feature> <repo>` (17.4)."""
-    got = requests.open_main(payload, ctx, args, "commit", "<bound feature> <repo>", 2)
-    if isinstance(got, Decision):
-        return got, ""
-    lease, home, L = got
+    lease, home, L = requests.open_main(payload, ctx, args, "commit", "<bound feature> <repo>", 2)
     restore_pending(home, L)
     st = L.view().state
     repo = args[1]
@@ -639,10 +636,7 @@ def detect(environ, lease, sid):
 
 def ship_request(payload, ctx, args):
     """requests HANDLERS['ship']: the message and the commands to commit by hand."""
-    got = requests.open_main(payload, ctx, args, "ship", "<bound feature>", 1)
-    if isinstance(got, Decision):
-        return got, ""
-    lease, home, L = got
+    lease, home, L = requests.open_main(payload, ctx, args, "ship", "<bound feature>", 1)
     st = L.view().state
     if st["park"] or st["stage"] not in ("diff_review", "ship_prep") or not st.get("evaluated"):
         return requests.refused_here(st, "ship yet"), ""
@@ -667,10 +661,7 @@ def ship_request(payload, ctx, args):
 def clean_request(payload, ctx, args):
     """requests HANDLERS['clean']. Every step is idempotent, and the ledger says what
     is left, so a run killed half way is finished by the next one."""
-    got = requests.open_main(payload, ctx, args, "clean", "<bound feature>", 1)
-    if isinstance(got, Decision):
-        return got, ""
-    lease, home, L = got
+    lease, home, L = requests.open_main(payload, ctx, args, "clean", "<bound feature>", 1)
     sid, slug = payload.get("session_id"), lease["feature"]
     if not home.feature(slug).ledger.exists():
         if (home.path / "features" / ".archive" / slug).exists():  # archived, lease left bound

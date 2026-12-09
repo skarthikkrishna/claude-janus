@@ -14,7 +14,7 @@ same rule in one operator turn park the feature (`denials`).
 """
 import json
 
-from janus import hostos, intake, ledger, machine, meter, paths, requests, session, store, tokens
+from janus import intake, ledger, machine, meter, paths, requests, session, store, tokens
 from janus.hook.decision import Decision
 
 HOST_UI_TOOLS = frozenset({"mcp__ccd_turn__update_plan", "mcp__ccd_turn__wrap_up",
@@ -149,19 +149,8 @@ def count_denial(environ, lease, payload, rule):
         return False
     home = session.home_of(lease, environ)
     sid = paths.check_session(payload["session_id"])
-    path = home.local("denials") / (sid + ".json")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with hostos.lock(path.with_suffix(".lock"), timeout=5):
-        try:
-            doc = json.loads(path.read_text())
-        except (OSError, ValueError):
-            doc = {}
-        turn = payload.get("prompt_id") or ""
-        if doc.get("turn") != turn:
-            doc = {"turn": turn, "counts": {}}
-        doc["counts"][rule] = doc["counts"].get(rule, 0) + 1
-        n = doc["counts"][rule]
-        store.write_text(path, json.dumps(doc), durable=False)
+    n = store.count_in_turn(home.local("denials") / (sid + ".json"), payload.get("prompt_id"),
+                            rule)
     if n < DENIALS_TO_PARK:
         return False
     L = machine.feature_ledger(home, lease["feature"], session=sid)

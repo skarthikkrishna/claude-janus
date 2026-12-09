@@ -199,5 +199,18 @@ class HostosTest(Tmp):
             hostos.spawn("echo hi", timeout=1)
 
 
+
+class CountInTurn(unittest.TestCase):
+    """store.count_in_turn: the three-denials park and the Stop continuation share it."""
+
+    def test_counts_restart_each_turn_and_a_cap_stops_counting(self):
+        from pathlib import Path
+        p = Path(tempfile.mkdtemp()) / "c" / "s.json"
+        self.assertEqual([store.count_in_turn(p, "t1", "bash") for _ in range(3)], [1, 2, 3])
+        self.assertEqual(store.count_in_turn(p, "t1", "agent"), 1)
+        self.assertEqual(store.count_in_turn(p, "t2", "bash"), 1)          # a new turn
+        self.assertEqual(store.count_in_turn(p, "t2", "bash", cap=2), 2)
+        self.assertIsNone(store.count_in_turn(p, "t2", "bash", cap=2))
+
 if __name__ == "__main__":
     unittest.main()

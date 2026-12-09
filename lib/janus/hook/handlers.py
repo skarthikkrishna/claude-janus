@@ -7,11 +7,10 @@ state-home rule, card display and request verbs. PostToolUse captures card
 answers. SubagentStop runs the stop pipeline. Stop meters the main session and
 keeps it moving while the next action is its own. SessionStart rehydrates a
 resumed session from the ledger."""
-import json
 import os
 import sys
 import traceback
-from janus import cards, conductor, fences, fetch, hostos, inplace, intake, ledger, machine, \
+from janus import cards, conductor, fences, fetch, inplace, intake, ledger, machine, \
     mainguard, meter, paths, render, requests, session, ship, stop, store, verbs
 from janus.hook import log_error
 from janus.hook.decision import Decision
@@ -224,7 +223,7 @@ def request_verb(payload, ctx, lease, verb, args):
     fn = requests.handler_for(verb)
     if fn is None:
         return Decision.deny("janus: `janus %s` is not available in this version." % verb)
-    decision, text = fn(payload, ctx, args)
+    decision, text = requests.run(fn, payload, ctx, args)
     if decision.kind == "deny":
         return decision
     requests.write_out(ctx.environ, verb, args, text)
@@ -295,19 +294,8 @@ def _continue(ctx, home, lease, payload):
     except Exception:
         return _logged(ctx)
     path = ctx.plugin_data.path / "continue" / (paths.check_session(payload["session_id"]) + ".json")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with hostos.lock(path.with_suffix(".lock"), timeout=5):
-        try:
-            doc = json.loads(path.read_text())
-        except (OSError, ValueError):
-            doc = {}
-        pid = payload.get("prompt_id") or ""
-        if doc.get("prompt") != pid:
-            doc = {"prompt": pid, "count": 0}
-        if doc["count"] >= MAX_CONTINUES:
-            return None
-        doc["count"] += 1
-        path.write_text(json.dumps(doc))
+    if store.count_in_turn(path, payload.get("prompt_id"), "continue", cap=MAX_CONTINUES) is None:
+        return None
     return Decision.block("janus: next: %s" % act.text)
 
 
