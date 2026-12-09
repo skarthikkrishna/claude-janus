@@ -147,14 +147,21 @@ def _plan_detail(environ, home, state):
     except OSError:
         tasks = []
     where = []
-    repo = state.get("repo")
-    if repo and repo not in (state.get("bases") or {}):  # 17.2: a repo entering build for the first time
+    sr = state.get("slice_repo") or {}
+    n = state.get("slice") or 0
+    # 17.2, 9.1: repos entering build for the first time under this card: the slice's,
+    # and for an M feature (one card for every slice) the later slices' too
+    span = [state.get("repo")] + ([sr[k] for k in sorted(sr, key=int) if int(k) > n]
+                                  if state.get("size") == "M" else [])
+    for repo in dict.fromkeys(r for r in span if r and r not in (state.get("bases") or {})):
         try:
             branch, _ = provision.in_place_eligible(home, repo)
         except Exception:
             branch = None
         if branch:
-            where.append({"repo": repo, "branch": branch})
+            where.append({"repo": repo, "branch": branch,
+                          "default": state.get("where_default") if repo == state.get("repo")
+                          and n <= 1 else None})
     obl = [o for o in state.get("obligations") or [] if not o.get("acknowledged")]
     n = len((state.get("plan") or {}).get(str(state.get("slice"))) or [])
     roles = {"builder": n, **({"judge": n} if machine.preset(state).get("judge") else {})}
@@ -164,7 +171,8 @@ def _plan_detail(environ, home, state):
         cost = None
     return {"path": str(fdir / "design.md"), "tasks": len(tasks), "size": state.get("size"),
             "projected": cost,
-            "slice": state.get("slice"), "where": where[:3], "obligations": obl,
+            "slice": state.get("slice"), "where": where[:3],
+            "worktree_only": [w["repo"] for w in where[3:]], "obligations": obl,
             "reopens": {t: v for t, v in (state.get("reopens") or {}).items()
                         if t in set(state.get("plan", {}).get(str(state.get("slice"))) or [])},
             "migration_note": state.get("migration_note")}
@@ -402,12 +410,18 @@ def _plan_card(d, state, labels):
         "Approve and run to ship prep": "Runs every slice; stops before any commit.",
         "Approve and run this slice": "Runs this slice, then asks again.",
         "Approve, stepwise": "One task at a time; type `go` for each."})]
+    if d.get("worktree_only"):  # 9.1: at most three Where questions; the rest say so
+        qs[0]["question"] += "\n%s will get a worktree (a card asks Where for three repos " \
+            "at most)." % ", ".join(d["worktree_only"])
     for n, w in enumerate(d.get("where") or [], 1):  # 9.1: New worktree first on the plan card
         here = "Here, on %s" % w["branch"]
+        mine = w.get("default") == "here"  # the intake card's answer is the default
         qs.append(_ask("Where %d" % n, "Where should %s's work happen?" % w["repo"],
-                       ["New worktree", here], desc={
-                           "New worktree": "Recommended: you keep using your checkout.",
-                           here: "In your checkout, on that branch."}))
+                       [here, "New worktree"] if mine else ["New worktree", here], desc={
+                           "New worktree": "You keep using your checkout." if mine else
+                           "Recommended: you keep using your checkout.",
+                           here: "Your answer on the intake card." if mine else
+                           "In your checkout, on that branch."}))
     return qs
 
 

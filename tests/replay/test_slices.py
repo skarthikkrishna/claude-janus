@@ -46,12 +46,12 @@ class TwoSlices(Base):
         self.n += 1
         return Agent(self, role, self.n)
 
-    def to_plan(self):
+    def to_plan(self, **intake):
         self.prompt("/janus add a farewell to the app")
         self.card("Register these")
         checks.stage(self.home, "app", [checks.make("app", "test", ["node", "-e", "process.exit(0)"])])
         checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
-        self.card("Feature", Preset="Prototype", Delegation="Ask me")
+        self.intake_card, _ = self.card("Feature", Preset="Prototype", Delegation="Ask me", **intake)
         self.assertEqual(self.st()["stage"], "spec")
         a = self.agent("planner")
         a.take()
@@ -312,6 +312,17 @@ class WherePlan(TwoSlices):
         self.prepare()
         self.assertEqual(self.st()["stage"], "build")
         self.assertEqual(self.st()["bases"]["app"]["mode"], "in_place")
+
+    def test_the_intake_where_answer_is_the_plan_cards_default(self):
+        git(self.ws.env_git, self.app.checkout, "checkout", "-q", "-b", "topic")
+        (self.app.checkout / "scratch.txt").unlink(missing_ok=True)
+        self.to_plan(Where="Here, on topic")
+        self.assertIn("Where", [q["header"] for q in self.intake_card["questions"]])
+        self.assertEqual(self.st()["where_default"], "here")
+        card, _ = self.card("Approve and run this slice", **{"Where 1": "Here, on topic"})
+        self.assertEqual([o["label"] for o in card["questions"][1]["options"]],
+                         ["Here, on topic", "New worktree"])                   # intake's first
+        self.assertEqual(self.st()["mode"], "in_place")
 
     def test_default_is_a_worktree(self):
         git(self.ws.env_git, self.app.checkout, "checkout", "-q", "-b", "topic")

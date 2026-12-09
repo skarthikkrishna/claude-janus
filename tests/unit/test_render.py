@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from janus import machine, render
+from janus import cards, machine, render
 from janus.render import RenderError
 
 GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "render"
@@ -141,6 +141,18 @@ class SurfaceTest(unittest.TestCase):
         for s in ("desktop", "ide", "headless", "unknown"):
             self.assertEqual(render.status_message(s, "x"), "")
 
+
+
+class PlanWhere(unittest.TestCase):
+    def test_a_fourth_eligible_repo_is_named_as_getting_a_worktree(self):
+        d = {"path": "x", "tasks": 3, "size": "L", "slice": 1, "worktree_only": ["d"],
+             "where": [{"repo": r, "branch": "b"} for r in "abc"]}
+        doc = cards.build({"kind": "plan", "labels": ["Approve and run this slice",
+                                                      "Approve, stepwise", "Request changes"],
+                           "detail": d}, machine.FOLD.initial())
+        self.assertEqual([q["header"] for q in doc["questions"]],
+                         ["Plan", "Where 1", "Where 2", "Where 3"])
+        self.assertIn("d will get a worktree", doc["questions"][0]["question"])
 
 if __name__ == "__main__":
     unittest.main()

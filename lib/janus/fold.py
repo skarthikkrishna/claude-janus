@@ -40,7 +40,7 @@ def apply(state, ev):
                      task=d.get("task"), mode=d.get("mode") or "worktree",
                      delegation=d.get("delegation") or "Ask me",
                      knowledge_missing=bool(d.get("knowledge_missing")),
-                     in_place_branch=d.get("in_place_branch"))
+                     in_place_branch=d.get("in_place_branch"), where_default=d.get("where"))
         state["ship"] = {d["repo"]: "none"} if d.get("repo") else {}
     elif name == "card_issued":
         c = _card(state, d["gate"])

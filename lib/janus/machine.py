@@ -1206,14 +1206,17 @@ def _redraft_kind(state):
 
 
 def intake_feature(state, *, feature_id, slug, repo=None, text="", preset="standard",
-                   delegation="Ask me", knowledge_missing=False):
-    """Intake card answered `Feature` (6.2): stage spec, the planner's order."""
+                   delegation="Ask me", knowledge_missing=False, where=None):
+    """Intake card answered `Feature` (6.2): stage spec, the planner's order. `where`
+    ("here" or "worktree") is the intake card's `Where` answer, the plan card's default
+    for that repo (9.1)."""
     if state["feature"] is not None:
         raise Refused("feature already exists")
     created = event("feature_created", {"id": feature_id, "slug": slug, "size": "feature",
                                         "repo": repo, "text": text, "preset": preset,
                                         "delegation": delegation, "task": None, "stage": "spec",
-                                        "knowledge_missing": bool(knowledge_missing)})
+                                        "knowledge_missing": bool(knowledge_missing),
+                                        "where": where})
     return [created] + _role_order(_after(state, created), "spec")
 
 

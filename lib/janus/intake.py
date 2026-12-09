@@ -212,8 +212,11 @@ def _start_feature(environ, home, lease, answers, sid, text, repo):
     prepared here; the base is read from the repo's base ref until then."""
     slug = slug_for(home, text)
     missing = not knowledge.has_cartographer_cards(home, repo)
+    said = answers.get("Where") or ""
+    where = "here" if said.startswith("Here") else "worktree" if said else None  # 9.1
     _create(environ, home, lease, answers, sid, slug, repo, "feature",
-            lambda s, **common: machine.intake_feature(s, knowledge_missing=missing, **common), text)
+            lambda s, **common: machine.intake_feature(s, knowledge_missing=missing, where=where,
+                                                       **common), text)
     return "feature %s created; the planner writes the spec" % slug
 
 
