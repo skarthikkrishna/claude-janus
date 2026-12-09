@@ -20,7 +20,7 @@ from janus import decisions, pushback, tokens
 from janus.fold import FOLD, apply
 from janus.ledger import Ledger, event
 from janus.parks import ABANDON, ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_EDIT, APPROVE, \
-    APPROVE_COMMIT, CLEAN_LABELS, ECONOMY, EXCLUDE_EDIT, NO_OPTIONS, PARK, PARKS, RAISE_CAP, \
+    APPROVE_COMMIT, CLEAN_LABELS, ECONOMY, EXCLUDE_EDIT, MOVE, NO_OPTIONS, PARK, PARKS, RAISE_CAP, \
     RECOVER_ACTS, REEVALUATE, REQUEST_CHANGES, RESIZE, RETRY_NOTE, REWORK, SHIP_PARKS, SPLIT_TASK
 
 TERMINAL = ("done", "abandoned")
@@ -1130,6 +1130,8 @@ def _on_park(state, option):
     after = _after(state, *out)
     if stage == "awaiting_external" and state.get("release_wait"):
         return out  # back to the `Released` wait point (`janus prepare`), not a new card
+    if option == MOVE:
+        return out  # `janus recover` moves the work to a worktree (17.1, P2-06)
     # re-enter the stage: a fresh card for a gate stage; a fresh order in build
     if stage in GATE_OF_STAGE:
         out += _enter(after, stage)  # a fresh card for the stage's gate

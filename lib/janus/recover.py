@@ -15,9 +15,11 @@ The card's answer is only recorded in PostToolUse; the work runs on the next
 `janus recover`, under the long Bash hook entry. Refused while the holder is live.
 """
 import json
+import shlex
 import shutil
 
-from janus import doctor, fresh, gitx, inplace, ledger, machine, parks, requests, session, stop
+from janus import doctor, fresh, gitx, inplace, intake, ledger, machine, parks, provision, \
+    requests, session, stop
 from janus.hook.decision import Decision
 
 FINISH, ROLLBACK, NOT_NOW = "Finish the stop pipeline", "Roll back and retry", "Not now"
@@ -70,7 +72,11 @@ def request(payload, ctx, args):
     if not live and st["stage"] == "build" and st["park"] is None and \
             (not st["authorised"] or (pending and st.get("park_choice") in parks.RECOVER_ACTS)) and \
             st.get("park_choice") in parks.REEVALUATE + parks.RECOVER_ACTS:
-        return park_option(ctx.environ, home, L, st), _summary(L)
+        done = park_option(ctx.environ, home, L, st)
+        said = ""
+        if isinstance(done, tuple):  # an option with something to tell the operator
+            done, said = done
+        return done, said + _summary(L)
     if not live:
         return Decision.deny("janus: no order is waiting to be recovered."), ""
     tok = live[0]
@@ -167,6 +173,8 @@ def park_option(environ, home, L, st):
         else:
             stop.record_baseline(home, L.view().state, tok)
             L.transact(lambda s: machine.retry_builder(s, note="the work tree was re-created"))
+    elif choice == parks.MOVE:
+        return _move(environ, home, L, st, ctx, tok)
     elif choice == "Restore the approved version":
         name = (st["cards"]["park"].get("detail") or {}).get("name")
         a = (st.get("approved") or {}).get(name)
@@ -201,6 +209,38 @@ def park_option(environ, home, L, st):
                       new_base=gitx.rev(ctx["worktree"], "HEAD") if choice == "Adopt the new HEAD"
                       else None)
     return Decision()
+
+
+def _move(environ, home, L, st, ctx, tok):
+    """17.1: the in-place work goes on in a work tree from the last snapshot; janus
+    leaves the checkout alone and prints the commands that clear the edits it carried."""
+    tree = st.get("last_tree") or fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
+    try:
+        wt, branch, problem = provision.move_to_worktree(environ, home, L, st, tree)
+    except (provision.ProvisionError, gitx.GitError) as e:
+        return Decision.deny("janus: could not move the work to a worktree: %s" % e)
+    repo, base = ctx["repo"], st["bases"][ctx["repo"]]["commit"]
+    mine = inplace.owned(home, st)
+    L.transact(lambda s: [ledger.event("mode_set", {"repo": repo, "mode": "worktree",
+                                                    "in_place_branch": None}),
+                          ledger.event("base_taken", {"repo": repo, "mode": "worktree",
+                                                      "commit": base, "moved": True}),
+                          ledger.event("reconciled", {"phase": "moved", "tree": tree})])
+    intake.record_repo(home, st["slug"], repo, mode="worktree", worktree=str(wt), branch=branch,
+                       base_commit=base, excluded=[])
+    after = L.view().state
+    if after["authorised"]:  # parked at release: the authorised order goes ahead there
+        L.transact(lambda s: machine.recovered(s, parks.MOVE))
+    else:
+        stop.record_baseline(home, after, tok)
+        L.transact(lambda s: machine.retry_builder(s, note="the work moved to a work tree"))
+    clear = ("janus left your checkout as it is. To clear the edits it carried onto the "
+             "default branch:\n  git -C %s restore --staged --worktree -- %s\n"
+             "  (files the builder created stay untracked: `git -C %s clean -n -- %s` lists them)"
+             % (shlex.quote(str(ctx["checkout"])), " ".join(shlex.quote(p) for p in mine) or ".",
+                shlex.quote(str(ctx["checkout"])), " ".join(shlex.quote(p) for p in mine) or "."))
+    return Decision(), "janus: the work moved to %s on %s.%s\n%s\n" % (
+        wt, branch, (" Setup failed there: %s" % problem[:300]) if problem else "", clear)
 
 
 def approved_copy(home, slug, name):

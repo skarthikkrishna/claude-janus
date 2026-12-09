@@ -309,7 +309,7 @@ A park records `(reason, stage)`. Each reason has a fixed card. `Abandon` is on 
 | `operator_stop`, `denials` | `Resume` |
 | `worktree_missing` | `Re-create at the last snapshot` |
 | `fetch_stale` (a wait point found no successful fetch younger than `max_age_s`) | `Try again` · `Use the base fetched <age> ago` |
-| `default_branch` (a write release or stop found the target on the default branch or detached; 17.1). Takes precedence over `in_place_moved`. | `Re-check` (after the operator switches back) · `Move the work to a worktree` (worktree from the last snapshot; janus leaves the checkout alone and prints the exact command for the operator to clear the carried-over edits) |
+| `default_branch` (a write release or stop found the target on the default branch or detached; 17.1). Takes precedence over `in_place_moved`. | `Re-check` (after the operator switches back) · `Move the work to a worktree` (in place only; `janus recover` makes a work tree on the branch pattern at the in-place base, holding the last snapshot, runs the recipe's setup there, switches the feature to worktree mode, and prints the exact command for the operator to clear the carried-over edits; the checkout is left alone) |
 | `head_moved` (worktree `HEAD` moved) | `Adopt the new HEAD` · `Roll back to the base` (snapshot first) |
 | `outside_ownership`, `test_edited` (second time for the same order, after the one block) | `Retry with a note` · `Accept the paths into this task` (recorded as an override) |
 | `foreign_change` (another feature work tree, or the feature branch's ref or `branch.<feature>.*` config changed) | `Re-check` · `Adopt it` (new snapshot, recorded as an override) |

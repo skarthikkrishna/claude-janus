@@ -12,6 +12,7 @@ RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
 RAISE_CAP, RESIZE = "Raise the cap for this change", "Re-size to a feature"
 ADD_POINTERS, SPLIT_TASK = "Add pointers", "Split the task"
 MINE = "They are mine: leave them out"
+MOVE = "Move the work to a worktree"  # default_branch in place (17.1): leave the checkout
 ECONOMY = "Switch strong roles to economy"  # budget_80 (15): planner and reviewer on haiku
 CLEAN_LABELS = ("Remove the work trees", "Not now")  # the clean card, after done
 
@@ -54,7 +55,7 @@ PARKS = {
     "fresh_unverified": _park("Re-check"),
     "repo_missing": _park("Re-check"),
     "worktree_missing": _park("Re-create at the last snapshot", build=True, stop=True),
-    "default_branch": _park("Re-check", stop=True),
+    "default_branch": _park("Re-check", stop=True, in_place=MOVE),
     "head_moved": _park("Adopt the new HEAD", "Roll back to the base", build=True, stop=True),
     "outside_ownership": _park(RETRY_NOTE, "Accept the paths into this task", build=True, stop=True),
     "test_edited": _park(RETRY_NOTE, "Accept the paths into this task", build=True, stop=True),
@@ -80,7 +81,7 @@ PARK_OPTIONS = {
     "Re-create at the last snapshot": "recover",
     "Unlock the named tests for this task": "recover",
     "Restore the approved version": "recover", MINE: "recover",
-    "Roll back those paths": "recover",
+    "Roll back those paths": "recover", MOVE: "recover",
     "I fixed it": "reevaluate", "Re-run": "reevaluate",
     "Accept the paths into this task": "reevaluate", "Adopt it": "reevaluate",
     "Acknowledge": "reevaluate", "Adopt the new HEAD": "reevaluate", "Re-check": "reevaluate",

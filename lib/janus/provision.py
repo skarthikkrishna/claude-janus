@@ -163,6 +163,35 @@ def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
     return _prepared(home, L, repo)
 
 
+def move_to_worktree(environ, home, L, st, tree):
+    """17.1 `Move the work to a worktree`: an in-place feature whose checkout ended up on
+    the default branch goes on in a new work tree on the feature branch pattern, at its
+    in-place base, holding `tree` (the last snapshot). The checkout is left as it is.
+    Returns (work tree, branch, setup problem or None); raises ProvisionError."""
+    repo, slug = st["repo"], st["slug"]
+    checkout = checkout_of(home, repo)
+    base = st["bases"][repo]["commit"]
+    branch, _ = branch_for(home, repo, slug)
+    wt = home.worktree(slug, repo)
+    if (wt / ".git").exists():
+        raise ProvisionError("work tree %s already exists" % wt)
+    if gitx.rev(checkout, "refs/heads/" + branch):
+        raise ProvisionError("branch %s already exists in %s" % (branch, repo))
+    gitx.worktree_add(checkout, wt, branch, base)
+    rec = checks.approved(home, repo)
+    _copy_files(checkout, wt, rec.get("copy", []))
+    problem = None
+    if any(c["id"] == "setup" for c in rec["checks"]):  # the recipe; in place had none
+        try:
+            _prove(environ, home, L, repo, "setup", wt, gitx.rev(wt, "HEAD^{tree}"), "setup",
+                   "the new work tree")
+        except (ProvisionError, checks.CheckError) as e:
+            problem = str(e)
+    gitx.rollback(wt, home.objects(repo), home.local("snap") / ("%s-%s.index" % (slug, repo)),
+                  tree)
+    return wt, branch, problem
+
+
 def _prove(environ, home, L, repo, cid, where, tree, phase, name):
     """Run one check of the recipe; a failure is a ProvisionError carrying its excerpt."""
     ev = checks.run_recorded(L, home, repo, cid, where, tree=tree, environ=environ, phase=phase)

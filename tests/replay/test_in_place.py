@@ -139,6 +139,33 @@ class Scenario(Base):
         status = json.dumps(out.output)
         self.assertIn("builder editing %s on work, don't switch branch here" % self.c, status)
 
+    def test_default_branch_moves_the_work_to_a_worktree(self):
+        self.go_in_place()
+        tok, pre = self.order()
+        self.assertFalse(pre.denied, pre.stderr)
+        self.agent.write(self.c / "src" / "app.py", "def greet():\n    return 'hello'\n")
+        self.g("switch", "-q", "main")                                     # carries the edit
+        self.stop_with(tok)
+        st = self.st()
+        self.assertEqual(st["park"]["reason"], "default_branch")
+        self.assertEqual(st["cards"]["park"]["labels"],
+                         ["Re-check", "Move the work to a worktree", "Abandon"])
+        self.L.transact(lambda s: machine.show_card(s, "tu1"))
+        self.L.transact(lambda s: machine.answer_card(s, "tu1", "Move the work to a worktree"))
+        main = FakeActor(self.r, self.b)
+        pre, resp = main.bash("janus recover fix")
+        self.assertFalse(pre.denied, pre.stderr)
+        st = self.st()
+        wt = self.home.worktree("fix", "app")
+        self.assertEqual((st["mode"], st["bases"]["app"]["mode"], st["park"]), ("worktree", "worktree", None))
+        self.assertEqual((wt / "src" / "app.py").read_text(), "def greet():\n    return 'hello'\n")
+        self.assertEqual(git(self.ws.env_git, wt, "rev-parse", "--abbrev-ref", "HEAD").strip(), "feature/fix")
+        self.assertEqual(self.g("rev-parse", "--abbrev-ref", "HEAD").strip(), "main")  # left alone
+        self.assertIn("hello", (self.c / "src" / "app.py").read_text())
+        self.assertTrue(st["authorised"].endswith(".b2"), st["authorised"])
+        said = paths.request_out(self.env, "recover", ["fix"]).read_text()
+        self.assertIn("restore --staged --worktree -- src/app.py", said)
+
     def test_branch_switch_parks(self):
         self.go_in_place()
         tok, pre = self.order()
