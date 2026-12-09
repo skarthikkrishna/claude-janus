@@ -1,6 +1,6 @@
 # Janus v2 — implementation spec
 
-Status: revision 3, 2026-12-06, accepted by the operator. Revision 3 had one adversarial review, recorded in [review.md](review.md). Nothing built.
+Status: revision 4, 2026-12-09. Revision 3 (2026-12-06) was accepted by the operator, reviewed once ([review.md](review.md)) and built in Phases 1 to 6. Revision 4 adds section 23, the gates, from [docs/design/gates.md](../design/gates.md); sections it changes carry a pointer to it.
 Companion files: [plan.md](../../plan.md) (why and what), [tasks.md](tasks.md) (work breakdown), [review.md](review.md) (the review's findings and what was done with each).
 
 **How to read this.** plan.md stays the source for needs (N1–N10, M1–M3), operator decisions (U1–U16) and architecture. This file does not repeat it. It pins down what plan.md leaves loose enough that two builders would build different things: schemas, hook contracts, algorithms, and what happens on each side of every platform fork. It agrees with plan.md; section 2 records why the less obvious rules are what they are.
@@ -117,6 +117,8 @@ Standard library only, no network.
 | `render.py` | Eval card, status, digests. | 300 |
 | `cli.py` | Read-only verbs and request-verb output. | 300 |
 | `doctor.py` | Section 18. | 450 |
+| `owners.py` | Section 23.1: the ownership map, the path tree, the delta, conformance, the planner's slice. | 350 |
+| `definitions.py`, `imports.py` | Section 23.2: definitions and import edges per language. | 400 |
 
 About 11,600 lines of Python (the TOML reader leaves, D26; fetch, in-place and commit arrive); with agents, skill, workflow, shim and probe kit, about 13k (D17).
 
@@ -210,6 +212,8 @@ Event catalogue. Every state change in section 6 is one of these.
 
 ### 5.4 Slice and task
 
+> Revision 4: a task also has `owner` and `uses`, `owns` is derived from the owner's paths, and the design draft carries `delta.json` and `acceptance.json`. See 23.3 and 23.5.
+
 The planner's design draft is `design.md` plus `slices.json` (`[{ "n": 1, "repo": "billing-api", "depends_on_release_of": [] }]`) plus `tasks.jsonl`. **A slice belongs to one repository.** In a multi-repo feature, provider slices come first.
 
 ```json
@@ -257,6 +261,8 @@ The S task is synthesised by the hook: `owns: ["."]`, `checks` are the repo's ap
 **Touches for S**, repo already set up: `/janus <description>` (1), intake card (2), diff card (3). `Where` is a question on the intake card and `Approve and commit` an option on the diff card, so neither adds a touch. First use on a machine adds the `register` card; first use of a repo adds the setup card. Those are per machine and per repo, and are not counted against plan 4.6's target of three.
 
 ### 6.2 Feature path (M, L)
+
+> Revision 4: design happens once per feature, `converge` is replaced by the end-of-feature pass, and sizes M and L are gone. The rows below that lead from `slice_ready` or `converge` to `design`, and the paragraph on M against L, are superseded by 23.3 and 23.6.
 
 | Stage | Cause | Guard | Next |
 |---|---|---|---|
@@ -461,6 +467,8 @@ Budgets in characters, converted with a characters-per-token factor from the mod
 
 ### 8.4 The stop pipeline
 
+> Revision 4: ownership conformance and diff ratchets run between steps 4 and 5; see 23.4.
+
 `SubagentStop` for an agent holding a released order. Each step appends its event before the next begins, so a killed handler can be resumed from the ledger.
 
 1. **Spend.** Sum usage by message id from `agent_transcript_path`; append `usage_recorded`. Unreadable: charge the role's ceiling. First, so failed and hung attempts are metered.
@@ -607,6 +615,8 @@ Rollback to a snapshot: `read-tree`, `checkout-index -a -f`, and removal of path
 
 ## 12. Checks
 
+> Revision 4: a check may be a ratchet (23.4), and acceptance checks are approved on the plan card (23.5).
+
 A check is `{ id, repo, argv, slots, timeout_s }`, approved on the repo's `setup` card and stored with its hash. An unapproved or changed check does not run.
 
 - **Proposal.** At a repo's first touch the hook proposes checks from its manifests with a small table: `package.json` scripts `test`, `lint`, `typecheck`; Maven wrapper or `mvn` with `test`; Gradle wrapper with `test`; `pytest` when configured in `pyproject.toml` or `pytest.ini`. Nothing found: the card says so and the operator supplies one with `set check: <argv>`.
@@ -672,6 +682,8 @@ The stamp is re-checked inside the release transaction with one tree hash per wo
 **Before the graph exists** (Phases 1–3) `fresh()` has the same interface and a smaller body: scope is the feature's repos, it resolves the base ref and the worktree tree, returns `UNVERIFIED` on any git error, and produces the stamp. Phase 4 replaces the body.
 
 ### 13.4 Knowledge cards
+
+> Revision 4: the `reuse` card is replaced by the ownership map, `owners.json`; see 23.1.
 
 `knowledge/<repo>/<kind>.md`, kinds `commands`, `tests`, `style`, `rules`, `reuse`; at most 40 lines; every line ends `[path@blob]`. `commands` and `tests` come from manifests and the approved checks. `style`, `rules`, `reuse` are written by the cartographer, whose order is authorised once per repo when a feature-path slice first touches it, before that slice's design. A line without evidence is rejected at ingest; a line whose citation no longer matches is withheld. Re-derivation is a cartographer order the operator asks for from the status line (the typed verb `refresh knowledge`, confirmed on a card), never automatic; it runs before the next design order, which follows it.
 
@@ -984,3 +996,150 @@ A phase's exit is met when its replay scenario and one recorded live run both pa
 | U6 | 16.2, 9.1 | One-shot grant scenario |
 | U9 | 13.3, 8.2 | Freshness scenarios; stamp re-check in the release transaction |
 | U10 | 9.4, 7.3, 7.4 | Four non-operator sources fail to approve, replay and live (P3 exit) |
+
+---
+
+## 23. Gates (revision 4)
+
+Folded in from [docs/design/gates.md](../design/gates.md) on 2026-12-09; that file keeps the argument and the operator's seven decisions (G1 to G7 here). Where this section and an earlier one disagree, this section wins, and the earlier text carries a pointer. Built in the stages of tasks.md, Phase G.
+
+**The model.** Three questions, four checkpoints, no new card.
+
+| Gate | Produces | Checked in code | Judged | Card |
+|---|---|---|---|---|
+| 1. What | `spec.md`: requirements with ids, at least one acceptance example each, an out-of-scope list | 23.5 | the reviewer's challenge (10) | spec |
+| 2. How | `delta.json` (the map delta), then `tasks.jsonl`, each task bound to one owner; `acceptance.json` (the examples as checks) | 23.3 | the reviewer's challenge, on the delta only | plan, with the delta digest |
+| 3a. Built, per task | the task's verdict | checks, reconciliation, ownership conformance, diff ratchets (23.4) | the judge, two questions | none unless it parks |
+| 3b. Built, per feature | the traceability table, the updated map | 23.6 | one `unrequested` pass | the feature's last slice card or its ship card |
+
+### 23.1 The ownership map
+
+`knowledge/<repo>/owners.json` in the state home, never in the repository:
+
+```json
+{ "schema": 1, "rows": [
+  { "concept": "RetryBudget", "paths": ["src/retry/"],
+    "surface": [ { "name": "Budget.allow", "path": "src/retry/Budget.java", "blob": "<sha>" } ],
+    "does": "counts attempts, refuses past the limit", "not": "time or config code" } ] }
+```
+
+- `concept` matches `[A-Za-z][A-Za-z0-9_.-]{1,39}` and is unique in the file. `paths` are files or directory prefixes (the path rules of 5.4); no path is listed by two rows. `surface` has at most 12 entries, each a top-level name defined in `path`, cited by blob. `does` and `not` are at most 160 characters each.
+- **Who owns a file** is the row with the longest path prefix that covers it (`owners.owner_of`), found by walking a tree keyed on path parts: the cost is the path's depth. A file no row covers has no owner.
+- **Staleness, as for knowledge cards (13.4).** A row any of whose cited blobs no longer matches the commit an order works from is withheld from that order and named in it. It is never trusted and never deleted by time.
+- **It is built lazily and it grows.** The cartographer's order, authorised once per repo before the first design that touches it (and again on `refresh knowledge`), writes `owners.json` in place of `reuse.md`: at most 40 rows per order, for the concepts near the spec. Janus computes what "near" means and hands it over: the spec's anchor files (the scouting hits of 8.3), their definitions, and the files one or two import edges away, capped at 60 files. The cartographer names the concepts, groups the paths and writes `does` and `not`; rows for concepts the map already has are replaced, the rest are added. `style.md` and `rules.md` are unchanged.
+- **The delta lands at ship.** When a repo's ship record becomes `committed`, the approved delta's rows for that repo are written into its map, with surface blobs from the committed tree.
+- **Janus's own map** is `docs/v2/modules.md`, read by `tests/unit/test_hygiene.py` into the same row shape.
+
+### 23.2 Definitions and edges
+
+Two extractors, both pure functions of `(path, text)`, cached by blob beside the graph's blob cache, with no build and no dependency. Not SCIP, not a language server, not tree-sitter, not GraphRAG (G7).
+
+**Definitions** (`definitions.py`): the top-level functions, classes and types of a file, each `{name, kind, line, end, signature}`. Python through the standard `ast` module, which is exact. Other languages through one pattern per language family over lines at nesting depth zero (Java and Kotlin: depth one inside the file's top-level type), reliability `approximate`. When `ctags` (universal-ctags) is on `PATH`, files in a work tree are read through it instead of the patterns, reliability `exact`. A file in a language with no pattern yields nothing and is named `unparsed`.
+
+**Import edges** (`imports.py`): file-to-file edges inside one repository, from import lines: Python `import a.b` and `from a.b import c` (relative forms included), Java and Kotlin `import a.b.C`, TypeScript and JavaScript `import … from './z'`, `export … from`, `require('./z')`, Go `import "module/pkg"` resolved through `go.mod`. A target is resolved against the commit's file list; one that names nothing in the repository is an outside dependency and is dropped. A form the pattern does not know (a computed `require`, `importlib`, a star re-export it cannot follow) emits `unparsed` for that file, never a guessed edge. Each language has a corpus and a property test as the manifest readers do (13.2): the expected edges, or `unparsed`.
+
+`git grep -w` fills two gaps, and its edges are `approximate`: Java and Kotlin classes in the same package, which need no import; and the reverse direction ("who imports this file"), where a grep for the module's name finds candidates whose import lines are then read exactly.
+
+**The planner's slice of the map** (`owners.near`): from the anchor files to their owners, then along edges for at most 2 hops, at most 20 rows. Edges between repositories stay the manifest graph's (13.1). The cost depends on the hops and the cap, not on the size of the map or the repository.
+
+### 23.3 Gate 2: the delta, then the tasks
+
+The planner's design draft is now `design.md`, `slices.json`, **`delta.json`**, `tasks.jsonl` and `acceptance.json` (23.5). It is written **once per feature**, for every slice (G1).
+
+`delta.json`, a list:
+
+```json
+{ "concept": "RetryBudget", "repo": "billing-api", "change": "new | changed",
+  "paths": ["src/retry/budget.py"], "surface": ["RetryBudget"],
+  "does": "counts attempts, refuses past the limit", "not": "time or config code",
+  "reason": "no owner counts attempts today" }
+```
+
+A task (5.4) gains two keys and loses one obligation:
+
+```json
+{ "id": "t04", "slice": 1, "title": "…", "requirement_ids": ["R3"],
+  "owner": "RetryBudget", "uses": ["Clock", "Policy"],
+  "new": ["src/retry/budget.py", "tests/test_budget.py"], "checks": ["unit"] }
+```
+
+- `owner` is one concept: a row of the repo's map (not stale) or of the delta. `uses` lists concepts the task must call instead of writing again.
+- `owns` is **derived**: the owner's paths. The planner may still write `owns` to narrow it, and then every path must lie inside the owner's paths. `new` paths lie inside the owner's paths too. **Test files are exempt** from both rules (a path under the repo's `test_roots`, or one that looks like a test where none are declared): a task writes its tests where the repository keeps tests.
+- The small path's synthesised task has `owner: "."`, which owns the repository.
+
+Checked at ingest, each failure one line the planner can act on:
+
+1. Every requirement is covered by a task or a slice gate (as before), and **every listed slice has tasks**: no slice is left to be designed later.
+2. Every task has exactly one `owner`, found in the map plus the delta; every `uses` entry likewise.
+3. No concept has two owners: a `new` row whose concept the map already has, or whose path another row lists, is refused; a `changed` row names a concept the map has.
+4. A `new` row has a `reason`.
+5. Task paths fall inside the owner's paths (above).
+6. Size: a task has at most 8 paths in `owns` plus `new`, and its `uses` surfaces fit their share of the order (below) **[assumed]**; a delta has at most 12 rows.
+
+**Orders.** A builder's order gains `USE, DO NOT RE-IMPLEMENT:` with one line per surface symbol of each `uses` owner: its signature and `path:line`. Signatures only. They are counted inside the 2,500-token code budget and may take at most a fifth of it; over that the design is refused at ingest, not the order at release.
+
+**The plan card** gains the delta digest, at most 8 lines (G4), one per row: `New owner <concept> <first path> <does>`, `Changed <concept> <does>`, and one `Uses` line naming the owners the tasks call. More rows than lines end with `+N more in delta.json`.
+
+**The reviewer's design challenge** reads the delta and the map rows near it, and asks one thing: is this concept already owned somewhere. It runs once, on the first design.
+
+**What is cut** (G1, and the M/L split):
+
+- The per-slice design loop. `slice_ready` no longer leads to `design`: approving a slice card opens the next slice's build directly (through `janus prepare` when its repo is new to the feature), under a new grant of the kind chosen on the plan card. The plan card is issued once per feature, and again only for a delta (a `Replan`, converge findings at 3b, `Request changes`, a scope change).
+- Slices order repositories (provider before consumer, `awaiting_external`); a single-repo feature normally has one.
+- Sizes M and L. A feature is `S` or `feature`. `Approve and run to ship prep` is offered when the design has at most 15 tasks **[assumed]**, whatever the number of repos.
+- `Replan` joins the park options of `outside_ownership`, `needs_context` and a second `judge_reject`: a planner delta order with the park's text, then the plan card.
+
+### 23.4 Gate 3a: per task, automatic
+
+Added to the stop pipeline (8.4), between reconcile and checks, and to re-evaluation:
+
+**Ownership conformance.** The definitions the task's diff adds (present in the stopped tree, absent from the task's base tree) are listed per file. Each must be in a file whose owner (23.1, the map plus the approved delta) is the task's `owner`, or in a test file. Anything else is the verdict `outside_ownership` with the names: one block for the builder to move it, then the park. The small path, with owner `.`, always conforms. A file in a language no extractor reads is not checked and the eval card says so.
+
+**Diff ratchets.** A check may be approved as a ratchet (`"ratchet": true` in its record): the repo's own linter, copy-paste detector or dead-code finder, proposed as such from the manifests (`lint` scripts, `ruff`, `eslint`, `jscpd`, `vulture`, `pmd cpd`, by argv) and shown as such on the setup card. A ratchet's exit code is not its verdict. Its output lines, with line and column numbers removed, are a multiset of findings; the baseline is the run on the pristine work tree during `janus prepare`. At a task's stop the ratchet passes when the tree has no finding beyond the baseline (G2: this diff adds no new findings). New findings block once, at most 600 characters, then park `check_failed`. Findings that went away lower the baseline when the task is accepted. In place there is no pristine tree: the baseline is the first run, at release.
+
+**The built-in scan (`hygiene.py`) is the fallback** for a repo with no approved ratchet of that kind, and every line it puts on a card or in an order starts `built-in scan:`.
+
+**The judge** gets the task's map rows (its owner, and each `uses` owner with its surface) and is asked two things: does the diff meet its requirement ids, and does it call its `uses` owners instead of copying them. The evidence rules (8.3, 11) are unchanged.
+
+### 23.5 Gate 1: acceptance examples
+
+A spec line `R<n>: …` is followed by one or more example lines, each starting `Observe:` (something a command or a running instance can show) or `By eye:` (a judgement no command can make). `## Out of scope` is required, with `- none` allowed. Checked at spec ingest: every requirement has an id and at least one example; the caps of P3-02.
+
+**Translation (G3)** happens at gate 2. `acceptance.json`, a list, one entry per `Observe:` line:
+
+```json
+{ "requirement": "R2", "example": 1, "repo": "billing-api",
+  "argv": ["mytool", "export", "--format", "csv", "fixtures/two.json"],
+  "expect": { "exit": 0, "stdout_contains": "id,name" },
+  "start": ["npm", "run", "serve"], "ready_s": 30, "timeout_s": 120 }
+```
+
+or `{ "requirement": "R5", "example": 1, "prose": "why no command can show this" }`.
+
+- `argv` is a list, run without a shell in the repo's work tree, under the rules of 12. `expect` is an exit code and optionally a literal the output must contain. `start`, optional, is a long-running command (the running instance): janus starts it as its own process group, runs `argv` once a second until it meets `expect` or `ready_s` passes, and stops the group. A Playwright or other end-to-end test the planner binds to a task is an `argv` like any other.
+- Every `Observe:` line has an entry. The translated checks are listed on the plan card and approved with it, stored by hash as checks are (12); a changed entry does not run.
+- **The guard: a translated check must fail on the base.** `janus prepare` runs each one on the pristine work tree after the recipe. One that already meets its `expect` tests nothing: the feature goes back to `design` with a planner delta order naming it, and the plan card is issued again. In place, the guard runs at the first release, before the builder writes.
+- `By eye:` lines and `prose` entries go to the feature's last card as "check by eye", with what to look at.
+
+### 23.6 Gate 3b: per feature
+
+Runs when the feature's last task is accepted, before that slice's card (or the ship card under a one-shot grant):
+
+1. **Acceptance.** Every translated check runs on the evaluated tree of its repo and must meet its `expect`.
+2. **Traceability.** Each requirement is `met` (an acceptance check of its own is green; or a done task names it, added or changed a test file, and that task's checks were green on its accepted tree; or a slice gate carries it), `by eye`, `failed` (an acceptance check is red) or `untested`. The table is written to `features/<slug>/trace.json` and summarised on the card.
+3. **Ratchets, whole diff.** Each ratchet runs once more against the `prepare` baseline.
+4. **Unrequested.** One reviewer order (`unrequested`) reads the feature's diff against the spec and lists only what was built that no requirement asked for.
+
+`failed` and `untested` rows, new ratchet findings and unrequested findings go to the planner as a delta (new tasks behind a plan card), at most twice per feature (the strong-tier cap of 15); after that they are listed on the card as unresolved, and the operator approves or asks for changes. The per-slice `converge` stage is cut: 3b replaces it. Compatibility discharge (14) moves from converge to the end of each slice's last task, where the stop pipeline runs it.
+
+### 23.7 Decisions
+
+| id | Decision (operator, 2026-12-09) |
+|---|---|
+| G1 | Design once per feature, not per slice. The 3b pass and `Replan` cover what later tasks learn. |
+| G2 | A ratchet on a repository janus did not build means: this diff adds no new findings. |
+| G3 | Acceptance examples are translated into executable checks that must fail on the base; what cannot be translated is prose the operator reviews. |
+| G4 | The delta digest is on the plan card, at most 8 lines. |
+| G5 | All of this lands before the beta. |
+| G6 | Both drivers stay. |
+| G7 | The map is a path tree, manifest edges between repos, import-pattern edges inside one with `git grep -w` for the gaps; definitions from ctags, patterns or Python `ast`. |

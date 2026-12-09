@@ -194,6 +194,41 @@ Can start any time after Phase 1. No model is involved, so no live run. The read
 
 ---
 
+## Phase G — Gates (spec 23; about 1,600 lines, less what the cuts remove)
+
+From [docs/design/gates.md](../design/gates.md). Each stage is one sitting, ends with the suite green on 3.14 and 3.11, a live smoke run and a commit. It comes before Phase 7 (G5).
+
+| id | Task | Deps | Proof | Lines | Who |
+|---|---|---|---|---|---|
+| G0-01 | Fold gates.md into spec.md as section 23, with pointers from the sections it changes; these rows. | cleanup pass | This commit | — | A |
+| G1-01 | `definitions.py`: Python definitions through `ast` (name, kind, line, end, signature). | G0-01 | Unit: functions, classes, async, decorated, nested not listed; a syntax error is `unparsed` | 80 | A |
+| G1-02 | `owners.py`: row validation and the path tree (`owner_of`, longest prefix); `conformance` (definitions added, per file, against one owner). | G1-01 | Unit: nested prefixes; a file no row covers; a definition added outside the owner is named | 150 | A |
+| G1-03 | Dogfood: `docs/v2/modules.md` restored and made machine-readable; `test_hygiene` holds janus to it: every file under `lib/`, `hooks/`, `bin/`, `workflows/` has exactly one owner, every surface name is defined in its owner, a new owner row has a reason. | G1-02 | The hygiene test fails on a module with no row and on a surface name that moved | 120 | A |
+| G2-01 | `owners.json`: schema, read, write, merge, citation staleness against a commit. | G1-02 | Unit: a row whose cited blob changed is withheld and named; merge replaces a concept and keeps the rest | 120 | A |
+| G2-02 | Definitions for other languages: patterns for Java, Kotlin, TypeScript, JavaScript, Go; `ctags` when installed. | G1-01 | Corpus per language; with a fake `ctags` on `PATH` its output is used | 150 | A |
+| G2-03 | `imports.py`: import edges for Python, Java, Kotlin, TypeScript, JavaScript, Go; `unparsed` for unknown forms; `git grep -w` for same-package and reverse edges. | G2-02 | Corpus and property test per language: the expected edges or `unparsed`, never another edge | 250 | A |
+| G2-04 | The planner's slice (`owners.near`): anchors to owners, two hops, 20 rows; blob cache. | G2-01, G2-03 | Unit: a three-owner chain returns the first two hops; the cap holds on a wide fan | 100 | A |
+| G2-05 | The cartographer writes `owners.json` in place of `reuse.md`: order text with the near files and their definitions, draft validation, ingest by merge. | G2-04 | Replay: a cartographer draft with a wrong blob is blocked once; a valid one lands in `knowledge/<repo>/owners.json`; no `reuse.md` is asked for | 150 | A |
+| G3-01 | Task schema `owner` and `uses`; `delta.json`; the six ingest checks of 23.3; `owns` derived. | G2-05 | Unit and replay: each check's failure is one line; a task outside its owner's paths is refused; tests are exempt | 200 | A |
+| G3-02 | Orders inline the `uses` surfaces as signatures inside a fifth of the code budget. | G3-01 | Golden order; a design whose `uses` overflow the share is refused at ingest | 80 | A |
+| G3-03 | Plan card delta digest (8 lines); the reviewer's design challenge reads the delta and the map. | G3-01 | Golden card; replay | 80 | A |
+| G3-04 | Cut the per-slice design loop: one design and one plan card per feature; a slice card opens the next slice's build under a grant of the chosen kind. | G3-01 | Replay: a three-slice, two-repo feature shows one plan card; the touch count drops | −150 | A |
+| G3-05 | Cut M and L: one feature size; the one-shot grant is capped by task count. | G3-04 | Unit: 16 tasks withhold the one-shot label; two repos do not | −40 | A |
+| G3-06 | `Replan` on `outside_ownership`, `needs_context`, second `judge_reject`. | G3-04 | Replay: `Replan` leads to a planner delta order and the plan card | 40 | A |
+| G4-01 | Conformance in the stop pipeline and in re-evaluation: block once, then park `outside_ownership`. | G3-01 | Replay: a builder that adds a function in another owner's file under its own prefix is sent back, then parked | 80 | A |
+| G4-02 | Diff ratchets: `ratchet` on a check, proposal by argv, baseline at prepare, comparison at stop, baseline lowered on accept. | G4-01 | Replay: a repo whose linter already fails passes a clean task and blocks a task that adds a finding | 180 | A |
+| G4-03 | The built-in scan is labelled as the fallback; the judge's order carries the map rows and the two questions. | G4-01 | Golden judge order | 50 | A |
+| G5-01 | Gate 1: `Observe:` and `By eye:` lines, `## Out of scope`, the ingest checks. | G3-01 | Unit: a requirement without an example is refused | 60 | A |
+| G5-02 | `acceptance.json`: validation, approval by hash on the plan card, the runner with `expect` and `start`. | G5-01 | Unit: `expect` met and not met; a `start` process is stopped; a changed entry does not run | 180 | A |
+| G5-03 | The fail-on-base guard in `janus prepare`. | G5-02 | Replay: a check that passes on the base sends the design back with its name | 80 | A |
+| G5-04 | Gate 3b: acceptance on the evaluated tree, `trace.json`, whole-diff ratchets, the `unrequested` order, findings to a planner delta (twice at most), the summary and "check by eye" on the last card. | G5-03, G4-02 | Replay: an untested requirement becomes a delta task; a green feature shows a closed table | 250 | A |
+| G5-05 | Cut per-slice converge; compatibility discharge moves to the end of a slice's last task; the delta lands in the map at ship. | G5-04 | Replay: `test_obligations` green without a converge order; after a commit the map has the new owner | −120 | A |
+| G6-01 | Fresh-user acceptance on two or three repositories janus was not built against. | G5-05 | Recorded runs | — | O, A assisting |
+
+**Exit:** a feature whose design would have put one idea in two owners is refused at the plan card; a task that defines something outside its owner is sent back; a requirement with no passing test cannot reach the ship card unremarked.
+
+---
+
 ## Phase 7 — Beta and retirement
 
 | id | Task | Who |
