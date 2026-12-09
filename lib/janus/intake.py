@@ -350,7 +350,7 @@ def handle_note(environ, lease, sid, prompt):
     home = session.home_of(lease, environ)
     L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid, actor="main")
     st = L.view().state
-    if not st.get("awaiting_note") or st["stage"] != "build" or st["park"]:
+    if not st.get("awaiting_note") or st["park"]:
         return None
     try:
         evs = L.transact(lambda s: machine.stage_note(s, prompt))

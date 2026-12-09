@@ -127,6 +127,56 @@ class TwoSlices(Base):
         self.assertEqual(self.ws.violations(self.before), [])
 
 
+class ClickedRequestChanges(TwoSlices):
+    """A click on `Request changes` waits for the next prompt on every card that has
+    it, not only the diff card: the text goes to the planner as a delta order."""
+
+    def spec_card(self):
+        self.prompt("/janus add a farewell to the app")
+        self.card("Register these")
+        checks.stage(self.home, "app", [checks.make("app", "test", ["node", "-e", "process.exit(0)"])])
+        checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
+        self.card("Feature", Preset="Prototype", Delegation="Ask me")
+        a = self.agent("planner")
+        a.take()
+        a.put("spec.md", "# Farewell\n\nSay bye.\n\nR1: greet says hello.\nR2: bye says bye.\n")
+        a.done()
+
+    def staged(self, text, kind):
+        self.assertTrue(self.st()["awaiting_note"])
+        out = self.prompt(text)
+        st = self.st()
+        tok = st["authorised"]
+        self.assertIn("change text staged for %s" % tok, self.context(out))
+        self.assertEqual((st["orders"][tok]["kind"], st["change_note"], st["awaiting_note"]),
+                         (kind, text, False))
+        self.assertIn("spawn janus:planner", self.context(out))
+
+    def test_on_the_spec_card(self):
+        self.spec_card()
+        self.card("Request changes")
+        self.staged("also say goodnight", "spec_delta")
+
+    def test_on_the_plan_card(self):
+        self.to_plan()
+        self.card("Request changes")
+        self.staged("one slice is enough", "design_delta")
+
+    def test_on_the_slice_card(self):
+        self.to_plan()
+        self.card("Approve and run this slice")
+        self.prepare()
+        wt = self.home.worktree(self.st()["slug"], "app")
+        for path, text in (("app.py", "def greet():\n    return 'hello'\n"),
+                           ("bye.py", "def bye():\n    return 'bye'\n")):
+            b = self.agent("builder")
+            b.take()
+            b.edit(wt / "src" / path, text)
+            b.done()
+        self.card("Request changes")
+        self.staged("bye should take a name", "design_delta")
+
+
 class WorkflowRule(TwoSlices):
     """P5-03: PreToolUse(Workflow) allows janus:slice with exactly the grant's args."""
 
