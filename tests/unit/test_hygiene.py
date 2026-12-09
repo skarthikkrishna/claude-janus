@@ -163,6 +163,20 @@ class Rules(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+    def test_no_name_is_defined_twice_in_a_module(self):
+        """A second top-level `def` with a name the module already has silently replaces
+        the first."""
+        bad = []
+        for p in modules():
+            _, tree = parse(p)
+            seen = {}
+            for n in tree.body:
+                if isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+                    if n.name in seen:
+                        bad.append("%s:%d: %s (also line %d)" % (rel(p), n.lineno, n.name, seen[n.name]))
+                    seen[n.name] = n.lineno
+        self.assertEqual(bad, [])
+
     def test_every_module_is_imported_by_another(self):
         """A module nothing imports is not part of the plugin, whatever its tests say."""
         sources = {p: parse(p)[0].replace("\\\n", " ") for p in modules()}

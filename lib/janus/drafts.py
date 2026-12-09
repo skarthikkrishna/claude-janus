@@ -29,6 +29,12 @@ NOTE_MAX = 2000
 EVIDENCE_MAX = 10
 
 
+# the three kinds of evidence a reject may cite, each of which janus can check
+JUDGE_SHAPE = ('{"status": "approve | reject | concern", "evidence": [{"command": "..."} or '
+               '{"requirement": "R1", "file": "...", "line": 1} or '
+               '{"duplicate": "<file>", "line": 1}], "note": "..."}')
+
+
 def requirements(text):
     """[(id, the whole line, the text after the id)] for a spec's requirement lines."""
     out = []
@@ -45,8 +51,7 @@ def requirement_ids(text):
 
 def shape_text(role, draft):
     if role == "judge":
-        return ('{"status": "approve | reject | concern", "evidence": [{"command": "..."} or '
-                '{"requirement": "R1", "file": "...", "line": 1}], "note": "..."}')
+        return JUDGE_SHAPE
     return '{"status": "%s", "note": "..."}' % " | ".join(STATUS[role])
 
 
@@ -77,9 +82,13 @@ def read_status(role, draft):
                   and e["line"] >= 1):
                 clean.append({"requirement": str(e.get("requirement", ""))[:20],
                               "file": e["file"][:300], "line": e["line"]})
+            elif (isinstance(e, dict) and isinstance(e.get("duplicate"), str) and e["duplicate"]
+                  and isinstance(e.get("line"), int) and not isinstance(e["line"], bool)):
+                clean.append({"duplicate": e["duplicate"][:300], "line": e["line"]})
             else:
-                return None, ("evidence item %d must be {\"command\": ...} or "
-                              "{\"requirement\": ..., \"file\": ..., \"line\": n}" % i)
+                return None, ("evidence item %d must be {\"command\": ...}, "
+                              "{\"requirement\": ..., \"file\": ..., \"line\": n} or "
+                              "{\"duplicate\": \"<file>\", \"line\": n}" % i)
         out["evidence"] = clean
     return out, None
 

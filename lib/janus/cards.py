@@ -14,8 +14,8 @@ Cards before any feature (register, intake) live in the workspace ledger.
 import json
 import os
 
-from janus import checks, drafts, fresh, gitx, inplace, intake, ledger, machine, meter, parks, \
-    provision, recover, render, session, ship, stop, store, verbs, workspace
+from janus import checks, drafts, fresh, gitx, hygiene, inplace, intake, ledger, machine, \
+    meter, parks, provision, recover, render, session, ship, stop, store, verbs, workspace
 from janus.hook.decision import Decision
 
 def _register_artifacts(environ, home, state):
@@ -41,6 +41,7 @@ def _setup_detail(environ, home, state):
             checks.MAX_TIMEOUT_S
     doc = checks.ensure_staged(home, repo, workspace.repo_paths(home).get(repo))
     out = {"repo": repo, "checks": [c["argv"] for c in doc["checks"]], "copy": doc["copy"],
+           "hygiene": (workspace.repo(home, repo) or {}).get("hygiene") is not False,
            "timeouts": [c["timeout_s"] for c in doc["checks"]]}
     if note:
         out["note"] = note
@@ -66,6 +67,7 @@ def _diff_detail(environ, home, state):
                  "message": state.get("message_first_line", ""),
                  "checkout_changed": list(state.get("checkout_changed") or []),
                  "judge": state.get("judge"), "weak_tests": ev.get("weak_tests") or [],
+                 "hygiene": hygiene.summary(ev.get("hygiene") or {}),
                  "conductor": state.get("conductor_drift")},
                 **ship.digest_notes(home, state))
 
@@ -197,6 +199,10 @@ def _slice_detail(environ, home, state):
         findings = "Compatibility: consumers still use changed names: %s. Note: %s" % (
             "; ".join("%s: %s" % (c, ", ".join(h[:3])) for c, h in sorted(hits.items())),
             state.get("migration_note") or "none")
+    notes = ["%s: %s" % (t, hygiene.summary(f)[len("Hygiene: "):])
+             for t, f in sorted((state.get("hygiene_notes") or {}).items())]
+    if notes:
+        findings = "Hygiene, by task: %s%s" % (" ".join(notes[:4]), "\n" + findings if findings else "")
     stale = machine.stale_done(state)
     if stale:  # 4.6: built on a decision undone since
         findings = "Stale: %s built on a decision you have since undone. `Request changes` " \
@@ -314,6 +320,9 @@ def _setup_card(d, state, labels):
              for c in d.get("checks") or []] or ["  (none found: stage one with `set check: <argv>`)"]
     if d.get("copy"):
         lines.append("Copied into each work tree from your checkout: " + ", ".join(d["copy"]))
+    if d.get("hygiene"):
+        lines.append("Built in: a scan of each task's added code for copies of code already in "
+                     "the repository (the builder is sent back once) and for names nothing uses.")
     return [_ask("Setup", "Checks janus will run for %s:\n%s\nApprove?" % (
         d.get("repo") or state.get("repo") or "?", "\n".join(lines)), labels, d)]
 
@@ -333,6 +342,8 @@ def _diff_card(d, state, labels):
         text = "Conductor differs: %s\n%s" % (d["conductor"], text)
     if d.get("weak_tests"):
         text = "%s\n%s" % (render.weak_tests_line(d["weak_tests"]), text)
+    if d.get("hygiene"):
+        text = "%s\n%s" % (d["hygiene"], text)
     qs = [_ask("Diff", text + "\nApprove this change?", labels, d)]
     changed = d.get("checkout_changed")
     if changed:  # D9: acknowledged on this card

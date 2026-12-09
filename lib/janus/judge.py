@@ -170,10 +170,11 @@ def _arg_ok(arg, changed):
     return arg in names or any(arg.startswith(p + "::") for p in changed)
 
 
-def checkable(evidence, *, changed, approved, run_check, requirement_ids=None):
+def checkable(evidence, *, changed, approved, run_check, requirement_ids=None, duplicates=()):
     """Which evidence items janus could check. `changed` is gitx.changed_lines;
     `run_check(check, args)` returns the exit code on the evaluated tree, or None
-    for a timeout (which proves nothing). At most MAX_COMMANDS distinct commands run."""
+    for a timeout (which proves nothing). At most MAX_COMMANDS distinct commands run.
+    `duplicates` are the hygiene scan's findings for the evaluated tree."""
     good, ran = [], set()
     for e in evidence or ():
         if e.get("command"):
@@ -186,6 +187,9 @@ def checkable(evidence, *, changed, approved, run_check, requirement_ids=None):
             ran.add(key)
             code = run_check(*m)
             if code not in (None, 0):
+                good.append(e)
+        elif e.get("duplicate"):  # one the scan recorded for this very tree
+            if any(d["file"] == e["duplicate"] and d["line"] == e.get("line") for d in duplicates):
                 good.append(e)
         elif e.get("requirement") and e.get("file") in changed and \
                 isinstance(e.get("line"), int) and not isinstance(e["line"], bool):

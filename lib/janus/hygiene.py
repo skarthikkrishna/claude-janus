@@ -1,0 +1,143 @@
+"""The built-in hygiene scan: structure checks on what a task added, with no toolchain.
+
+Two findings, both read from the work tree's files as text:
+
+- duplicate: a run of WINDOW or more added lines that also stands somewhere else in
+  the repository, compared with whitespace, comments, string contents and numbers
+  ignored. The builder is sent back once to reuse what is there; a duplicate that
+  remains is named on the diff card and given to the judge, who may reject with it.
+- unused: a function or class the task added whose name appears nowhere else. This is
+  shown and never blocks, because a task may add what a later task will call.
+
+Pattern breaks need a reader and stay with the judge and the knowledge cards. The scan
+is per repository (`hygiene: false` in its workspace.json record turns it off) and is
+bounded: past MAX_BYTES of code it stops and says so instead of guessing.
+"""
+import os
+import re
+
+CODE = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".java", ".kt", ".go", ".rb", ".rs",
+        ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".php", ".swift", ".scala", ".sh")
+WINDOW = 6            # lines; shorter repeats are too often coincidence
+MIN_CHARS = 100       # a window of brackets and one-word lines is not a finding
+MAX_BYTES = 20 * 1024 * 1024
+MAX_FINDINGS = 12
+COMMENT = re.compile(r"^(#|//|/\*|\*|--|<!--)")
+STRING = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")
+NUMBER = re.compile(r"\b\d+(?:\.\d+)?\b")
+DEFINITION = re.compile(
+    r"^\s*(?:export\s+)?(?:default\s+)?(?:public\s+|private\s+|protected\s+|static\s+|async\s+)*"
+    r"(?:def|class|function|func|fn|interface)\s+([A-Za-z_][A-Za-z0-9_]{3,})")
+ENTRY = re.compile(r"^(main|test|Test|setUp|tearDown|__)")
+
+
+def normalise(text):
+    """[(line number, the line with what does not matter removed)], code lines only."""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        if not s or COMMENT.match(s):
+            continue
+        s = NUMBER.sub("0", STRING.sub("S", s))
+        out.append((n, re.sub(r"\s+", " ", s)))
+    return out
+
+
+def _windows(lines):
+    for k in range(len(lines) - WINDOW + 1):
+        win = tuple(l for _, l in lines[k:k + WINDOW])
+        if sum(len(l) for l in win) >= MIN_CHARS:
+            yield k, win
+
+
+def scan(root, paths, added):
+    """Findings for a task. `root` is the work tree, `paths` every file in it (relative),
+    `added` is {path: [(first, last)]}, the line ranges the task added or changed.
+    Returns {"duplicates": [...], "unused": [...], "skipped": reason or None}."""
+    texts, size = {}, 0
+    for p in sorted(paths):
+        if not p.endswith(CODE):
+            continue
+        try:
+            with open(os.path.join(os.fspath(root), p), encoding="utf-8") as f:
+                texts[p] = f.read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        size += len(texts[p])
+        if size > MAX_BYTES:
+            return {"duplicates": [], "unused": [],
+                    "skipped": "more than %d MB of code" % (MAX_BYTES // (1024 * 1024))}
+    norm = {p: normalise(t) for p, t in texts.items()}
+    mine = {p: {n for a, b in ranges for n in range(a, b + 1)}
+            for p, ranges in added.items() if p in norm}
+    index = {}
+    for p, lines in norm.items():
+        for k, win in _windows(lines):
+            index.setdefault(win, []).append((p, lines[k][0], lines[k + WINDOW - 1][0]))
+    return {"duplicates": _duplicates(norm, mine, index), "unused": _unused(texts, mine),
+            "skipped": None}
+
+
+def _duplicates(norm, mine, index):
+    out = []
+    for p in sorted(mine):
+        lines, last_end = norm[p], 0
+        for k, win in _windows(lines):
+            first, end = lines[k][0], lines[k + WINDOW - 1][0]
+            if first <= last_end or not all(n in mine[p] for n, _ in lines[k:k + WINDOW]):
+                continue  # inside the previous finding, or not wholly the task's own lines
+            other = None
+            for q, a, b in index.get(win, ()):
+                if (q, a) == (p, first) or (q == p and a <= end and b >= first):
+                    continue  # this window itself, or an overlap with it
+                theirs = set(n for n, _ in norm[q] if a <= n <= b)
+                if not theirs <= mine.get(q, set()) or (q, a) < (p, first):
+                    other = (q, a)  # code that was there, or the first of two copies added
+                    break
+            if other:
+                out.append({"file": p, "line": first, "to": end, "of_file": other[0],
+                            "of_line": other[1]})
+                last_end = end
+                if len(out) >= MAX_FINDINGS:
+                    return out
+    return out
+
+
+def _unused(texts, mine):
+    out = []
+    everything = None
+    for p in sorted(mine):
+        for n, line in enumerate(texts[p].splitlines(), 1):
+            if n not in mine[p]:
+                continue
+            m = DEFINITION.match(line)
+            if not m or ENTRY.match(m.group(1)):
+                continue
+            if everything is None:
+                everything = "\n".join(texts.values())
+            if len(re.findall(r"\b%s\b" % re.escape(m.group(1)), everything)) < 2:
+                out.append({"file": p, "line": n, "name": m.group(1)})
+                if len(out) >= MAX_FINDINGS:
+                    return out
+    return out
+
+
+def duplicate_text(d):
+    return "%s:%d-%d repeats %s:%d" % (d["file"], d["line"], d["to"], d["of_file"], d["of_line"])
+
+
+def summary(found, limit=3):
+    """One or two lines for a card, or '' when there is nothing to say."""
+    parts = []
+    dups, unused = found.get("duplicates") or [], found.get("unused") or []
+    if dups:
+        parts.append("duplicated code: %s%s" % (
+            "; ".join(duplicate_text(d) for d in dups[:limit]),
+            " +%d more" % (len(dups) - limit) if len(dups) > limit else ""))
+    if unused:
+        parts.append("added and not used yet: %s%s" % (
+            ", ".join("%s (%s:%d)" % (u["name"], u["file"], u["line"]) for u in unused[:limit]),
+            " +%d more" % (len(unused) - limit) if len(unused) > limit else ""))
+    if found.get("skipped"):
+        parts.append("not scanned: %s" % found["skipped"])
+    return "Hygiene: " + ". ".join(parts) + "." if parts else ""

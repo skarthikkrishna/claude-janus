@@ -150,6 +150,61 @@ class BlockTest(Base):
         self.assertEqual(self.evs("stop_blocked"), [])
 
 
+BLOCK = """    total = 0
+    for item in items:
+        if item.price > 0 and item.quantity > 0:
+            total += item.price * item.quantity
+        else:
+            total += 0
+    return round(total, 2)
+"""
+
+
+class HygieneTest(Base):
+    """The built-in scan: a copy of code the task also added sends the builder back once;
+    left as it is, it is recorded with the evidence and shown on the diff card."""
+    check = "pass"
+
+    def copies(self):
+        self.edit("def greet():\n    return 'hi'\n\n\ndef cart_total(items):\n" + BLOCK)
+        self.agent.write(self.wt / "src" / "invoice.py", "def invoice_total(items):\n" + BLOCK)
+        self.status()
+
+    def test_a_copy_blocks_once_and_a_fix_passes_clean(self):
+        self.copies()
+        out = self.stop()
+        self.assertEqual(out.exit, 2)
+        self.assertIn("already in this repository: src/invoice.py:2-7 repeats src/app.py:6", out.stderr)
+        self.assertEqual([b["step"] for b in self.evs("stop_blocked")], ["hygiene"])
+        self.agent.write(self.wt / "src" / "invoice.py",
+                         "from src.app import cart_total\n\n\ndef invoice_total(items):\n"
+                         "    return cart_total(items)\n")
+        self.assertEqual(self.stop(active=True).exit, 0)
+        st = self.st()
+        self.assertEqual((st["stage"], st["evaluated"]["hygiene"]["duplicates"]), ("diff_review", []))
+
+    def test_a_copy_left_in_place_reaches_the_diff_card(self):
+        self.copies()
+        self.assertEqual(self.stop().exit, 2)
+        self.assertEqual(self.stop(active=True).exit, 0)
+        st = self.st()
+        self.assertEqual(st["stage"], "diff_review")
+        self.assertEqual(len(st["evaluated"]["hygiene"]["duplicates"]), 1)
+        out = self.r.feed(self.b.pre_tool("AskUserQuestion", {"questions": [
+            {"question": "q", "header": "janus", "multiSelect": False,
+             "options": [{"label": "OK", "description": "x"}, {"label": "Wait", "description": "y"}]}]}))
+        self.assertIn("Hygiene: duplicated code: src/invoice.py:2-7 repeats src/app.py:6",
+                      out.updated_input["questions"][0]["question"])
+
+    def test_a_repo_can_turn_the_scan_off(self):
+        ws = store.read_json(self.home.workspace_json, "workspace")
+        ws["repos"][0]["hygiene"] = False
+        store.write_json(self.home.workspace_json, "workspace", ws)
+        self.copies()
+        self.assertEqual(self.stop().exit, 0)
+        self.assertEqual(self.evs("hygiene_checked"), [])
+
+
 class HungTest(Base):
     # hangs only once the builder has written the marker (provisioning runs the
     # first check once, and a check hung there is env_blocked, not check_hung)

@@ -401,6 +401,11 @@ def repo(home, repo_id):
     return next((r for r in read(home).get("repos", []) if r["id"] == repo_id), None)
 
 
+def declared_test_roots(home, repo_id):
+    """The repo's declared test directories; empty means the usual names are used."""
+    return (repo(home, repo_id) or {}).get("test_roots") or []
+
+
 def need(home, repo_id):
     """The registered repo's record; KeyError if it is not registered."""
     r = repo(home, repo_id)

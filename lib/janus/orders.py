@@ -11,8 +11,8 @@ fresh() runs outside the lock and its stamp is re-checked inside (P1-16). The
 layout and budgets are compiler.py's (P2-03).
 """
 
-from janus import checks, compiler, fresh, gitx, inplace, judge, knowledge, ledger, machine, \
-    meter, planning, profiles, provision, session, slices, stop, store, tokens, workspace
+from janus import checks, compiler, drafts, fresh, gitx, hygiene, inplace, judge, knowledge, \
+    ledger, machine, meter, planning, profiles, provision, session, slices, stop, store, tokens, workspace
 from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
 
@@ -120,16 +120,20 @@ def _judge_spec(home, state, tok, task):
     # outgrew the inlined-code budget by task 9 (live P5-09)
     tb = state.get("task_base_tree") or {}
     base_tree = (tb.get("tree") if isinstance(tb, dict) and tb.get("repo") == ctx["repo"] else None) or \
-        ev.get("base_tree") or gitx.rev(
-            ctx["worktree"], state["bases"][ctx["repo"]]["commit"] + "^{tree}")
+        ev.get("base_tree") or stop.task_base_tree(state, ctx)
     diff = gitx.diff_text(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, ev["tree"])
     do, block = judge.pack(state, task, diff)
+    dups = (ev.get("hygiene") or {}).get("duplicates") or []
+    if dups:  # the builder was sent back once and left them
+        do += (" Janus's scan found code this task added that is already in the repository: %s. "
+               "If the copy should have reused the original, reject with {\"duplicate\": "
+               "\"<file>\", \"line\": <its first line>}." % "; ".join(
+                   hygiene.duplicate_text(d) for d in dups[:4]))
     return {"do": do, "code": [block], "checks": [], "previous": None,
             "done_when": "your verdict is in status.json; reject only with a failing approved "
-                         "check command or a requirement id and a file:line inside the diff",
-            "finish": compiler.finish(draft_dir(home, tok), (
-                '{"status": "approve" | "reject" | "concern", "evidence": [{"command": "..."} or '
-                '{"requirement": "R1", "file": "...", "line": n}], "note": "..."}'))}
+                         "check command, a requirement id and a file:line inside the diff, or a "
+                         "duplicate janus's scan named",
+            "finish": compiler.finish(draft_dir(home, tok), drafts.JUDGE_SHAPE)}
 
 
 def release_parks(home, state, worktree):

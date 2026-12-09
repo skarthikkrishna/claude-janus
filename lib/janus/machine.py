@@ -109,10 +109,8 @@ def apply(state, ev):
     elif name == "card_answered":
         _card(state, d["gate"]).update(status="answered", option=d["option"],
                                        answers=d.get("answers") or {})
-    elif name == "card_unanswered":
-        _card(state, d["gate"])["status"] = "unanswered"
-    elif name == "card_voided":
-        _card(state, d["gate"])["status"] = "voided"
+    elif name in ("card_unanswered", "card_voided"):
+        _card(state, d["gate"])["status"] = name[len("card_"):]
     elif name == "gate_passed":
         _card(state, d["gate"])["status"] = "passed"
         if d.get("approved"):  # 9.3: approved artifacts are re-hashed at every release
@@ -178,7 +176,8 @@ def apply(state, ev):
     elif name == "lease_transferred":
         state["rotation_required"] = None
     elif name == "value_set" and d.get("field") in ("budget_ack", "conductor_drift",
-                                                    "knowledge_missing"):
+                                                    "knowledge_missing", "retry_note",
+                                                    "migration_note"):
         state[d["field"]] = d.get("value")
     elif name == "value_set" and d.get("field") == "commit_withheld":
         state["commit_withheld"] = d.get("why") or "withheld"
@@ -226,15 +225,12 @@ def apply(state, ev):
         state["migration_note"] = d.get("note")
     elif name == "obligations_discharged":
         state.setdefault("discharges", {})["%s/%s" % (d["repo"], d["slice"])] = d.get("hits")
-    elif name == "value_set" and d.get("field") == "retry_note":
-        state["retry_note"] = d.get("value")
-    elif name == "value_set" and d.get("field") == "migration_note":
-        state["migration_note"] = d.get("value")
     elif name == "mode_set":
         state.update(mode=d["mode"], in_place_branch=d.get("in_place_branch"))
         state.setdefault("repo_modes", {})[d.get("repo")] = d["mode"]
     elif name == "slice_opened":
         state["slice"] = d["slice"]
+        state["hygiene_notes"] = {}  # the slice card shows its own slice's
         r = (state.get("slice_repo") or {}).get(str(d["slice"]))
         if r and r != state.get("repo"):  # P6-01: the slice's repo; its own ship record
             state["repo"] = r
@@ -327,7 +323,10 @@ def apply(state, ev):
     elif name == "clean_failed":
         state["clean_choice"] = None
     elif name == "task_done":
-        state["evaluated"] = {k: d.get(k) for k in ("tree", "files", "lines", "diff", "tests", "base_tree", "weak_tests")}
+        state["evaluated"] = {k: d.get(k) for k in ("tree", "files", "lines", "diff", "tests", "base_tree", "weak_tests", "hygiene")}
+        if (d.get("hygiene") or {}).get("duplicates") or (d.get("hygiene") or {}).get("unused"):
+            # kept per task for the slice card, which has no diff card before it
+            state.setdefault("hygiene_notes", {})[d.get("task") or "t01"] = d["hygiene"]
     elif name == "tests_locked":
         lock = state.setdefault("test_lock", {}).setdefault(d["repo"], {})
         for path, blob in (d.get("paths") or {}).items():
@@ -846,8 +845,10 @@ def judge_done(state, tok, *, verdict, note="", evidence=None, demoted=False):
     if after["judge_rejects"] >= 2:
         return out + park(after, "judge_reject", {"text": note})
     n = after["attempt"] + 1
-    why = "; ".join(e.get("command") or "%s at %s:%s" % (e.get("requirement"), e.get("file"),
-                                                         e.get("line")) for e in evidence or [])
+    why = "; ".join(e.get("command") or (
+        "duplicated code at %s:%s" % (e["duplicate"], e.get("line")) if e.get("duplicate") else
+        "%s at %s:%s" % (e.get("requirement"), e.get("file"), e.get("line")))
+        for e in evidence or [])
     retry = event("changes_requested", {"attempt": n, "stage": "build", "by": "judge",
                                         "note": ("the judge rejected it: %s. Evidence: %s"
                                                  % (note, why))[:1000]})
