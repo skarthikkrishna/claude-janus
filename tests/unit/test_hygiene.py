@@ -20,11 +20,11 @@ LIB = os.path.join(ROOT, "lib", "janus")
 # --- ratchets: today's numbers; they may only go down --------------------------------
 MAX_FUNCTION_LEVEL_IMPORTS = 15
 MAX_PRIVATE_REACHES = 0
-MAX_CLONES = 33
+MAX_CLONES = 18
 CLONE_TOKENS = 50             # shorter runs are too often coincidence (a dict literal, a call)
 # Per-module line caps. A module not named gets the default. The two named ones are
 # the largest by far; their caps are their sizes on the day this test was written.
-MAX_LINES = {"machine.py": 1885, "ship.py": 925}
+MAX_LINES = {"machine.py": 1885, "ship.py": 915}
 DEFAULT_MAX_LINES = 700
 
 # (module, name) pairs that are called from outside lib/, hooks/, bin/ and workflows/

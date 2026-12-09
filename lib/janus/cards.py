@@ -106,9 +106,7 @@ def _hand_edit_answered(environ, home, lease, state, option, answers):
     d = state["cards"]["hand_edit"].get("detail") or {}
     ctx = stop.repo_context(home, state)
     L = machine.feature_ledger(home, state["slug"])
-    point = fresh.snapshot_tree(home, state["slug"], ctx["repo"], ctx["worktree"])
-    L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx["repo"], "tree": point,
-                                                         "why": "hand_edit"}))
+    stop.rollback_point(home, L, state, ctx, "hand_edit")
     gitx.rollback(ctx["worktree"], ctx["objdir"], ctx["index"], d["last"])
 
 

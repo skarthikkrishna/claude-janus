@@ -57,6 +57,15 @@ def snap_parked(home, L, tok, ctx):
                                                          "tree": tree}))
 
 
+def rollback_point(home, L, state, ctx, why, **more):
+    """Record the work tree as it is before janus rolls anything back or restores
+    anything in it (11), so what was there can be got back. Returns the tree."""
+    point = fresh.snapshot_tree(home, state["slug"], ctx["repo"], ctx["worktree"])
+    L.transact(lambda s: ledger.event("rollback_point", dict(more, repo=ctx["repo"], tree=point,
+                                                             why=why)))
+    return point
+
+
 def locked_paths(state, repo, task="t01"):
     """The feature's test lock for `repo`, less what this task itself locked (D14:
     the lock guards one task's tests against later tasks)."""

@@ -92,9 +92,7 @@ def request(payload, ctx, args):
             base = json.loads(stop.baseline_path(home, tok).read_text())
         except (OSError, ValueError):
             return Decision.deny("janus: no release baseline for %s; cannot roll back." % tok), ""
-        point = fresh.snapshot_tree(home, st["slug"], ctx_["repo"], ctx_["worktree"])
-        L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx_["repo"], "tree": point,
-                                                             "token": tok}))
+        point = stop.rollback_point(home, L, st, ctx_, "orphan", token=tok)
         gitx.rollback(ctx_["worktree"], ctx_["objdir"], ctx_["index"], base["tree"])
         L.transact(lambda s: machine.orphan_retry(s, tok))
         st = L.view().state
@@ -143,9 +141,7 @@ def park_option(environ, home, L, st):
     choice, tok = st["park_choice"], _last_builder(st)
     ctx = stop.repo_context(home, st)
     if choice in ("Roll back the task", "Roll back to the base"):
-        point = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
-        L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx["repo"], "tree": point,
-                                                             "why": choice}))
+        stop.rollback_point(home, L, st, ctx, choice)
         if choice == "Roll back to the base":
             target = gitx.rev(ctx["worktree"], st["bases"][ctx["repo"]]["commit"] + "^{tree}")
             gitx.run(["reset", "--quiet", "--soft", st["bases"][ctx["repo"]]["commit"]],
@@ -187,9 +183,7 @@ def park_option(environ, home, L, st):
         if choice == "They are mine: leave them out":
             inplace.exclude(home, st, named)
         else:
-            point = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
-            L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx["repo"], "tree": point,
-                                                                 "why": choice}))
+            stop.rollback_point(home, L, st, ctx, choice)
             base = json.loads(stop.baseline_path(home, tok).read_text())
             gitx.restore_paths(ctx["worktree"], ctx["objdir"], ctx["index"], base["tree"], named)
         L.transact(lambda s: ledger.event("reconciled", {"phase": "foreign", "foreign": []}))
@@ -253,9 +247,7 @@ def restore_request(payload, ctx, args):
                e["seq"] > c.get("seq", 0) for e in L.events())
     if c.get("status") == "passed" and c.get("option") == RESTORE_LABELS[0] and d.get("tree") == tree \
             and not done:
-        now = fresh.snapshot_tree(home, st["slug"], ctx_["repo"], ctx_["worktree"])
-        L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx_["repo"], "tree": now,
-                                                             "why": "restore"}))
+        now = stop.rollback_point(home, L, st, ctx_, "restore")
         still = set(p for _, p in gitx.diff_names(ctx_["worktree"], ctx_["objdir"],
                                                   ctx_["index"], tree, now))
         todo = [p for p in d["paths"] if p in still]  # only paths the card named, still differing

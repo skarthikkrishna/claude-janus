@@ -448,8 +448,7 @@ def _commit(environ, home, L, st, c, remaining):
             text = ("git's index lock %s is %d s old, older than any commit janus runs: a git "
                     "process was killed and left it. If no git command is running in that work "
                     "tree, delete the file, then choose Try again." % (lock, age))[:EXCERPT]
-            L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=store.sha(text),
-                                                       detail={"text": text}))
+            _commit_failed(L, c, text)
             return _out(L, "janus: a stale index lock blocks the commit", [text])
         return _out(L, "janus: a git process holds the work tree's index (an earlier commit may "
                     "still be running); run `janus commit %s %s` again in a minute" % (
@@ -519,8 +518,7 @@ def _commit(environ, home, L, st, c, remaining):
             text = ("your checkout has staged changes (%s); janus commits nothing but the "
                     "change. Unstage them or commit them yourself, then choose Try again."
                     % ", ".join(staged[:8]))
-            L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=store.sha(text),
-                                                       detail={"text": text}))
+            _commit_failed(L, c, text)
             return _out(L, "janus: staged changes in your checkout; nothing committed", [text])
         mine = inplace.mine(home, st)
         if mine:
@@ -528,9 +526,7 @@ def _commit(environ, home, L, st, c, remaining):
                 gitx.run(["add", "-A", "--"] + mine, wt, timeout=60, extra_env=inplace.LITERAL)
             except gitx.GitError as e:
                 text = ("staging the change failed: %s" % e)[:EXCERPT]
-                L.transact(lambda s: machine.commit_failed(s, repo=c["repo"],
-                                                           excerpt_hash=store.sha(text),
-                                                           detail={"text": text}))
+                _commit_failed(L, c, text)
                 return _out(L, "janus: could not stage the change; nothing committed", [text])
     else:
         gitx.run(["add", "-A", "--", "."], wt, timeout=60)
@@ -550,8 +546,7 @@ def _commit(environ, home, L, st, c, remaining):
     if new == old or parent != old:
         excerpt = ("timed out after %d s\n" % timeout if timed_out else "") + output.strip()
         excerpt = (excerpt or "git commit exited %s" % code)[:EXCERPT]
-        L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=store.sha(excerpt),
-                                                   detail={"text": excerpt}))
+        _commit_failed(L, c, excerpt)
         return _out(L, "janus: the commit did not go through", [excerpt.splitlines()[0]])
     _record(environ, home, L, c, new, "janus", remaining, lines)
     who = gitx.config_get(wt, "user.name") or "your git identity"
@@ -559,6 +554,12 @@ def _commit(environ, home, L, st, c, remaining):
         lines.append("janus never pushes; when ready: git push -u %s %s" % (c["remotes"][0],
                                                                            c["branch"]))
     return _out(L, "janus: committed %s as %s on %s" % (new[:12], who, c["branch"]), lines)
+
+
+def _commit_failed(L, c, text):
+    """Park commit_failed with what went wrong; only its hash goes into the event."""
+    L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=store.sha(text),
+                                               detail={"text": text}))
 
 
 def _record(environ, home, L, c, commit, by, remaining, lines):
@@ -772,9 +773,7 @@ def _clean_in_place(home, L, st, lines):
     choice = (st["cards"].get(IN_PLACE_GATE) or {}).get("option")
     if choice == IN_PLACE_LABELS[1]:
         mine = inplace.mine(home, st)
-        point = fresh.snapshot_tree(home, st["slug"], c["repo"], c["worktree"])
-        L.transact(lambda s: ledger.event("rollback_point", {"repo": c["repo"], "tree": point,
-                                                             "why": "abandon"}))
+        point = stop.rollback_point(home, L, st, c, "abandon")
         base = (st["bases"].get(c["repo"]) or {}).get("commit")
         if mine:
             gitx.restore_paths(c["worktree"], c["objdir"], c["index"], base, mine)
