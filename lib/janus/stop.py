@@ -266,20 +266,9 @@ def run(environ, home, L, tok, payload):
 
     # 14: the task's real exported-surface change, against what the plan card acknowledged
     if machine.is_feature(st) and not _mine(L, tok, "obligation_checked", tree=rec_tree):
-        from janus import compat  # once per reconciled tree: a later stop re-checks its edits
-        changed = [p for _, p in diff]
-        try:
-            beyond, inside = compat.arm(home, st, ctx, base["tree"], changed)
-        except Exception as e:  # fail closed: a check that could not run is not a pass
-            beyond, inside = {"(surface check failed)": [type(e).__name__]}, {}
-        L.transact(lambda s: ledger.event("obligation_checked", {
-            "token": tok, "repo": ctx["repo"], "tree": rec_tree, "beyond": beyond,
-            "inside": inside}))
-        if beyond:
-            text = "; ".join("%s: %s" % (p, ", ".join(n[:6])) for p, n in sorted(beyond.items()))
-            return finish(lambda s: machine.order_parked(s, tok, "obligation_armed", {
-                "text": ("exported surface changed beyond what was acknowledged: %s" % text)[:600],
-                "paths": sorted(beyond)}))
+        armed = obligation_check(home, L, st, tok, ctx, base["tree"], diff, rec_tree)
+        if armed:  # once per reconciled tree: a later stop re-checks its edits
+            return finish(lambda s: machine.order_parked(s, tok, "obligation_armed", armed))
 
     # 4. checks, on the reconciled tree
     rec = checks.approved(home, ctx["repo"])
@@ -330,6 +319,24 @@ def run(environ, home, L, tok, payload):
                   "base_tree": base_tree}))
 
 
+def obligation_check(home, L, st, tok, ctx, base_tree, diff, tree):
+    """14: record the task's real exported-surface change. Returns the park detail when
+    it goes beyond what was acknowledged, else None."""
+    from janus import compat
+    try:
+        beyond, inside = compat.arm(home, st, ctx, base_tree, [p for _, p in diff])
+    except Exception as e:  # fail closed: a check that could not run is not a pass
+        beyond, inside = {"(surface check failed)": [type(e).__name__]}, {}
+    L.transact(lambda s: ledger.event("obligation_checked", {
+        "token": tok, "repo": ctx["repo"], "tree": tree, "beyond": beyond, "inside": inside}))
+    if not beyond:
+        return None
+    text = "; ".join("%s: %s" % (p, ", ".join(n[:6])) for p, n in sorted(beyond.items()))
+    return {"text": ("exported surface changed beyond what was acknowledged: %s. A migration "
+                     "note is staged with `set note: <text>`." % text)[:600],
+            "paths": sorted(beyond)}
+
+
 # --- re-evaluation after a park option that keeps the work (P2-06) ---------------
 
 def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
@@ -378,6 +385,10 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
     if bad:
         return end(ok=False, park_reason=bad.park, detail={"text": "%s: %s" % (
             bad.kind.replace("_", " "), ", ".join(bad.detail.get("paths", [])) or bad.detail)})
+    if machine.is_feature(st):
+        armed = obligation_check(home, L, L.view().state, tok, ctx, base["tree"], diff, now["tree"])
+        if armed:
+            return end(ok=False, park_reason="obligation_armed", detail=armed)
     for c in [c for c in checks.approved(home, ctx["repo"])["checks"] if c["id"] != "setup"]:
         ev = checks.run(home, ctx["repo"], c["id"], ctx["worktree"], tree=now["tree"], environ=environ)
         data = {k: ev[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree", "log_hash")}

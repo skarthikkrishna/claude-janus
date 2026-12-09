@@ -326,6 +326,10 @@ def apply_set(environ, lease, sid, prompt):
             from janus import ship
             line = ship.set_message(home, L, value)
             return "staged the commit message on the diff card: %s" % line
+        if field == "note" and (st["park"] or {}).get("reason") == "obligation_armed":
+            L.transact(lambda s: ledger.event("value_set", {"field": "migration_note",
+                                                            "value": value[:1500]}))
+            return "staged the migration note; it is recorded when you acknowledge the change"
         if field == "note" and st["stage"] == "design" and st["park"] is None:  # 14: migration note
             L.transact(lambda s: [ledger.event("value_set", {"field": "migration_note",
                                                              "value": value[:1500]})] +

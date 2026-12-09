@@ -88,6 +88,9 @@ class Obligations(TwoRepos):
         self.assertIn("consumers still use changed names", card["questions"][0]["question"])
 
     def test_a_change_beyond_the_acknowledged_parks(self):
+        self.beyond()
+
+    def beyond(self):
         wt = self.to_build()
         # what a later design delta would bring: obligations not yet acknowledged
         from janus import ledger
@@ -95,6 +98,22 @@ class Obligations(TwoRepos):
             "plan": s["plan"], "obligations": [dict(o, acknowledged=False) for o in s["obligations"]]})])
         self.build(wt, "def welcome(name):\n    return name\n")
         self.assertEqual(self.st()["park"]["reason"], "obligation_armed")
+
+    def test_the_wider_change_can_be_acknowledged_with_a_note(self):
+        self.beyond()
+        self.set_line("set note: app must call welcome")
+        card, _ = self.card("Acknowledge the wider change")
+        self.assertEqual([o["label"] for o in card["questions"][0]["options"]],
+                         ["Acknowledge the wider change", "Retry with a note", "Abandon"])
+        pre, _ = self.main.bash("janus recover " + self.lease()["feature"])
+        self.assertFalse(pre.denied, pre.stderr)
+        st = self.st()
+        self.assertIsNone(st["park"])
+        self.assertEqual(st["stage"], "slice_ready")                        # prototype: no judge
+        self.assertEqual(st["migration_note"], "app must call welcome")
+        self.assertEqual([o["files"] for o in st["obligations"] if o.get("wider")], [["src/lib.py"]])
+        checked = [e["data"] for e in self.L().events() if e["ev"] == "obligation_checked"]
+        self.assertEqual((checked[-1]["beyond"], sorted(checked[-1]["inside"])), ({}, ["src/lib.py"]))
 
     def test_unknown_fanout_is_never_discharged_by_search(self):
         self.to_build()

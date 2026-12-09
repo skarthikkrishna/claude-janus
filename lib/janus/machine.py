@@ -55,6 +55,8 @@ PARK_LABELS = {
     # worktree mode; `They are mine: leave them out` joins with in-place mode (P2-12)
     "changed_since_evaluation": ("Re-run checks on it", "Restore the evaluated tree", "Abandon"),
     "judge_reject": ("Retry with a note", "Accept as is", "Abandon"),
+    # 6.3, 14: the built change breaks more exported surface than the plan card showed
+    "obligation_armed": ("Acknowledge the wider change", "Retry with a note", "Abandon"),
     # 6.3, the options whose machinery exists by Phase 2; planner deltas (Add pointers,
     # Split the task) and the reviewer route for needs_decision join in Phase 3
     "check_failed": ("Retry with a note", "I fixed it", "Abandon"),
@@ -82,6 +84,7 @@ PARK_LABELS = {
 }
 ADOPT_EDIT, EXCLUDE_EDIT = "Adopt my edit", "Exclude it"
 RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
+ACK_WIDER = "Acknowledge the wider change"
 RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
 CLEAN_LABELS = ("Remove the work trees", "Not now")
 # the diff card's second question when the main checkout changed during the order
@@ -351,6 +354,10 @@ def apply(state, ev):
     elif name == "obligations_acknowledged":
         for o in state.get("obligations") or []:
             o["acknowledged"] = True
+        if d.get("files"):  # a wider change accepted on the obligation_armed card
+            state.setdefault("obligations", []).append(
+                {"task": d.get("task"), "repo": d.get("repo"), "files": list(d["files"]),
+                 "acknowledged": True, "wider": True})
         state["migration_note"] = d.get("note")
     elif name == "obligations_discharged":
         state.setdefault("discharges", {})["%s/%s" % (d["repo"], d["slice"])] = d.get("hits")
@@ -885,7 +892,7 @@ RECOVER_ACTS = ("Roll back the task", "Roll back to the base", "Re-create at the
                 "Unlock the named tests for this task", "Restore the approved version",
                 "They are mine: leave them out", "Roll back those paths")
 REEVALUATE = ("I fixed it", "Re-run", "Accept the paths into this task", "Adopt it",
-              "Acknowledge", "Adopt the new HEAD", "Re-check")
+              "Acknowledge", "Adopt the new HEAD", "Re-check", ACK_WIDER)
 
 
 def reevaluated(state, *, ok, files=0, lines=0, evidence=None, park_reason=None, detail=None):
@@ -1529,6 +1536,15 @@ def _on_park(state, option):
         if option != "Continue":
             out.insert(2, event("value_set", {"field": "economy_only", "value": True}))
         return out
+    if option == ACK_WIDER:  # obligation_armed: the named files join what was acknowledged;
+        # `janus recover` then re-evaluates the work as it is (REEVALUATE)
+        pd = state["cards"]["park"].get("detail") or {}
+        return [event("gate_passed", {"gate": "park", "option": option}),
+                event("obligations_acknowledged", {
+                    "task": (state.get("task") or {}).get("id"), "repo": state.get("repo"),
+                    "files": list(pd.get("paths") or []), "note": state.get("migration_note")}),
+                event("resumed", {"reason": state["park"]["reason"], "stage": stage,
+                                  "option": option})]
     if option == ACCEPT_AS_IS:  # judge_reject: the operator overrides the judge
         resumed = event("resumed", {"reason": state["park"]["reason"], "stage": "diff_review",
                                     "option": option, "override": True})
