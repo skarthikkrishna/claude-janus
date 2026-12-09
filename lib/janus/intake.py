@@ -16,7 +16,7 @@ the confirmation 7.5 asks for.
 """
 import re
 
-from janus import cards, checks, fetch, footprint, knowledge, ledger, machine, paths, \
+from janus import cards, checks, discovery, fetch, footprint, knowledge, ledger, machine, paths, \
     provision, recover, session, ship, store, verbs, workspace
 
 REGISTER_LABELS = ("Register these", "Not now")
@@ -283,6 +283,12 @@ def apply_set(environ, lease, sid, prompt):
                 return "staged %s; run `janus prepare` to read its default branch" % field
             ensure_register_card(home, sid, note="")
             return "staged %s on the register card" % field
+        if field == "discovery":  # 7.5, plan 4.9: facts the readers cannot see
+            try:
+                n = discovery.add_static(home, value, registered(home))
+            except ValueError as e:
+                raise IntakeRefused("discovery file refused: %s" % e) from None
+            return "listed the discovery file (%d facts); the graph uses it from now on" % n
         if not lease.get("feature"):
             W = machine.workspace_ledger(home, session=sid)
             c = W.view().state["cards"].get("intake") or {}
@@ -315,6 +321,12 @@ def apply_set(environ, lease, sid, prompt):
             checks.stage_set(home, st["repo"], value if repo is None else "%s %s" % (repo, value))
             L.transact(lambda s: machine.bump_card(s, "setup"))
             return "staged the check on the setup card"
+        if field == "recipe" and st["stage"] == "setup" and st["park"] is None:
+            path = workspace.repo_paths(home).get(st["repo"])
+            checks.ensure_staged(home, st["repo"], path)
+            checks.stage_recipe(home, st["repo"], path, value)
+            L.transact(lambda s: machine.bump_card(s, "setup"))
+            return "staged the recipe files on the setup card"
         raise IntakeRefused("nothing pending takes `set %s:` now (stage %s)" % (field, st["stage"]))
     except (IntakeRefused, workspace.SetRefused, checks.CheckError, machine.Refused) as e:
         return "not staged: %s" % e

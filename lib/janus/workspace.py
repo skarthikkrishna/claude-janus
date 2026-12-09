@@ -265,7 +265,7 @@ def effective(draft):
     return out
 
 
-FREE_TEXT = ("message", "note")  # whole value, never `<repo> <value>`
+FREE_TEXT = ("message", "note", "recipe", "discovery")  # whole value, never `<repo> <value>`
 
 
 def parse_set(text):

@@ -252,6 +252,23 @@ class SetStagingTest(Base):
         self.assertEqual(sorted(c["id"] for c in checks.approved(self.home, "app")["checks"]),
                          ["lint", "test"])
 
+    def test_set_recipe_stages_ignored_files_on_the_setup_card(self):
+        co = self.ws.repos["app"].checkout
+        (co / ".gitignore").write_text(".env.test\n")
+        (co / ".env.test").write_text("A=1\n")
+        (co / "tracked.txt").write_text("x\n")
+        self.prompt("/janus make greet say hello")
+        self.card("Register these")
+        self.card("Small fix", Preset="Standard", Delegation="Ask me")
+        self.set_line("set recipe: tracked.txt")                           # tracked: refused
+        self.assertEqual(checks.staged(self.home, "app")["copy"], [])
+        self.set_line("set recipe: .env.test")
+        self.assertEqual(checks.staged(self.home, "app")["copy"], [".env.test"])
+        card, _ = self.card("Approve")
+        self.assertIn("Copied into each work tree from your checkout: .env.test",
+                      card["questions"][0]["question"])
+        self.assertEqual(checks.approved(self.home, "app")["copy"], [".env.test"])
+
     def test_set_on_nothing_pending_is_refused_with_the_reason(self):
         self.prompt("/janus make greet say hello")
         self.set_line("set check: npm test")  # confirmed, but nothing pending takes it

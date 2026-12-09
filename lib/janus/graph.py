@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 
-from janus import gitx, store
+from janus import discovery, gitx, store
 from janus.readers import match, reader_versions
 
 KINDS = ("provides", "requires", "module", "contract", "declared_key", "unparsed")
@@ -224,7 +224,9 @@ def resolve(facts_by_repo):
 # --- the joins -----------------------------------------------------------------------------
 
 def all_facts(home, repos):
-    return {r: read_facts(home, r) for r in repos}
+    """Facts per repo: the readers' (on disk) plus the operator's discovery adapters."""
+    found = discovery.facts(home, repos)
+    return {r: read_facts(home, r) + found.get(r, []) for r in repos}
 
 
 def edges(facts_by_repo):

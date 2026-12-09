@@ -300,6 +300,25 @@ def stage_set(home, repo, value):
     return stage(home, repo, doc["checks"], doc["copy"])
 
 
+def stage_recipe(home, repo, path, value):
+    """`set recipe: <file> ...` (7.5, 17.3): the ignored files of the main checkout the
+    recipe copies into each work tree. `none` clears the list. Each file must be a
+    relative path to a regular file that git ignores; it is checked again at copy time."""
+    words = value.split()
+    files = [] if words == ["none"] else words
+    for rel in files:
+        if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
+            raise CheckError("recipe file %r must be a relative path inside the checkout" % rel)
+        full = os.path.join(path, rel)
+        if os.path.islink(full) or not os.path.isfile(full):
+            raise CheckError("recipe file %r is not a regular file in the checkout" % rel)
+        if not gitx.ok(["check-ignore", "-q", "--", rel], path):
+            raise CheckError("recipe file %r is not ignored by git; tracked files come with "
+                             "the work tree" % rel)
+    doc = staged(home, repo)
+    return stage(home, repo, doc["checks"], sorted(set(files)))
+
+
 def approve(home, repo, shown_hash):
     """The setup card was answered Approve: approve exactly the proposal it showed."""
     if shown_hash is None or proposal_hash(home, repo) != shown_hash:
