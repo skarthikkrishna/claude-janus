@@ -532,12 +532,12 @@ def run(environ=None, *, out=sys.stdout, rebaseline=False):
         if checks[0][1][0] == OK:
             checks.append(("Locking", check_locking(root)))
     checks = [("Python", check_python()), ("Plugin", check_plugin(environ=environ)),
-              ("State schema", check_state_schema(environ)),
-              ("Conductor", check_conductor(environ)),
               ("Heartbeats", check_heartbeats(environ)),
               ("Answer timeout", check_answer_timeout(environ)),
               ("Git", check_git(environ)),
               ("Fetch", check_fetch(environ)),
+              ("Conductor", check_conductor(environ)),
+              ("State schema", check_state_schema(environ)),
               ("Commit hooks", check_commit_hooks(environ)),
               ("Permission mode", check_permission_mode(environ)),
               ("Footprint", check_footprint(environ, rebaseline=rebaseline)),
