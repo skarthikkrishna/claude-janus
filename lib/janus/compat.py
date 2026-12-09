@@ -60,16 +60,12 @@ def discharge_slice(L, home, st, ctx, names, environ):
     return hits, "search"
 
 
-def _rec(home, repo):
-    return workspace.repo(home, repo) or {}
-
-
 def exposure(home, repo):
     """(armed, fanout state, consumer repos) for a repo, from the base layer."""
     facts = graph.all_facts(home, [r["id"] for r in workspace.read(home).get("repos", [])])
     state, n = graph.fanout(facts, repo)
     consumers = sorted({c for c, p, _ in graph.edges(facts) if p == repo})
-    rec = _rec(home, repo)
+    rec = (workspace.repo(home, repo) or {})
     armed = state == graph.UNKNOWN or (n or 0) > 0 or bool(rec.get("external_consumers")) \
         or rec.get("role") == "provider"
     return armed, state, consumers
@@ -145,7 +141,7 @@ def discharge(home, st, repo, names):
     """{consumer: [hits]} by `git grep -w` of each changed name in each consumer at its
     base; `None` when search cannot discharge (unknown fan-out, external consumers)."""
     armed, state, consumers = exposure(home, repo)
-    rec = _rec(home, repo)
+    rec = (workspace.repo(home, repo) or {})
     if state == graph.UNKNOWN or rec.get("external_consumers"):
         return None
     out = {}

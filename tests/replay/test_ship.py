@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 
 from janus import fresh, gitx, ledger, machine, orders, requests, session, ship, stop, store
-from support.replay import FakeActor, git
+from support.replay import FakeActor, git, machine_answer
 from tests.replay.test_small_path import AGENT, Base
 
 FIXED = "def greet():\n    return 'hello'\n"
@@ -635,8 +635,7 @@ class CleanEdgeTest(ShipBase):
         L.transact(lambda s: machine.intake_small(s, feature_id="f9", slug="orphan", repo=None,
                                                   checks_approved=False))
         L.transact(lambda s: machine.park(s, "operator_stop"))
-        L.transact(lambda s: machine.show_card(s, "tu-orphan"))
-        L.transact(lambda s: machine.answer_card(s, "tu-orphan", "Abandon"))
+        machine_answer(L, "tu-orphan", "Abandon")
         session.update_lease(self.env, self.b.session_id, self.lease(), feature="orphan")
         self.slug = "orphan"
         out = self.clean()

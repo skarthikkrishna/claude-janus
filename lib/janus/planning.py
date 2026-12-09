@@ -178,6 +178,13 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
             "finish": compiler.finish(draft, compiler.DONE_SHAPE + ' (or "needs_context" with what is missing)')}
 
 
+def _reader_order(do, done_when, draft, code=()):
+    """The order spec of a role that reads code and writes a draft (reviewer,
+    cartographer): no checks, no owned paths, no previous attempt."""
+    return {"do": do, "code": list(code), "checks": [], "previous": None, "owns": [], "new": [],
+            "done_when": done_when, "finish": compiler.finish(draft)}
+
+
 def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
     """DO and FINISH for a reviewer's challenge order (spec 10), or for turning a
     builder's needs_decision note into one item."""
@@ -196,9 +203,8 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
               "for). Write findings.json: a JSON list, [] when nothing remains, each "
               "{\"class\": ..., \"requirement\": \"R3\" or \"where\": \"path:line\", \"what\": \"...\"}."
               % (state.get("slice") or 1, wt, feature_dir, feature_dir, done))
-        return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
-                "done_when": "findings.json in your draft directory passes janus's validation",
-                "finish": compiler.finish(draft)}
+        return _reader_order(do, "findings.json in your draft directory passes janus's validation",
+                             draft)
     if kind == "decision":
         do = ("A builder working on this change stopped because it needs a decision. The change: "
               "%s. The builder's note: %s. Turn it into exactly one item the operator can rule on: "
@@ -206,10 +212,8 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
               "`janus show %s <path>:<from>-<to>`." % ((state.get("text") or "")[:600],
                                                       (state.get("decision_note") or "(none)")[:1200],
                                                       pushback.ITEM_SHAPE, repo))
-        return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
-                "done_when": "items.json with one item in your draft directory passes janus's "
-                             "validation when you stop",
-                "finish": compiler.finish(draft)}
+        return _reader_order(do, "items.json with one item in your draft directory passes "
+                                 "janus's validation when you stop", draft)
     if state["stage"] == "spec":
         what = "the spec at %s/spec.md" % feature_dir
     else:
@@ -221,9 +225,8 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
           "what goes wrong and what you would do instead. No style opinions. Write %s. Read code at "
           "the base with `janus show %s <path>:<from>-<to>` or `janus grep %s <word>`."
           % (what, pushback.ITEM_SHAPE, repo, repo))
-    return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
-            "done_when": "items.json in your draft directory passes janus's validation when you stop",
-            "finish": compiler.finish(draft)}
+    return _reader_order(do, "items.json in your draft directory passes janus's validation when "
+                             "you stop", draft)
 
 
 def cartographer_spec(home, state, tok, draft):
@@ -246,10 +249,8 @@ def cartographer_spec(home, state, tok, draft):
               repo, commit[:12], ", ".join(hints) or "none", repo, repo))
     code = [{"path": "files at the base", "lines": [1, max(1, len(listing.splitlines()))],
              "text": listing or "(no files)", "why": "path@blob to cite", "raw": True}]
-    return {"do": do, "code": code, "checks": [], "previous": None, "owns": [], "new": [],
-            "done_when": "style.md, rules.md and reuse.md in your draft directory pass janus's "
-                         "evidence check when you stop",
-            "finish": compiler.finish(draft)}
+    return _reader_order(do, "style.md, rules.md and reuse.md in your draft directory pass "
+                             "janus's evidence check when you stop", draft, code)
 
 
 def _check_ids(home):

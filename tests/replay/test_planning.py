@@ -2,11 +2,11 @@
 base; a planner reads more with `janus grep` and `janus show` (git objects at the
 base, never the checkout); an over-cap spec is rejected; a design sizes the feature."""
 import json
-import os
 import unittest
 
-from janus import drafts, ledger, machine, orders, paths, requests, store, workspace
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace
+from janus import drafts, ledger, machine, orders, paths, requests
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, machine_answer, register,\
+    use_git_env
 
 
 class Base(unittest.TestCase):
@@ -16,16 +16,10 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.app = self.ws.repos["app"]
         self.home = paths.state_home("default", self.env)
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        ws = workspace.commit(self.home)
-        ws["repos"][0]["fetch"]["enabled"] = False
-        store.write_json(self.home.workspace_json, "workspace", ws)
+        register(self.home, self.ws, fetch=False)
         self.L = ledger.Ledger(self.home.feature("feat"), fold=machine.FOLD)
         self.L.transact(lambda st: machine.intake_feature(
             st, feature_id="f1", slug="feat", repo="app", preset=self.preset,
@@ -109,8 +103,7 @@ class DesignOrder(Base):
         self.stop()
         self.assertEqual(machine.pending_gate(self.st()), "spec")
         # approve through the machine (the card round trip is test_cards')
-        self.L.transact(lambda s: machine.show_card(s, "tu1"))
-        self.L.transact(lambda s: machine.answer_card(s, "tu1", "Approve"))
+        machine_answer(self.L, "tu1", "Approve")
         out = self.take(2)
         self.assertIn("Design slice 1", out)
         self.assertIn("tasks.jsonl", out)

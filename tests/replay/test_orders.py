@@ -2,12 +2,11 @@
 hook, no order file; a work tree on the default branch refuses the release and
 parks default_branch."""
 import io
-import os
 import subprocess
 import unittest
 
-from janus import cli, gitx, ledger, machine, orders, paths, workspace
-from support.replay import ROOT, PayloadBuilder, Replay, Workspace, git
+from janus import cli, gitx, ledger, machine, orders, paths
+from support.replay import PayloadBuilder, ROOT, Replay, Workspace, git, register, use_git_env
 
 BUILDER = "janus:builder"
 TOK = "f1.s0.t01.b1"
@@ -18,14 +17,10 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.app = self.ws.repos["app"]
         self.home = paths.state_home("default", self.env)
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        workspace.commit(self.home)
+        register(self.home, self.ws)
         self.L = ledger.Ledger(self.home.feature("fix"), fold=machine.FOLD)
         self.L.transact(lambda st: machine.intake_small(
             st, feature_id="f1", slug="fix", repo="app", checks_approved=True,

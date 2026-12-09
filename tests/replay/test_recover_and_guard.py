@@ -2,12 +2,12 @@
 pipeline` keeps the work; a stock agent type is denied; three denials park."""
 import io
 import json
-import os
 import sys
 import unittest
 
-from janus import checks, cli, fences, gitx, hook, ledger, machine, orders, paths, provision, store, workspace
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace
+from janus import checks, cli, fences, gitx, hook, ledger, machine, orders, paths, provision
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, hook_answer, register,\
+    use_git_env
 
 TOK = "f1.s0.t01.b1"
 AGENT = ("a1111111111111111", "janus:builder")
@@ -18,16 +18,10 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.app = self.ws.repos["app"]
         self.home = paths.state_home("default", self.env)
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        ws = workspace.commit(self.home)
-        ws["repos"][0]["fetch"]["enabled"] = False
-        store.write_json(self.home.workspace_json, "workspace", ws)
+        register(self.home, self.ws, fetch=False)
         checks.stage(self.home, "app", [checks.make("app", "test", [sys.executable, "-c", "pass"])])
         checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
         self.L = ledger.Ledger(self.home.feature("fix"), fold=machine.FOLD)
@@ -62,15 +56,7 @@ class Base(unittest.TestCase):
         return self.main.bash("janus recover fix")
 
     def answer_card(self, option):
-        tid = self.b.tool_use_id()
-        q = {"questions": [{"question": "?", "header": "Q", "multiSelect": False,
-                            "options": [{"label": "A", "description": ""}, {"label": "B", "description": ""}]}]}
-        out = self.r.feed(self.b.pre_tool("AskUserQuestion", q, tool_use_id=tid))
-        card = out.updated_input
-        back = {"questions": card["questions"], "answers": {card["questions"][0]["question"]: option},
-                "annotations": {}}
-        self.r.feed(self.b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
-        return card
+        return hook_answer(self.r, self.b, option)
 
 
 class RecoverTest(Base):

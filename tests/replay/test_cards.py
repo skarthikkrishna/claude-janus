@@ -2,11 +2,10 @@
 artifact edit is discarded; free text never approves; no answer leaves the gate
 pending and nothing re-asks."""
 import json
-import os
 import unittest
 
 from janus import cards, doctor, ledger, machine, paths, render, store, workspace
-from support.replay import PayloadBuilder, Replay, Workspace
+from support.replay import PayloadBuilder, Replay, Workspace, register, use_git_env
 
 MODEL_Q = {"questions": [{"question": "Shall I go ahead?", "header": "Go",
                           "options": [{"label": "Yes", "description": ""},
@@ -19,17 +18,13 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.home = paths.state_home("default", self.env)
         self.r = Replay(self.ws)
         self.b = PayloadBuilder(self.ws.repos["app"].checkout)
 
     def feature_in_setup(self):
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        workspace.commit(self.home)
+        register(self.home, self.ws)
         self.L = ledger.Ledger(self.home.feature("fix"), fold=machine.FOLD)
         self.L.transact(lambda st: machine.intake_small(st, feature_id="f1", slug="fix",
                                                        repo="app", checks_approved=False))
@@ -231,8 +226,7 @@ class FeatureGateTest(Base):
     """P3-01: the spec card through the real hook; approving keeps the approved copy."""
 
     def test_spec_card_round_trip_keeps_the_approved_copy(self):
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        workspace.commit(self.home)
+        register(self.home, self.ws)
         L = ledger.Ledger(self.home.feature("feat"), fold=machine.FOLD)
         L.transact(lambda st: machine.intake_feature(st, feature_id="f1", slug="feat", repo="app",
                                                      preset="prototype"))

@@ -135,7 +135,7 @@ def design_reopens(home, st):
 def slice_map(home, st):
     """P6-01, P6-05: each slice's repo and the slices it waits for, from slices.json."""
     try:
-        sl = json.loads((home.feature(st["slug"]).dir / "slices.json").read_text(encoding="utf-8"))
+        sl = json.loads(home.feature(st["slug"]).slices.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}, {}
     sr = {str(x["n"]): x.get("repo") for x in sl if isinstance(x, dict) and "n" in x}

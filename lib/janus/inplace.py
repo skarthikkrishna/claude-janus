@@ -38,7 +38,7 @@ def editing_note(home, state):
 
 
 def owned_file(home, state):
-    return home.local("owned") / ("%s-%s.json" % (state["slug"], state["repo"]))
+    return home.owned_paths(state["slug"], state["repo"])
 
 
 def owned(home, state):

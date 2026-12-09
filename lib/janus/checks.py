@@ -240,7 +240,7 @@ def _pyproject_has_pytest(path):
 # --- staging, `set check:`, approval ------------------------------------------------
 
 def proposal_path(home, repo):
-    return home.local("proposals") / (paths.check_name("repo", repo) + ".json")
+    return home.proposal(repo)
 
 
 def approved_path(home, repo):
@@ -300,6 +300,20 @@ def stage_set(home, repo, value):
     return stage(home, repo, doc["checks"], doc["copy"])
 
 
+def recipe_file_problem(checkout, rel):
+    """17.3: why `rel` cannot be a file the recipe copies into a work tree, or None. It
+    must be a relative path to a regular file in the checkout that git ignores (tracked
+    files come with the work tree)."""
+    if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
+        return "recipe file %r must be a relative path inside the checkout" % rel
+    full = os.path.join(checkout, rel)
+    if os.path.islink(full) or not os.path.isfile(full) or not paths.is_within(full, checkout):
+        return "recipe file %r is not a regular file in the checkout" % rel
+    if not gitx.ok(["check-ignore", "-q", "--", rel], checkout):
+        return "recipe file %r is not ignored by git; tracked files come with the work tree" % rel
+    return None
+
+
 def stage_recipe(home, repo, path, value):
     """`set recipe: <file> ...` (7.5, 17.3): the ignored files of the main checkout the
     recipe copies into each work tree. `none` clears the list. Each file must be a
@@ -307,14 +321,9 @@ def stage_recipe(home, repo, path, value):
     words = value.split()
     files = [] if words == ["none"] else words
     for rel in files:
-        if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
-            raise CheckError("recipe file %r must be a relative path inside the checkout" % rel)
-        full = os.path.join(path, rel)
-        if os.path.islink(full) or not os.path.isfile(full):
-            raise CheckError("recipe file %r is not a regular file in the checkout" % rel)
-        if not gitx.ok(["check-ignore", "-q", "--", rel], path):
-            raise CheckError("recipe file %r is not ignored by git; tracked files come with "
-                             "the work tree" % rel)
+        why = recipe_file_problem(path, rel)
+        if why:
+            raise CheckError(why)
     doc = staged(home, repo)
     return stage(home, repo, doc["checks"], sorted(set(files)))
 
@@ -442,7 +451,7 @@ def run(home, repo, cid, worktree, args=(), *, tree=None, timeout_s=None, enviro
     if capped:
         out = out[:LOG_CAP // 2] + b"\n... [log capped at 2 MB] ...\n" + out[-LOG_CAP // 2:]
     log_hash = hashlib.sha256(out).hexdigest()
-    log = home.local("logs") / ("%s-%s-%d.log" % (repo, cid, int(started * 1000)))
+    log = home.check_log(repo, cid, started * 1000)
     store.write_bytes(log, out, durable=False)
     return {"id": cid, "repo": repo, "argv": argv, "exit": exit_code, "timed_out": timed_out,
             "duration_s": round(duration, 3), "tree": tree, "log_hash": log_hash,

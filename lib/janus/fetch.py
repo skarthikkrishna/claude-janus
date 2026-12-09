@@ -75,7 +75,7 @@ def _write_result(home, repo, doc):
 def run_fetch(home, spec, requested_at, *, timeout_s=None, now=time.time):
     """Do one fetch unless one already started after `requested_at`. Returns the
     result dict, or None if it skipped."""
-    home.local("fetch").mkdir(parents=True, exist_ok=True)
+    home.fetch_dir.mkdir(parents=True, exist_ok=True)
     timeout_s = timeout_s or settings(home)["timeout_s"]
     try:
         with hostos.lock(home.fetch_lock(spec.id), blocking=False):
@@ -156,9 +156,9 @@ def start(home, workspace, spec, *, force=False, now=None, environ=None):
     if not spec.enabled:
         return None
     now = time.time() if now is None else now
-    home.local("fetch").mkdir(parents=True, exist_ok=True)
-    req = home.local("fetch") / (spec.id + ".requested")
-    with hostos.lock(home.local("fetch") / (spec.id + ".start"), timeout=2):
+    home.fetch_dir.mkdir(parents=True, exist_ok=True)
+    req = home.fetch_requested(spec.id)
+    with hostos.lock(home.fetch_start_lock(spec.id), timeout=2):
         try:
             last_req = float(req.read_text())
         except (OSError, ValueError):

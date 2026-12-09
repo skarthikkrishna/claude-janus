@@ -256,7 +256,7 @@ def main_stop(payload, ctx):
     if not payload.get("transcript_path") or not os.path.exists(payload["transcript_path"]):
         return _continue(ctx, home, lease, payload) or Decision()  # nothing to meter yet
     try:  # for the doctor's transcript-schema check (machine-local)
-        store.write_text(ctx.plugin_data.path / "transcripts" / (payload["session_id"] + ".txt"),
+        store.write_text(ctx.plugin_data.transcript_note(payload["session_id"]),
                           payload["transcript_path"], durable=False)
     except Exception:
         _logged(ctx)
@@ -293,7 +293,7 @@ def _continue(ctx, home, lease, payload):
             return None
     except Exception:
         return _logged(ctx)
-    path = ctx.plugin_data.path / "continue" / (paths.check_session(payload["session_id"]) + ".json")
+    path = ctx.plugin_data.continue_file(payload["session_id"])
     if store.count_in_turn(path, payload.get("prompt_id"), "continue", cap=MAX_CONTINUES) is None:
         return None
     return Decision.block("janus: next: %s" % act.text)
@@ -302,7 +302,7 @@ def _continue(ctx, home, lease, payload):
 def _drift_once(ctx, home, lease, payload):
     """15: at the first Stop after binding, compare model and effort with `conductor`;
     one line, recorded for the next card's digest; with enforce, park."""
-    mark = ctx.plugin_data.path / "drift" / (payload["session_id"] + ".txt")
+    mark = ctx.plugin_data.drift_mark(payload["session_id"])
     if mark.exists():
         return None
     try:
@@ -338,7 +338,7 @@ def _drift_once(ctx, home, lease, payload):
 
 
 def _compacted_mark(ctx, payload):
-    return ctx.plugin_data.path / "compacted" / (paths.check_session(payload["session_id"]) + ".txt")
+    return ctx.plugin_data.compacted_mark(payload["session_id"])
 
 
 def pre_compact(payload, ctx):

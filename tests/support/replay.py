@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from janus import footprint
+from janus import footprint, machine, store, workspace
 from support import fixtures
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,6 +56,66 @@ class Repo:
     default_branch: str = "main"
     remote_name: str = "origin"
     branch_pattern: str = "feature/{slug}"
+
+
+def use_git_env(test, env, **more):
+    """Point this process's git at the workspace's isolated config for the test (and
+    any `more` variables), restoring the environment afterwards."""
+    keys = dict(GIT_CONFIG_GLOBAL=env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1", **more)
+    saved = {k: os.environ.get(k) for k in keys}
+    os.environ.update(keys)
+    test.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                             for k, v in saved.items()])
+
+
+def register(home, ws, *, fetch=True):
+    """Register every repository of the Workspace the way the register card's answer
+    does; `fetch=False` turns janus's background fetch off for each. Returns the record."""
+    workspace.start_registration(home, [ws.base / "src"], network=False)
+    rec = workspace.commit(home)
+    if not fetch:
+        for r in rec["repos"]:
+            r["fetch"]["enabled"] = False
+        store.write_json(home.workspace_json, "workspace", rec)
+    return rec
+
+
+def machine_answer(L, tid, option, answers=None, gate=None):
+    """Show the pending card (or `gate`'s) and answer it, straight through the machine
+    (no hook)."""
+    L.transact(lambda s: machine.show_card(s, tid, gate=gate))
+    return L.transact(lambda s: machine.answer_card(s, tid, option, answers=answers))
+
+
+# what a main session passes to AskUserQuestion; janus replaces it with its card
+MODEL_Q = {"questions": [{"question": "Go ahead?", "header": "Go", "multiSelect": False,
+                          "options": [{"label": "Yes", "description": ""},
+                                      {"label": "No", "description": ""}]}]}
+
+
+def show_card(r, b):
+    """The main session calls AskUserQuestion; returns (the card janus showed, the
+    tool_use_id, the hook outcome)."""
+    tid = b.tool_use_id()
+    out = r.feed(b.pre_tool("AskUserQuestion", MODEL_Q, tool_use_id=tid))
+    return out.updated_input, tid, out
+
+
+def answer_card(r, b, card, tid, option, **by_header):
+    """The operator answers a shown card: the first question with `option`, the others
+    by their header. Returns the PostToolUse outcome."""
+    qs = card["questions"]
+    answers = {qs[0]["question"]: option}
+    answers.update({q["question"]: by_header[q["header"]] for q in qs[1:] if q["header"] in by_header})
+    back = {"questions": qs, "answers": answers, "annotations": {}}
+    return r.feed(b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
+
+
+def hook_answer(r, b, option, **by_header):
+    """Show the pending card through the real hook and answer it. Returns the card."""
+    card, tid, _ = show_card(r, b)
+    answer_card(r, b, card, tid, option, **by_header)
+    return card
 
 
 class Workspace:

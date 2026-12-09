@@ -10,18 +10,14 @@ import time
 import unittest
 
 from janus import gitx, reconcile
-from support.replay import Workspace, git
+from support.replay import Workspace, git, use_git_env
 
 
 class Base(unittest.TestCase):
     def setUp(self):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.ws.env_git["GIT_CONFIG_GLOBAL"],
-                          GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.ws.env_git)
         self.c = self.ws.repos["app"].checkout
         self.wt = self.ws.base / "janus" / "wt" / "fix" / "app"
         self.objdir = self.ws.base / "janus" / "objects" / "app"

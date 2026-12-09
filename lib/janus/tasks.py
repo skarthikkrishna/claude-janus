@@ -7,7 +7,7 @@ from janus import drafts, machine, slices, store
 
 
 def rows(home, state):
-    p = home.feature(state["slug"]).dir / "tasks.jsonl"
+    p = home.feature(state["slug"]).tasks
     try:
         tasks, _ = slices.parse_tasks(p.read_text(encoding="utf-8"))
     except OSError:
@@ -53,7 +53,7 @@ def plan(tasks):
 
 def stamp_file(home, state, blob_of):
     """Stamp the ingested design's pointers (5.4) and write tasks.jsonl back."""
-    p = home.feature(state["slug"]).dir / "tasks.jsonl"
+    p = home.feature(state["slug"]).tasks
     tasks = rows(home, state)
     if not tasks:
         return []

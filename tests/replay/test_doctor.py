@@ -11,7 +11,7 @@ from pathlib import Path
 import time
 
 from janus import cli, doctor, footprint, hook, intake, paths, store, workspace
-from support.replay import PayloadBuilder, Replay, Workspace, git
+from support.replay import PayloadBuilder, Replay, Workspace, git, use_git_env
 
 
 class Base(unittest.TestCase):
@@ -19,10 +19,7 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.app = self.ws.repos["app"]
         self.home = paths.state_home("default", self.env)
         workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
@@ -87,6 +84,18 @@ class StateAndConductorTest(Base):
         status, text = doctor.check_conductor(self.env)
         self.assertEqual(status, doctor.WARN)
         self.assertIn("default/fix: model x", text)
+
+
+class HookErrorsTest(Base):
+    def test_a_logged_error_in_the_last_day_warns(self):
+        pd = Path(tempfile.mkdtemp())
+        env = dict(self.env, CLAUDE_PLUGIN_DATA=str(pd))
+        self.assertEqual(doctor.check_errors(env)[0], doctor.OK)
+        (pd / "errors.log").write_text("2026-12-09 Stop\nTraceback (most recent call last):\n  x\n")
+        status, text = doctor.check_errors(env)
+        self.assertEqual(status, doctor.WARN)
+        self.assertIn("last: Traceback", text)
+        self.assertEqual(doctor.check_errors(env, now=time.time() + 2 * 86400)[0], doctor.OK)
 
 
 class PermissionModeTest(Base):

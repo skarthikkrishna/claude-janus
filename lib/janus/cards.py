@@ -498,7 +498,7 @@ def ledgers(environ, lease):
 
 
 def card_file(home, lid, gate, epoch):
-    return home.local("cards") / ("%s-%s-%d.json" % (lid.strip("_"), gate, epoch))
+    return home.card_file(lid, gate, epoch)
 
 
 def issue_generic(home, gate, kind, labels, detail=None, *, feature=None, session=None):

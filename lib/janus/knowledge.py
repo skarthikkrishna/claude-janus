@@ -27,13 +27,9 @@ def has_cartographer_cards(home, repo):
     return any(card_path(home, repo, k).exists() for k in CARTOGRAPHER_KINDS)
 
 
-def _tree(checkout, commit):
-    return graph.tree(checkout, commit)
-
-
 def derive(home, repo, checkout, commit):
     """Write the `commands` and `tests` cards from manifests at `commit` (13.4)."""
-    t = _tree(checkout, commit)
+    t = graph.tree(checkout, commit)
     cmds, tests = [], []
 
     def cite(p):
@@ -68,7 +64,7 @@ def cards(home, repo, checkout, commit):
     """Every card line as {kind, text, path, blob, stale}: stale when the cited path is
     not in the commit's tree or its blob no longer starts with the cited one."""
     try:
-        t = _tree(checkout, commit)
+        t = graph.tree(checkout, commit)
     except gitx.GitError:
         t = None
     out = []

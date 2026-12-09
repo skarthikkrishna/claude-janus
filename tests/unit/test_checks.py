@@ -8,9 +8,9 @@ import time
 import unittest
 from pathlib import Path
 
-from janus import checks, ledger, machine, paths, workspace
+from janus import checks, ledger, machine, paths
 from janus.checks import CheckError
-from support.replay import PayloadBuilder, Replay, Workspace
+from support.replay import PayloadBuilder, Replay, Workspace, register, use_git_env
 
 
 class Tmp(unittest.TestCase):
@@ -196,13 +196,9 @@ class SetupCardTest(unittest.TestCase):
                                              "README.md": "# app\n"})
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.home = paths.state_home("default", self.env)
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        workspace.commit(self.home)
+        register(self.home, self.ws)
         self.L = ledger.Ledger(self.home.feature("fix"), fold=machine.FOLD)
         self.L.transact(lambda st: machine.intake_small(st, feature_id="f1", slug="fix",
                                                        repo="app", checks_approved=False))

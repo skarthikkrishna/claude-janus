@@ -2,13 +2,12 @@
 Size test per role file; an invalid draft blocks once, then `wrong_output`; a
 reviewer's non-`janus` shell command is denied."""
 import json
-import os
 import sys
 import unittest
 from pathlib import Path
 
-from janus import checks, drafts, fences, gitx, ledger, machine, orders, paths, provision, store, workspace
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace
+from janus import checks, drafts, fences, gitx, ledger, machine, orders, paths, provision
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, register, use_git_env
 
 ROOT = Path(__file__).resolve().parents[2]
 ROLES = ("builder", "planner", "reviewer", "judge", "cartographer")
@@ -35,16 +34,10 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.app = self.ws.repos["app"]
         self.home = paths.state_home("default", self.env)
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        ws = workspace.commit(self.home)
-        ws["repos"][0]["fetch"]["enabled"] = False
-        store.write_json(self.home.workspace_json, "workspace", ws)
+        register(self.home, self.ws, fetch=False)
         checks.stage(self.home, "app", [checks.make("app", "test", [sys.executable, "-c", "pass"])])
         checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
         self.L = ledger.Ledger(self.home.feature("fix"), fold=machine.FOLD)

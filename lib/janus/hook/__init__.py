@@ -66,7 +66,7 @@ def heartbeat(environ, session_id, event, phase, mode=None):
 
 def log_error(environ, event, text):
     try:
-        p = paths.plugin_data(environ).path / "errors.log"
+        p = paths.plugin_data(environ).errors_log
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as f:
             f.write("%s %s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), event,

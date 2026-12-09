@@ -12,7 +12,7 @@ shown back on, and committed by, the card that consumes it.
 import os
 import re
 
-from janus import cards, doctor, intake, machine, paths, render, session, slices
+from janus import cards, doctor, intake, machine, paths, render, session, tasks
 from janus.hook.decision import Decision
 
 READ_ONLY = ("status", "why")
@@ -138,12 +138,7 @@ def on_confirm(environ, home, lease, option, answers, sid, rec):
 
 
 def consumers_of(home, st, topic):
-    try:
-        text = (home.feature(st["slug"]).dir / "tasks.jsonl").read_text(encoding="utf-8")
-    except OSError:
-        return []
-    tasks, _ = slices.parse_tasks(text)
-    return [t["id"] for t in tasks if topic in (t.get("consumes_topics") or [])]
+    return [t["id"] for t in tasks.rows(home, st) if topic in (t.get("consumes_topics") or [])]
 
 
 def leave_request(environ, lease, sid):

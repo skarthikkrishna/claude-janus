@@ -5,14 +5,12 @@ as the builder's and are never staged; a builder `git checkout --` or `git clean
 is denied; the branch switch parks; every operator edit is recoverable from a
 rollback_point; `Commit for me` is withheld while an operator edit is present."""
 import json
-import os
 import sys
 import unittest
 
-from janus import (checks, gitx, inplace, ledger, machine, orders, paths, provision, store,
-                   workspace)
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git, inventory, \
-    footprint_violations
+from janus import (checks, gitx, inplace, ledger, machine, orders, paths, provision)
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, answer_card,\
+    footprint_violations, git, inventory, machine_answer, register, show_card, use_git_env
 
 BUILDER = ("a1111111111111111", "janus:builder")
 
@@ -22,17 +20,11 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.app = self.ws.repos["app"]
         self.c = self.app.checkout
         self.home = paths.state_home("default", self.env)
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        ws = workspace.commit(self.home)
-        ws["repos"][0]["fetch"]["enabled"] = False
-        store.write_json(self.home.workspace_json, "workspace", ws)
+        register(self.home, self.ws, fetch=False)
         checks.stage(self.home, "app", [checks.make("app", "unit", [sys.executable, "-c", "pass"])])
         checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
         self.r = Replay(self.ws)
@@ -150,8 +142,7 @@ class Scenario(Base):
         self.assertEqual(st["park"]["reason"], "default_branch")
         self.assertEqual(st["cards"]["park"]["labels"],
                          ["Re-check", "Move the work to a worktree", "Abandon"])
-        self.L.transact(lambda s: machine.show_card(s, "tu1"))
-        self.L.transact(lambda s: machine.answer_card(s, "tu1", "Move the work to a worktree"))
+        machine_answer(self.L, "tu1", "Move the work to a worktree")
         main = FakeActor(self.r, self.b)
         pre, resp = main.bash("janus recover fix")
         self.assertFalse(pre.denied, pre.stderr)
@@ -172,7 +163,7 @@ class Scenario(Base):
         self.assertFalse(pre.denied, pre.stderr)
         self.agent.write(self.c / "src" / "app.py", "def greet():\n    return 'hello'\n")
         self.g("switch", "-q", "-c", "other")
-        out = self.stop_with(tok)
+        self.stop_with(tok)
         st = self.st()
         self.assertEqual(st["park"]["reason"], "in_place_moved")
         self.assertEqual(st["cards"]["park"]["labels"], ["Adopt the new HEAD", "Re-check", "Abandon"])
@@ -183,15 +174,13 @@ class Scenario(Base):
         self.agent.write(self.c / "src" / "app.py", "def greet():\n    return 'bad'\n")
         (self.c / "notes.md").write_text("mine\n")
         self.stop_with(tok)
-        self.L.transact(lambda s: machine.show_card(s, "tu1"))
-        self.L.transact(lambda s: machine.answer_card(s, "tu1", "Request changes"))
+        machine_answer(self.L, "tu1", "Request changes")
         self.r.feed(self.b.user_prompt("say hello"))
         tok, pre = self.order()
         self.assertTrue(pre.denied)
         st = self.st()
         self.assertEqual(st["park"]["reason"], "in_place_foreign")
-        self.L.transact(lambda s: machine.show_card(s, "tu2"))
-        self.L.transact(lambda s: machine.answer_card(s, "tu2", "They are mine: leave them out"))
+        machine_answer(self.L, "tu2", "They are mine: leave them out")
         main = FakeActor(self.r, self.b)
         main.bash("janus recover fix")
         self.assertIn("notes.md", inplace.excluded(self.home, self.st()))
@@ -206,14 +195,11 @@ class Scenario(Base):
         self.agent.write(self.c / "src" / "app.py", "def greet():\n    return 'hello'\n")
         (self.c / "notes.md").write_text("mine\n")
         self.stop_with(tok)
-        self.L.transact(lambda s: machine.show_card(s, "tu1"))
-        self.L.transact(lambda s: machine.answer_card(s, "tu1", "Park"))
-        self.L.transact(lambda s: machine.show_card(s, "tu2"))
-        self.L.transact(lambda s: machine.answer_card(s, "tu2", "Abandon"))
+        machine_answer(self.L, "tu1", "Park")
+        machine_answer(self.L, "tu2", "Abandon")
         main = FakeActor(self.r, self.b)
         main.bash("janus clean fix")
-        self.L.transact(lambda s: machine.show_card(s, "tu3", gate="abandon_in_place"))
-        self.L.transact(lambda s: machine.answer_card(s, "tu3", "Roll back the change"))
+        machine_answer(self.L, "tu3", "Roll back the change", gate="abandon_in_place")
         main.bash("janus clean fix")
         self.assertEqual((self.c / "src" / "app.py").read_text(), "def greet():\n    return 'hi'\n")
         self.assertEqual((self.c / "notes.md").read_text(), "mine\n")
@@ -265,24 +251,16 @@ class LiveRunFixes(Base):
         self.assertNotEqual(cards._diff_artifacts(self.env, self.home, st)["tree"], before["tree"])
 
 
-MODEL_Q = {"questions": [{"question": "Go ahead?", "header": "Go", "multiSelect": False,
-                          "options": [{"label": "Yes", "description": "y"},
-                                      {"label": "No", "description": "n"}]}]}
-
-
 class MineAtCommit(Base):
     """6.3: in place, a path the operator edited after the checks ran can be declared
     theirs on the changed_since_evaluation card. It leaves the change, the rest is
     checked again, and the commit is the operator's (17.4)."""
 
     def card(self, option):
-        tid = self.b.tool_use_id()
-        out = self.r.feed(self.b.pre_tool("AskUserQuestion", MODEL_Q, tool_use_id=tid))
+        card, tid, out = show_card(self.r, self.b)
         self.assertFalse(out.denied, out.stderr)
-        qs = out.updated_input["questions"]
-        back = {"questions": qs, "answers": {qs[0]["question"]: option}, "annotations": {}}
-        self.r.feed(self.b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
-        return [o["label"] for o in qs[0]["options"]]
+        answer_card(self.r, self.b, card, tid, option)
+        return [o["label"] for o in card["questions"][0]["options"]]
 
     def commit(self):
         main = FakeActor(self.r, self.b)

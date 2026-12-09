@@ -117,7 +117,7 @@ def grant_tokens(args):
 
 def answer_cause(gate, option):
     """The TABLE cause for a card answer: every park option but Abandon resumes."""
-    if gate == "park" and option not in parks.REDIRECTS:
+    if gate == "park" and parks.PARK_OPTIONS.get(option) != "redirect":
         return "card:Resume"
     if gate == "challenge":
         return "card:challenge"

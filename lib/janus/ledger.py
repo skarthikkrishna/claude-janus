@@ -168,7 +168,7 @@ class Ledger:
     # --- appending ------------------------------------------------------
 
     def _quarantine(self, data, torn_at):
-        torn_dir = self.fp.home.local("torn")
+        torn_dir = self.fp.home.torn_dir
         torn_dir.mkdir(parents=True, exist_ok=True)
         name = "%s-%d-%d.jsonl" % (self.fp.slug, int(time.time()), os.getpid())
         store.write_bytes(torn_dir / name, data[torn_at:])

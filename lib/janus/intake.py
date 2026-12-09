@@ -146,7 +146,7 @@ def slug_for(home, text):
     words = re.findall(r"[a-z0-9]+", (text or "").lower())[:SLUG_WORDS] or ["change"]
     base = "-".join(words)[:40].strip("-") or "change"
     taken = set()
-    fdir = home.path / "features"
+    fdir = home.features_dir
     for d in (fdir, fdir / ".archive"):
         try:
             taken |= {p.name for p in d.iterdir()}
@@ -160,7 +160,7 @@ def slug_for(home, text):
 
 def next_feature_id(home):
     n = 0
-    fdir = home.path / "features"
+    fdir = home.features_dir
     for d in (fdir, fdir / ".archive"):
         try:
             for p in d.iterdir():

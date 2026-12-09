@@ -84,7 +84,7 @@ def main():
     home = paths.state_home("default")
     log = open(os.path.join(root, "drive.log"), "a")
     target = "janus-%s" % a.name
-    rotated, idle_since, last = False, None, ""
+    rotated, idle_since = False, None
     t_end = time.time() + a.minutes * 60
 
     def note(*x):

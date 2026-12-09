@@ -87,8 +87,7 @@ PARK_OPTIONS = {
     "Acknowledge": "reevaluate", "Adopt the new HEAD": "reevaluate", "Re-check": "reevaluate",
     ACK_WIDER: "reevaluate",
 }
-REDIRECTS, RECOVER_ACTS, REEVALUATE = (
-    tuple(o for o, k in PARK_OPTIONS.items() if k == kind)
-    for kind in ("redirect", "recover", "reevaluate"))
+RECOVER_ACTS, REEVALUATE = (tuple(o for o, k in PARK_OPTIONS.items() if k == kind)
+                             for kind in ("recover", "reevaluate"))
 NO_OPTIONS = _park()
 SHIP_PARKS = tuple(r for r, p in PARKS.items() if p["ship"])

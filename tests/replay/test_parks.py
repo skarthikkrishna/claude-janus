@@ -1,13 +1,13 @@
 """P2-06 replay: failure typing and the park cards of 6.3 that exist by Phase 2.
 One scenario per builder status and per park option."""
 import json
-import os
 import shutil
 import sys
 import unittest
 
-from janus import checks, gitx, ledger, machine, orders, paths, provision, store, workspace
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git
+from janus import checks, gitx, ledger, machine, orders, paths, provision, store
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git, machine_answer,\
+    register, use_git_env
 
 BUILDER = ("a1111111111111111", "janus:builder")
 # fails when app.py says "bad"; hangs when it says "slow"
@@ -23,16 +23,10 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.app = self.ws.repos["app"]
         self.home = paths.state_home("default", self.env)
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        ws = workspace.commit(self.home)
-        ws["repos"][0]["fetch"]["enabled"] = False
-        store.write_json(self.home.workspace_json, "workspace", ws)
+        register(self.home, self.ws, fetch=False)
         checks.stage(self.home, "app", [checks.make("app", "unit", [sys.executable, "-c", CHECK],
                                                     timeout_s=self.timeout_s)])
         checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
@@ -76,8 +70,7 @@ class Base(unittest.TestCase):
         tid = "tu%d" % self.n
         st = self.st()
         self.assertIn(option, st["cards"]["park"]["labels"])
-        self.L.transact(lambda s: machine.show_card(s, tid))
-        self.L.transact(lambda s: machine.answer_card(s, tid, option))
+        machine_answer(self.L, tid, option)
         return self.st()
 
     def recover(self):
@@ -286,8 +279,7 @@ class HandEditAndArtifacts(Base):
     def answer_gate(self, gate, option):
         self.n += 1
         tid = "tu%d" % self.n
-        self.L.transact(lambda s: machine.show_card(s, tid, gate=gate))
-        self.L.transact(lambda s: machine.answer_card(s, tid, option))
+        machine_answer(self.L, tid, option, gate=gate)
         from janus import cards
         (cards.hook(gate, "after_answer") or (lambda *a: None))(self.env, self.home, None,
                                                       self.L.view().state, option, {})

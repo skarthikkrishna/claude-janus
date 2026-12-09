@@ -42,13 +42,9 @@ def holder_live(environ, L, tok, plugin_datas):
     return False
 
 
-def plugin_datas(environ):
-    return doctor.plugin_data_dirs(environ)
-
-
 def orphaned(environ, L, state):
     live = machine.live_orders(state)
-    return bool(live) and not holder_live(environ, L, live[0], plugin_datas(environ))
+    return bool(live) and not holder_live(environ, L, live[0], doctor.plugin_data_dirs(environ))
 
 
 def _finish_offered(home, L, state, tok):
@@ -77,7 +73,7 @@ def request(payload, ctx, args):
     if not live:
         return Decision.deny("janus: no order is waiting to be recovered."), ""
     tok = live[0]
-    if holder_live(ctx.environ, L, tok, [ctx.plugin_data] + plugin_datas(ctx.environ)):
+    if holder_live(ctx.environ, L, tok, [ctx.plugin_data] + doctor.plugin_data_dirs(ctx.environ)):
         return Decision.deny("janus: recover refused: the agent holding %s is still running. "
                              "Wait for it." % tok), ""
     choice = st.get("recover_choice")
@@ -234,7 +230,7 @@ def _move(environ, home, L, st, ctx, tok):
 
 def approved_copy(home, slug, name):
     """local/approved/<feature>/<name>: the copy kept when a gate approves an artifact (9.3)."""
-    return home.local("approved", slug) / name
+    return home.approved_copy(slug, name)
 
 
 def keep_approved(home, slug, name, src):

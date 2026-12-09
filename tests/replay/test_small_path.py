@@ -10,12 +10,10 @@ import os
 import unittest
 
 from janus import checks, ledger, machine, orders, paths, session, store, workspace
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git
+from support.replay import MODEL_Q, FakeActor, PayloadBuilder, Replay, Workspace, answer_card, git, \
+    show_card, use_git_env
 
 AGENT = ("a2222222222222222", "janus:builder")
-MODEL_Q = {"questions": [{"question": "Go ahead?", "header": "Go", "multiSelect": False,
-                          "options": [{"label": "Yes", "description": ""},
-                                      {"label": "No", "description": ""}]}]}
 CHECK = ("node -e \"process.exit(require('fs').readFileSync('src/app.py','utf8')"
          ".includes('bad') ? 1 : 0)\"")
 FILES = {
@@ -31,10 +29,7 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",), files=FILES)
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.app = self.ws.repos["app"]
         self.home = paths.state_home("default", self.env)
         self.r = Replay(self.ws)
@@ -53,19 +48,11 @@ class Base(unittest.TestCase):
     def card(self, option, **by_header):
         """The main session calls AskUserQuestion; janus shows its card; the operator
         answers the first question with `option` (and others by header)."""
-        tid = self.b.tool_use_id()
-        out = self.r.feed(self.b.pre_tool("AskUserQuestion", MODEL_Q, tool_use_id=tid))
+        card, tid, out = show_card(self.r, self.b)
         self.assertFalse(out.denied, out.stderr)
-        card = out.updated_input
-        qs = card["questions"]
-        self.cards_seen.append(qs[0]["header"])
-        answers = {qs[0]["question"]: option}
-        for q in qs[1:]:
-            if q["header"] in by_header:
-                answers[q["question"]] = by_header[q["header"]]
-        back = {"questions": qs, "answers": answers, "annotations": {}}
+        self.cards_seen.append(card["questions"][0]["header"])
         self.touches += 1
-        post = self.r.feed(self.b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
+        post = answer_card(self.r, self.b, card, tid, option, **by_header)
         self.assertEqual(post.exit, 0, post.stderr)
         return card, post
 
@@ -284,6 +271,18 @@ class SetStagingTest(Base):
         self.assertIn("Copied into each work tree from your checkout: .env.test",
                       card["questions"][0]["question"])
         self.assertEqual(checks.approved(self.home, "app")["copy"], [".env.test"])
+
+    def test_set_discovery_lists_a_facts_file_through_the_set_line(self):
+        rows = self.ws.base / "rows.jsonl"
+        rows.write_text(json.dumps({"repo": "app", "kind": "provides", "key": "svc:x"}) + "\n")
+        self.prompt("/janus make greet say hello")
+        self.card("Register these")
+        self.set_line("set discovery: %s" % rows)
+        ws = json.loads(self.home.workspace_json.read_text())
+        self.assertEqual(ws["discovery"], [{"kind": "static", "path": str(rows)}])
+        rows.write_text("{broken\n")
+        self.set_line("set discovery: %s" % rows)                           # refused: unchanged
+        self.assertEqual(len(json.loads(self.home.workspace_json.read_text())["discovery"]), 1)
 
     def test_set_on_nothing_pending_is_refused_with_the_reason(self):
         self.prompt("/janus make greet say hello")

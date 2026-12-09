@@ -31,16 +31,8 @@ class Verdict:
     updates = None  # P4-12: per repo, ("none" | "targeted" | "full", paths), for tests and status
 
 
-def _repo(home, repo):
-    return workspace.located(home, repo)
-
-
 def snapshot_tree(home, slug, repo, worktree):
     return gitx.snapshot(worktree, home.objects(repo), home.snapshot_index(slug, repo))
-
-
-def _workdir(home, state, repo):
-    return provision.workdir(home, state, repo)
 
 
 def scope_of(state):
@@ -67,11 +59,7 @@ def update_base(home, rec, path, base, index, declared):
         return "none", []
     previous = graph.read_facts(home, rec["id"])
     if old and same_readers and gitx.ok(["merge-base", "--is-ancestor", old, base], path):
-        changed = [p for p in gitx.run(["diff-tree", "-r", "--name-only", "--no-commit-id",
-                                        old, base], path).splitlines() if p]
-        rel = [p for p in changed if graph.relevant(p)]
-        facts = graph.extract(home, rec["id"], path, base, paths=rel, previous=previous,
-                              remote=rec.get("remote"), declared=declared)
+        rel, facts = _targeted(home, rec, path, old, base, previous, declared)
         how = ("targeted", rel)
     else:
         facts = graph.extract(home, rec["id"], path, base, remote=rec.get("remote"),
@@ -80,6 +68,16 @@ def update_base(home, rec, path, base, index, declared):
     graph.index_repo(home, rec, path, base, facts=facts)
     index[rec["id"]] = {"commit": base, "extractor_versions": graph.reader_versions()}
     return how
+
+
+def _targeted(home, rec, path, old, new, previous, declared, env=None):
+    """(changed graph-relevant paths, facts at `new`): only the paths that changed
+    between `old` and `new` are read again; the rest come from `previous`."""
+    changed = [p for p in gitx.run(["diff-tree", "-r", "--name-only", "--no-commit-id", old, new],
+                                   path, extra_env=env).splitlines() if p]
+    rel = [p for p in changed if graph.relevant(p)]
+    return rel, graph.extract(home, rec["id"], path, new, paths=rel, previous=previous,
+                              remote=rec.get("remote"), declared=declared, env=env)
 
 
 def _overlay_path(home, slug, repo):
@@ -98,11 +96,7 @@ def update_overlay(home, slug, rec, path, anchor, tree, objdir, declared):
            "GIT_ALTERNATE_OBJECT_DIRECTORIES": gitx.common_dir(path) + "/objects"}
     at_anchor = graph.extract(home, rec["id"], path, anchor, remote=rec.get("remote"),
                               declared=declared, env=env)
-    changed = [x for x in gitx.run(["diff-tree", "-r", "--name-only", anchor, tree], path,
-                                   extra_env=env).splitlines() if x]
-    rel = [x for x in changed if graph.relevant(x)]
-    facts = graph.extract(home, rec["id"], path, tree, paths=rel, previous=at_anchor,
-                          remote=rec.get("remote"), declared=declared, env=env)
+    rel, facts = _targeted(home, rec, path, anchor, tree, at_anchor, declared, env)
     store.write_text(p, store.dumps({"anchor": anchor, "tree": tree, "versions": graph.reader_versions(),
                                      "facts": facts, "changed": rel}))
     return "targeted", facts
@@ -120,7 +114,7 @@ def fresh(home, state):
     # first use (lazy bootstrap, 4.9): every registered repo gets its base layer once, so
     # neighbours can be found; later calls touch only the scope
     for repo in sorted(set(recs) - set(index)):
-        r, path = _repo(home, repo)
+        r, path = workspace.located(home, repo)
         if r is None or not path:
             continue
         try:
@@ -132,7 +126,7 @@ def fresh(home, state):
     known = [r for r in recs if r in index]
     scope = own + [n for n in graph.neighbours(graph.all_facts(home, known), own) if n in recs]
     for repo in scope:
-        r, path = _repo(home, repo)
+        r, path = workspace.located(home, repo)
         if r is None or not path:
             return Verdict(UNVERIFIED, stamp, "repo %s is not registered on this machine" % repo)
         ref = workspace.base_ref(r)
@@ -145,7 +139,7 @@ def fresh(home, state):
             return Verdict(UNVERIFIED, stamp, "%s: %s" % (repo, _git_error(e)))
         tree = None
         if repo in own:
-            wt = _workdir(home, state, repo)
+            wt = provision.workdir(home, state, repo)
             if gitx.is_work_tree(wt):
                 try:
                     tree = snapshot_tree(home, state["slug"], repo, wt)
@@ -169,7 +163,7 @@ def recheck(home, state, stamp):
     for repo, s in stamp.items():
         if s.get("tree") is None:
             continue
-        wt = _workdir(home, state, repo)
+        wt = provision.workdir(home, state, repo)
         try:
             now = snapshot_tree(home, state["slug"], repo, wt)
         except gitx.GitError as e:

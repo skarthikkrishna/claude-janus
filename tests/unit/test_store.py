@@ -37,7 +37,7 @@ class PathsTest(Tmp):
         self.assertEqual(home.path, paths.real(self.tmp / "acme"))
         f = home.feature("retry-budget")
         self.assertEqual(f.ledger, home.path / "features/retry-budget/ledger.jsonl")
-        self.assertTrue(home.contains(f.ledger_lock))
+        self.assertTrue(paths.is_within(f.ledger_lock, home.path))
         self.assertTrue(paths.is_within(f.ledger_lock, home.local()))
         self.assertEqual(home.worktree("retry-budget", "billing-api"),
                          home.path / "wt/retry-budget/billing-api")

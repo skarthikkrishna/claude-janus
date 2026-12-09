@@ -34,7 +34,7 @@ TURN_CAPS = {"builder": 40, "planner": 30, "reviewer": 25, "judge": 12, "cartogr
 
 
 def turns_path(home, tok):
-    return home.local("turns") / (tok + ".json")
+    return home.turns_file(tok)
 
 
 def count_turn(home, tok):
@@ -158,7 +158,7 @@ def _builder(payload, tool, ti, home, lease, st, worktree, draft):
         if p is None and tool in ("Grep", "Glob", "LS"):
             return Decision.deny("janus: give %s a path under %s." % (tool, worktree))
         if p and (paths.is_within(p, worktree) or paths.is_within(p, home.feature(lease["feature"]).dir)
-                  or paths.is_within(p, draft) or paths.is_within(p, home.local("orders"))):
+                  or paths.is_within(p, draft) or paths.is_within(p, home.orders_dir)):
             return Decision.allow()
         return Decision.deny("janus: read only under %s." % worktree)
     return Decision.deny("janus: a builder may not use %s." % tool)
@@ -177,7 +177,7 @@ def _reader_role(payload, tool, ti, home, lease, worktree, draft):
         return Decision.deny("janus: your shell may run exactly one janus verb.")
     if tool in READ_TOOLS:
         p = _target(payload, READ_TOOLS[tool])
-        if p and (paths.is_within(p, home.path / "wt" / lease["feature"])
+        if p and (paths.is_within(p, home.feature_worktrees(lease["feature"]))
                   or paths.is_within(p, home.feature(lease["feature"]).dir) or paths.is_within(p, draft)):
             return Decision.allow()
         return Decision.deny("janus: read only the feature's work trees and state.")

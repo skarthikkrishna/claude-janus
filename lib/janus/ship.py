@@ -115,7 +115,7 @@ def subject_text(home, st):
     if len(set((st.get("slice_repo") or {}).values())) < 2 or not st.get("repo"):
         return text
     try:
-        rows = json.loads((home.feature(st["slug"]).dir / "slices.json").read_text(encoding="utf-8"))
+        rows = json.loads(home.feature(st["slug"]).slices.read_text(encoding="utf-8"))
     except (OSError, ValueError, KeyError):
         return text
     if not isinstance(rows, list):
@@ -664,7 +664,7 @@ def clean_request(payload, ctx, args):
     lease, home, L = requests.open_main(payload, ctx, args, "clean", "<bound feature>", 1)
     sid, slug = payload.get("session_id"), lease["feature"]
     if not home.feature(slug).ledger.exists():
-        if (home.path / "features" / ".archive" / slug).exists():  # archived, lease left bound
+        if home.archived_feature(slug).exists():  # archived, lease left bound
             _unbind(ctx.environ, sid, lease)
             return Decision(), "janus: %s is archived; this session is unbound from it.\n" % slug
         return Decision.deny("janus: no feature %s." % slug), ""
@@ -787,7 +787,7 @@ def _clean_repo(home, L, st, abandon, lines):
 
 
 def _repo_in_use(home, repo, slug):
-    fdir = home.path / "features"
+    fdir = home.features_dir
     try:
         dirs = [p for p in fdir.iterdir() if p.is_dir() and not p.name.startswith(".")]
     except OSError:

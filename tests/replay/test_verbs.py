@@ -3,11 +3,11 @@ notification, a scheduled prompt, a cross-session message and a late-row prompt
 all fail to approve and fail to go; `scope:` ends the grant and re-opens the spec;
 read-only verbs and stop act at once."""
 import json
-import os
 import unittest
 
-from janus import ledger, machine, paths, store, workspace
-from support.replay import PayloadBuilder, Replay, Workspace
+from janus import ledger, machine, paths
+from support.replay import PayloadBuilder, Replay, Workspace, hook_answer, machine_answer,\
+    register, use_git_env
 
 
 class Base(unittest.TestCase):
@@ -15,15 +15,9 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.home = paths.state_home("default", self.env)
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        ws = workspace.commit(self.home)
-        ws["repos"][0]["fetch"]["enabled"] = False
-        store.write_json(self.home.workspace_json, "workspace", ws)
+        register(self.home, self.ws, fetch=False)
         self.L = ledger.Ledger(self.home.feature("feat"), fold=machine.FOLD)
         self.L.transact(lambda st: machine.intake_feature(st, feature_id="f1", slug="feat", repo="app",
                                                          preset="prototype"))
@@ -42,8 +36,7 @@ class Base(unittest.TestCase):
         self.L.transact(lambda s: machine.role_done(s, tok, status="done", data=data or {}))
 
     def machine_answer(self, option, tid="tuX"):
-        self.L.transact(lambda s: machine.show_card(s, tid))
-        self.L.transact(lambda s: machine.answer_card(s, tid, option))
+        machine_answer(self.L, tid, option)
 
     def st(self):
         return self.L.view().state
@@ -102,13 +95,7 @@ class Scope(Base):
         self.assertIn("confirmation", out.output.get("reason", ""))
         self.assertEqual(self.st()["stage"], "prepare")  # nothing moves on the typed line
         # the operator answers the confirm card through the real hook
-        tid = self.b.tool_use_id()
-        q = {"questions": [{"question": "?", "header": "Go", "options": [
-            {"label": "a", "description": ""}, {"label": "b", "description": ""}], "multiSelect": False}]}
-        shown = self.r.feed(self.b.pre_tool("AskUserQuestion", q, tool_use_id=tid)).updated_input
-        q0 = shown["questions"][0]["question"]
-        back = {"questions": shown["questions"], "answers": {q0: "Yes, do it"}, "annotations": {}}
-        self.r.feed(self.b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
+        hook_answer(self.r, self.b, "Yes, do it")
         st = self.st()
         self.assertEqual((st["stage"], st["grant"]), ("spec", None))
         tok = st["authorised"]
@@ -122,16 +109,29 @@ class RefreshKnowledge(Base):
         out = self.prompt("refresh knowledge")
         self.assertIn("confirmation", out.output.get("reason", ""))
         self.assertFalse(self.st().get("knowledge_refresh"))               # the card commits
-        tid = self.b.tool_use_id()
-        q = {"questions": [{"question": "?", "header": "Go", "options": [
-            {"label": "a", "description": ""}, {"label": "b", "description": ""}], "multiSelect": False}]}
-        shown = self.r.feed(self.b.pre_tool("AskUserQuestion", q, tool_use_id=tid)).updated_input
-        q0 = shown["questions"][0]["question"]
-        self.assertIn("Re-derive the knowledge cards", q0)
-        back = {"questions": shown["questions"], "answers": {q0: "Yes, do it"}, "annotations": {}}
-        self.r.feed(self.b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
+        shown = hook_answer(self.r, self.b, "Yes, do it")
+        self.assertIn("Re-derive the knowledge cards", shown["questions"][0]["question"])
         self.assertIs(self.st()["knowledge_refresh"], True)
         self.gate_unmoved()                                                  # the plan card stays
+
+
+class UndoAndDefer(Base):
+    def test_undo_and_defer_take_effect_only_through_their_cards(self):
+        self.L.transact(lambda s: ledger.event("rulings_recorded", {"scope": "s1", "rulings": [
+            {"topic": "retry", "answer": "3 times", "origin": "operator"},
+            {"topic": "auth", "answer": "token", "origin": "operator"}]}))
+        out = self.prompt("undo d1")
+        self.assertIn("confirmation", out.output.get("reason", ""))
+        self.assertFalse(self.st()["rulings"][0].get("undone"))           # the card commits
+        shown = hook_answer(self.r, self.b, "Yes, do it")
+        self.assertIn("Undo decision d1", shown["questions"][0]["question"])
+        self.assertTrue(self.st()["rulings"][0].get("undone"))
+        self.prompt("defer d2")
+        hook_answer(self.r, self.b, "No")
+        self.assertFalse(self.st()["rulings"][1].get("deferred"))           # declined
+        self.prompt("defer d2")
+        hook_answer(self.r, self.b, "Yes, do it")
+        self.assertTrue(self.st()["rulings"][1].get("deferred"))
 
 
 class EconomyRouting(Base):
@@ -159,7 +159,7 @@ class EconomyRouting(Base):
 
 class ReadOnlyAndStop(Base):
     def test_long_scope_is_not_a_verb(self):
-        out = self.prompt("scope: " + "x" * 700)  # longer than a card can show in full
+        self.prompt("scope: " + "x" * 700)  # longer than a card can show in full
         self.assertNotIn("verb", self.st()["cards"])
 
     def test_status_why_and_stop(self):

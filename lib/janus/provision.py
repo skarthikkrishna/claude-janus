@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 import shutil
 
-from janus import checks, gitx, ledger, machine, paths, store, workspace
+from janus import checks, gitx, ledger, machine, store, workspace
 
 
 class ProvisionError(Exception):
@@ -67,7 +67,7 @@ def in_place_eligible(home, repo):
     branch = gitx.head_branch(checkout)
     if branch is None or branch == r.get("default_branch"):
         return None, "the checkout is on the default branch or detached"
-    wt_root = os.fspath(home.path / "wt")
+    wt_root = os.fspath(home.worktrees_dir)
     listed = gitx.run(["worktree", "list", "--porcelain"], checkout).split("\n\n")
     for block in listed:
         if block.startswith("worktree " + wt_root) and ("branch refs/heads/" + branch) in block:
@@ -76,7 +76,7 @@ def in_place_eligible(home, repo):
         return None, "uncommitted"
     if not gitx.rev(checkout, workspace.base_ref(r)):
         return None, "the base ref is not known"
-    fdir = home.path / "features"
+    fdir = home.features_dir
     for f in (fdir.glob("*/feature.json") if fdir.is_dir() else ()):
         doc = store.read_json(f) or {}
         rec = (doc.get("repos") or {}).get(repo) or {}
@@ -90,17 +90,12 @@ def in_place_eligible(home, repo):
 def _copy_files(checkout, wt, names):
     copied = []
     for rel in names:
-        if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
-            raise ProvisionError("recipe copy %r must be a relative path inside the checkout" % rel)
-        src = os.path.join(checkout, rel)
-        if os.path.islink(src) or not os.path.isfile(src) or not paths.is_within(src, checkout):
-            raise ProvisionError("recipe copy %r is not a regular file in the checkout" % rel)
-        if not gitx.ok(["check-ignore", "-q", "--", rel], checkout):
-            raise ProvisionError("recipe copy %r is not ignored by git; tracked files come "
-                                 "with the work tree" % rel)
+        why = checks.recipe_file_problem(checkout, rel)
+        if why:
+            raise ProvisionError(why)
         dst = os.path.join(wt, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(src, dst)
+        shutil.copyfile(os.path.join(checkout, rel), dst)
         copied.append(rel)
     return copied
 

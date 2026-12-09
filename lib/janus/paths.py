@@ -106,8 +106,12 @@ class StateHome:
     def graph(self):
         return self.path / "graph"
 
+    @property
+    def knowledge_dir(self):
+        return self.path / "knowledge"
+
     def knowledge(self, repo):
-        return self.path / "knowledge" / check_name("repo", repo)
+        return self.knowledge_dir / check_name("repo", repo)
 
     def feature(self, slug):
         return FeaturePaths(self, check_name("feature", slug))
@@ -115,8 +119,22 @@ class StateHome:
     def workspace_ledger(self):
         return WorkspaceLedgerPaths(self)
 
+    @property
+    def features_dir(self):
+        return self.path / "features"
+
+    def archived_feature(self, slug):
+        return self.features_dir / ".archive" / check_name("feature", slug)
+
+    @property
+    def worktrees_dir(self):
+        return self.path / "wt"
+
+    def feature_worktrees(self, feature):
+        return self.worktrees_dir / check_name("feature", feature)
+
     def worktree(self, feature, repo):
-        return self.path / "wt" / check_name("feature", feature) / check_name("repo", repo)
+        return self.feature_worktrees(feature) / check_name("repo", repo)
 
     def objects(self, repo):
         return self.path / "objects" / check_name("repo", repo)
@@ -146,6 +164,71 @@ class StateHome:
         return self.local("snap") / ("%s-%s.index" % (check_name("feature", feature),
                                                    check_name("repo", repo)))
 
+    @property
+    def fetch_dir(self):
+        return self.local("fetch")
+
+    def fetch_requested(self, repo):
+        return self.fetch_dir / (check_name("repo", repo) + ".requested")
+
+    def fetch_start_lock(self, repo):
+        return self.fetch_dir / (check_name("repo", repo) + ".start")
+
+    @property
+    def orders_dir(self):
+        return self.local("orders")
+
+    def order_file(self, token):
+        return self.orders_dir / (check_name("token", token) + ".txt")
+
+    def draft_dir(self, token):
+        return self.local("drafts", token)
+
+    def turns_file(self, token):
+        return self.local("turns") / (check_name("token", token) + ".json")
+
+    def release_baseline(self, token):
+        return self.local("baselines") / (check_name("token", token) + ".json")
+
+    def card_file(self, ledger_id, gate, epoch):
+        return self.local("cards") / ("%s-%s-%d.json" % (check_name("ledger", ledger_id.strip("_")),
+                                                       check_name("gate", gate), int(epoch)))
+
+    def denials_file(self, session_id):
+        return self.local("denials") / (check_session(session_id) + ".json")
+
+    @property
+    def torn_dir(self):
+        return self.local("torn")
+
+    @property
+    def register_draft(self):
+        return self.local("register") / "draft.json"
+
+    def proposal(self, repo):
+        return self.local("proposals") / (check_name("repo", repo) + ".json")
+
+    def check_log(self, repo, check_id, started_ms):
+        return self.local("logs") / ("%s-%s-%d.log" % (check_name("repo", repo),
+                                                     check_name("check", check_id), int(started_ms)))
+
+    @property
+    def profiles_dir(self):
+        return self.local("profiles")
+
+    def profile(self, name):
+        return self.profiles_dir / (check_name("profile", name) + ".json")
+
+    def footprint_baseline(self, repo):
+        return self.local("footprint") / (check_name("repo", repo) + ".json")
+
+    def owned_paths(self, feature, repo):
+        return self.local("owned") / ("%s-%s.json" % (check_name("feature", feature),
+                                                    check_name("repo", repo)))
+
+    def approved_copy(self, feature, name):
+        return self.local("approved", feature) / check_name("artifact", name)
+
     def ship_message(self, feature, repo):
         return self.local("ship", feature) / (check_name("repo", repo) + ".msg")
 
@@ -153,9 +236,6 @@ class StateHome:
         if not re.match(r"^\d{4}-\d{2}$", yyyy_mm):
             raise PathRefused("meter month %r" % yyyy_mm)
         return self.local("meter") / (yyyy_mm + ".jsonl")
-
-    def contains(self, path, *, ignorecase=False):
-        return is_within(path, self.path, ignorecase=ignorecase)
 
     def ensure(self):
         """Create the state home and, if it is a git repository, its .gitignore (spec 5)."""
@@ -177,6 +257,9 @@ class FeaturePaths:
     questions = property(lambda s: s.dir / "questions.jsonl")
     ledger = property(lambda s: s.dir / "ledger.jsonl")
     evidence = property(lambda s: s.dir / "evidence")
+    tasks = property(lambda s: s.dir / "tasks.jsonl")
+    slices = property(lambda s: s.dir / "slices.json")
+    findings = property(lambda s: s.dir / "findings.json")
 
     @property
     def ledger_lock(self):
@@ -218,6 +301,34 @@ class PluginData:
 
     def agents(self, session_id):
         return self.path / "agents" / (check_session(session_id) + ".json")
+
+    @property
+    def sessions_dir(self):
+        return self.path / "sessions"
+
+    @property
+    def heartbeats_dir(self):
+        return self.path / "heartbeat"
+
+    @property
+    def errors_log(self):
+        return self.path / "errors.log"
+
+    @property
+    def transcripts_dir(self):
+        return self.path / "transcripts"
+
+    def transcript_note(self, session_id):
+        return self.transcripts_dir / (check_session(session_id) + ".txt")
+
+    def continue_file(self, session_id):
+        return self.path / "continue" / (check_session(session_id) + ".json")
+
+    def drift_mark(self, session_id):
+        return self.path / "drift" / (check_session(session_id) + ".txt")
+
+    def compacted_mark(self, session_id):
+        return self.path / "compacted" / (check_session(session_id) + ".txt")
 
 
 SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")

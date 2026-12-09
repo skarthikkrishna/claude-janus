@@ -18,7 +18,7 @@ SAFE = re.compile(r"[^a-z0-9._-]")
 
 
 def path(home, model):
-    return home.local("profiles") / (SAFE.sub("-", (model or "unknown").lower())[:64] + ".json")
+    return home.profiles_dir / (SAFE.sub("-", (model or "unknown").lower())[:64] + ".json")
 
 
 def role_model(role):
@@ -72,7 +72,7 @@ def record_calibration(home, model, role, effort, result):
 
 
 def all_profiles(home):
-    d = home.local("profiles")
+    d = home.profiles_dir
     out = []
     for f in sorted(d.glob("*.json")) if d.is_dir() else ():
         try:

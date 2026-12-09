@@ -4,13 +4,13 @@ checkable reject sends the builder round again with the evidence, and the second
 parks judge_reject; tests lock at judge approval, feature-wide, and a later task
 editing a locked test is caught."""
 import json
-import os
 import shlex
 import sys
 import unittest
 
-from janus import checks, gitx, ledger, machine, orders, paths, provision, store, workspace
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace
+from janus import checks, gitx, ledger, machine, orders, paths, provision
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, machine_answer, register,\
+    use_git_env
 
 BUILDER = ("a1111111111111111", "janus:builder")
 JUDGE = ("a3333333333333333", "janus:judge")
@@ -25,16 +25,10 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app",))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.app = self.ws.repos["app"]
         self.home = paths.state_home("default", self.env)
-        workspace.start_registration(self.home, [self.ws.base / "src"], network=False)
-        ws = workspace.commit(self.home)
-        ws["repos"][0]["fetch"]["enabled"] = False
-        store.write_json(self.home.workspace_json, "workspace", ws)
+        register(self.home, self.ws, fetch=False)
         checks.stage(self.home, "app", [checks.make("app", "unit", SLOT_CHECK)])
         checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
         self.L = ledger.Ledger(self.home.feature("fix"), fold=machine.FOLD)
@@ -132,8 +126,7 @@ class StrictPath(Base):
                 and e["data"].get("phase") == "judge"]
         self.assertEqual((runs[-1]["args"], runs[-1]["exit"]), (["app"], 1))
         self.assertEqual(st["cards"]["park"]["labels"], ["Retry with a note", "Accept as is", "Abandon"])
-        self.L.transact(lambda s: machine.show_card(s, "tu1"))
-        self.L.transact(lambda s: machine.answer_card(s, "tu1", "Accept as is"))
+        machine_answer(self.L, "tu1", "Accept as is")
         st = self.st()
         self.assertEqual(st["stage"], "diff_review")
         self.assertIsNone(st["park"])

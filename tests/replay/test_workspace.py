@@ -7,7 +7,7 @@ import unittest
 
 from janus import fetch, gitx, paths, workspace
 from janus.workspace import SetRefused
-from support.replay import PayloadBuilder, Replay, Workspace, git
+from support.replay import PayloadBuilder, Replay, Workspace, git, use_git_env
 
 
 class Base(unittest.TestCase):
@@ -15,10 +15,7 @@ class Base(unittest.TestCase):
         self.ws = Workspace(("app", "lib"))
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                                 for k, v in self.saved.items()])
+        use_git_env(self, self.env)
         self.home = paths.state_home("default", self.env)
         self.src = self.ws.base / "src"
 

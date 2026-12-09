@@ -4,7 +4,7 @@ import time
 import unittest
 
 from janus import ledger, machine, paths, session, store
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, answer_card, show_card
 
 
 class Base(unittest.TestCase):
@@ -89,16 +89,11 @@ class BindTest(Base):
         out = self.r.feed(b.user_prompt("/janus"))
         self.assertIn("a card asks which one", self.context(out))
         self.assertIn("call AskUserQuestion", self.context(out))
-        tid = b.tool_use_id()
-        q = {"questions": [{"question": "?", "header": "Go", "options": [
-            {"label": "a", "description": ""}, {"label": "b", "description": ""}], "multiSelect": False}]}
-        shown = self.r.feed(b.pre_tool("AskUserQuestion", q, tool_use_id=tid)).updated_input
+        shown, tid, _ = show_card(self.r, b)
         labels = [o["label"] for o in shown["questions"][0]["options"]]
         self.assertEqual(len(labels), 4)                                     # the four newest
         self.assertIn("2 older ones: type /janus <slug>", shown["questions"][0]["question"])
-        q0 = shown["questions"][0]["question"]
-        back = {"questions": shown["questions"], "answers": {q0: labels[1]}, "annotations": {}}
-        self.r.feed(b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
+        answer_card(self.r, b, shown, tid, labels[1])
         lease = session.read_lease(self.pd, b.session_id)
         self.assertEqual((lease["feature"], lease["state"]), (labels[1], "active"))
 

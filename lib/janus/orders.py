@@ -39,11 +39,11 @@ def repo_record(home, repo_id):
 
 
 def draft_dir(home, tok):
-    return home.local("drafts", tok)
+    return home.draft_dir(tok)
 
 
 def order_file(home, tok):
-    return home.local("orders") / (tok + ".txt")
+    return home.order_file(tok)
 
 
 def _task_do(task):

@@ -7,7 +7,7 @@ import time
 import unittest
 
 from janus import fetch, ledger, machine, paths, store
-from support.replay import PayloadBuilder, Replay, Workspace, git
+from support.replay import PayloadBuilder, Replay, Workspace, git, use_git_env
 
 
 class Base(unittest.TestCase):
@@ -16,23 +16,11 @@ class Base(unittest.TestCase):
         self.addCleanup(self.ws.close)
         self.app = self.ws.repos["app"]
         self.env = self.ws.env()
-        self.saved = {k: os.environ.get(k) for k in
-                      ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_ASKPASS", "SSH_ASKPASS",
-                       "JANUS_HOME")}
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"], GIT_CONFIG_NOSYSTEM="1",
-                          JANUS_HOME=self.env["JANUS_HOME"])
-        self.addCleanup(self.restore_env)
+        use_git_env(self, self.env, JANUS_HOME=self.env["JANUS_HOME"])
         self.home = paths.state_home("default", self.env).ensure()
         self.register()
         self.spec = fetch.repo_specs(self.home)["app"]
         self.addCleanup(self.kill_fetchers)
-
-    def restore_env(self):
-        for k, v in self.saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
 
     def kill_fetchers(self):
         pid = fetch.read_result(self.home, "app").get("pid")
@@ -104,7 +92,7 @@ class CommandTest(Base):
         askpass = self.ws.base / "askpass.sh"
         askpass.write_text("#!/bin/sh\ntouch '%s'\necho secret\n" % marker)
         askpass.chmod(0o755)
-        os.environ.update(GIT_ASKPASS=str(askpass), SSH_ASKPASS=str(askpass))
+        use_git_env(self, self.env, GIT_ASKPASS=str(askpass), SSH_ASKPASS=str(askpass))
 
         class Auth(http.server.BaseHTTPRequestHandler):
             def do_GET(self):

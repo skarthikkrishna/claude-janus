@@ -56,17 +56,27 @@ def run(args, cwd, *, timeout=DEFAULT_TIMEOUT, extra_env=None, check=True, grace
         base_env=None, ssh_command_set=False):
     """Run `git <args>` in cwd. Returns stdout as text; raises a typed GitError."""
     argv = ["git", "--no-optional-locks", "-c", "credential.interactive=false"] + list(args)
-    env = child_env(base_env, ssh_command_set=ssh_command_set, extra=extra_env)
-    try:
-        r = hostos.spawn(argv, cwd=os.fspath(cwd), env=env, timeout=timeout, grace=grace)
-    except FileNotFoundError as e:
-        raise GitNotFound(argv, None, str(e)) from None
+    r = _spawn(argv, cwd, child_env(base_env, ssh_command_set=ssh_command_set, extra=extra_env),
+               timeout, grace)
     err = r.stderr.decode("utf-8", "replace")
     if r.timed_out:
         raise GitTimeout(argv, r.exit, "timed out after %ss" % timeout)
     if check and r.exit != 0:
         raise GitError(argv, r.exit, err)
     return r.stdout.decode("utf-8", "surrogateescape")
+
+
+def _spawn(argv, cwd, env, timeout, grace):
+    """Every git process starts here (through the platform seam)."""
+    try:
+        return hostos.spawn(argv, cwd=os.fspath(cwd), env=env, timeout=timeout, grace=grace)
+    except FileNotFoundError as e:
+        raise GitNotFound(argv, None, str(e)) from None
+
+
+def version_text():
+    """`git --version` of the git on PATH."""
+    return run(["--version"], os.getcwd(), timeout=10)
 
 
 def ok(args, cwd, **kw):
@@ -261,13 +271,20 @@ def rollback(worktree, objdir, index, tree):
     run(["update-index", "-q", "--refresh"], worktree, check=False)
 
 
+def _scratch_index(worktree, objdir, index, suffix, tree):
+    """A throwaway index beside janus's own (`index` + suffix), loaded with `tree`;
+    returns the environment that points git at it, paths taken literally."""
+    index = os.fspath(index) + suffix
+    os.makedirs(os.path.dirname(index), exist_ok=True)
+    env = dict(_object_env(worktree, objdir, index), GIT_LITERAL_PATHSPECS="1")
+    run(["read-tree", tree], worktree, extra_env=env)
+    return env
+
+
 def owned_snapshot(worktree, objdir, index, base, paths):
     """In place (17.2, 11): the base tree with only `paths` taken from the work tree
     (deleted ones removed). Operator edits elsewhere are not in it. Own index file."""
-    index = os.fspath(index) + ".owned"
-    os.makedirs(os.path.dirname(index), exist_ok=True)
-    env = dict(_object_env(worktree, objdir, index), GIT_LITERAL_PATHSPECS="1")
-    run(["read-tree", base], worktree, extra_env=env)
+    env = _scratch_index(worktree, objdir, index, ".owned", base)
     present = [p for p in paths if os.path.lexists(os.path.join(os.fspath(worktree), p))]
     gone = [p for p in paths if p not in present]
     if present:
@@ -280,10 +297,7 @@ def owned_snapshot(worktree, objdir, index, base, paths):
 def restore_paths(worktree, objdir, index, tree, paths):
     """Put `paths` back as they are in `tree`: written if there, deleted if not.
     Nothing else in the work tree is touched (in-place rollback, 11)."""
-    index = os.fspath(index) + ".restore"
-    os.makedirs(os.path.dirname(index), exist_ok=True)
-    env = dict(_object_env(worktree, objdir, index), GIT_LITERAL_PATHSPECS="1")
-    run(["read-tree", tree], worktree, extra_env=env)
+    env = _scratch_index(worktree, objdir, index, ".restore", tree)
     have = set(p for p in run(["ls-files", "-z", "--"] + list(paths), worktree,
                               extra_env=env).split("\0") if p)
     if have:
@@ -310,11 +324,7 @@ def commit(worktree, message_file, *, timeout, grace=30.0, base_env=None):
     On timeout SIGTERM, then `grace` seconds, then SIGKILL. Returns
     (exit, output, timed_out); output is stdout then stderr."""
     argv = ["git", "-c", "credential.interactive=false", "commit", "-F", os.fspath(message_file)]
-    env = child_env(base_env, extra={"GIT_EDITOR": "true"})
-    try:
-        r = hostos.spawn(argv, cwd=os.fspath(worktree), env=env, timeout=timeout, grace=grace)
-    except FileNotFoundError as e:
-        raise GitNotFound(argv, None, str(e)) from None
+    r = _spawn(argv, worktree, child_env(base_env, extra={"GIT_EDITOR": "true"}), timeout, grace)
     out = (r.stdout + r.stderr).decode("utf-8", "replace")
     return r.exit, out, r.timed_out
 

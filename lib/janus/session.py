@@ -37,7 +37,7 @@ def workspace_name(environ):
 
 def open_features(home):
     """[(slug, state)] of features whose stage is not terminal, newest ledger first."""
-    fdir = home.path / "features"
+    fdir = home.features_dir
     out = []
     try:
         dirs = [p for p in fdir.iterdir() if p.is_dir() and paths.NAME.match(p.name)]
@@ -93,7 +93,7 @@ def update_lease(environ, sid, lease, **fields):
 
 
 def leases(pd):
-    d = pd.path / "sessions"
+    d = pd.sessions_dir
     out = {}
     for p in sorted(d.glob("*.json")) if d.is_dir() else ():
         lease = read_lease(pd, p.stem)
@@ -103,7 +103,7 @@ def leases(pd):
 
 
 def lease_lock(pd):
-    p = pd.path / "sessions" / ".lock"
+    p = pd.sessions_dir / ".lock"
     p.parent.mkdir(parents=True, exist_ok=True)
     return hostos.lock(p, timeout=5)
 
@@ -111,7 +111,7 @@ def lease_lock(pd):
 # --- liveness -------------------------------------------------------------------
 
 def last_heartbeat(pd, sid):
-    d = pd.path / "heartbeat" / sid
+    d = pd.heartbeats_dir / sid
     try:
         return max((f.stat().st_mtime for f in d.iterdir()), default=0.0)
     except OSError:

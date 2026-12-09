@@ -2,10 +2,9 @@
 created when that repo first enters build; each repo has its own ship record; a
 builder that changes the feature's other work tree is caught by reconciliation."""
 import json
-import os
 
 from janus import checks, machine
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git
+from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git, use_git_env
 from tests.replay.test_slices import Agent
 from tests.replay.test_small_path import Base, FILES
 
@@ -17,7 +16,7 @@ class TwoRepos(Base):
         self.ws = Workspace(("app", "lib"), files=FILES)
         self.addCleanup(self.ws.close)
         self.env = self.ws.env()
-        os.environ.update(GIT_CONFIG_GLOBAL=self.env["GIT_CONFIG_GLOBAL"])
+        use_git_env(self, self.env)
         self.app = self.ws.repos["app"]
         from janus import paths
         self.home = paths.state_home("default", self.env)
@@ -126,7 +125,7 @@ class ProviderFirst(TwoRepos):
         git(self.ws.env_git, self.lib_wt, "add", "-A")
         git(self.ws.env_git, self.lib_wt, "commit", "-qm", "lib says bye")
         self.shipped = git(self.ws.env_git, self.lib_wt, "rev-parse", "HEAD").strip()
-        card_out = self.prompt("committed")
+        self.prompt("committed")
         st = self.st()
         self.assertEqual(st["stage"], "awaiting_external")
         self.assertEqual(machine.current_gate(st), "release")                # issued at once

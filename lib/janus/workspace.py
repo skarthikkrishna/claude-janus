@@ -210,7 +210,7 @@ def detect(path, taken=(), *, network=True):
 # --- the draft --------------------------------------------------------------------
 
 def draft_path(home):
-    return home.local("register") / "draft.json"
+    return home.register_draft
 
 
 def start_registration(home, dirs, *, network=True):

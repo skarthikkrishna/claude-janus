@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from janus import MIN_PYTHON, __version__, cards, fetch, footprint, gitx, hostos, machine, \
+from janus import MIN_PYTHON, __version__, cards, checks, fetch, footprint, gitx, hostos, machine, \
     mainguard, meter, paths, profiles, provision, store, workspace
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,7 +79,7 @@ def heartbeats(environ, now=None):
     now = time.time() if now is None else now
     out = []
     for pd in plugin_data_dirs(environ):
-        hb = pd.path / "heartbeat"
+        hb = pd.heartbeats_dir
         if not hb.is_dir():
             continue
         for sdir in hb.iterdir():
@@ -95,7 +95,7 @@ def heartbeats(environ, now=None):
 def bound_sessions(environ):
     out = set()
     for pd in plugin_data_dirs(environ):
-        d = pd.path / "sessions"
+        d = pd.sessions_dir
         if d.is_dir():
             out |= {p.stem for p in d.glob("*.json")}
     return out
@@ -187,8 +187,8 @@ def _stdout(argv, timeout):
 def git_version(run=None):
     """(major, minor, patch) of the git on PATH, or None."""
     try:
-        text = (run or (lambda: _stdout(["git", "--version"], 10)))()
-    except OSError:
+        text = (run or gitx.version_text)()
+    except (OSError, gitx.GitError):
         return None
     m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
     return tuple(int(x or 0) for x in m.groups()) if m else None
@@ -258,7 +258,7 @@ def check_commit_hooks(environ):
             p = r.get("path")
             if not footprint.is_repo(p):
                 continue
-            wt_root = home.path / "wt"
+            wt_root = home.worktrees_dir
             for wt in sorted(wt_root.glob("*/%s" % r["id"])) if wt_root.is_dir() else ():
                 if not gitx.is_work_tree(wt):
                     continue
@@ -281,7 +281,7 @@ def session_modes(environ, now=None):
     bound = bound_sessions(environ)
     newest = {}
     for pd in plugin_data_dirs(environ):
-        hb = pd.path / "heartbeat"
+        hb = pd.heartbeats_dir
         for s in bound:
             d = hb / s
             for f in d.iterdir() if d.is_dir() else ():
@@ -403,7 +403,7 @@ def last_transcript(environ):
     """The transcript of the most recently metered bound session, or None."""
     best = None
     for pd in plugin_data_dirs(environ):
-        d = pd.path / "transcripts"
+        d = pd.transcripts_dir
         for f in (d.glob("*.txt") if d.is_dir() else ()):
             m = f.stat().st_mtime
             if best is None or m > best[0]:
@@ -451,10 +451,11 @@ def _version(text):
 def _state_docs(home):
     """(path, kind) of the schema-carrying documents of a state home."""
     out = [(home.workspace_json, "workspace"), (home.workspace_local_json, "workspace_local")]
-    for sub, name, kind in (("features", "feature.json", "feature"),
-                            ("knowledge", "checks.json", "checks")):
+    for top, doc, kind in ((home.features_dir, lambda n: home.feature(n).feature_json, "feature"),
+                           (home.knowledge_dir, lambda n: checks.approved_path(home, n), "checks")):
         try:
-            out += [(d / name, kind) for d in sorted((home.path / sub).iterdir()) if d.is_dir()]
+            out += [(doc(d.name), kind) for d in sorted(top.iterdir())
+                    if d.is_dir() and paths.NAME.match(d.name)]
         except OSError:
             continue
     return out
@@ -472,7 +473,7 @@ def check_state_schema(environ):
                 newer.append(str(e))
             except (store.StoreError, ValueError, OSError):
                 continue
-        for led in sorted((home.path / "features").glob("*/ledger.jsonl")):
+        for led in sorted(home.features_dir.glob("*/ledger.jsonl")):
             try:
                 codes = {r.get("code") for r in store.read_jsonl(led)}
             except (OSError, ValueError, store.StoreError):
@@ -490,7 +491,7 @@ def check_conductor(environ):
     effort than `conductor` (the drift recorded at its first Stop, 15)."""
     drift = []
     for home in workspaces(environ):
-        for led in sorted((home.path / "features").glob("*/ledger.jsonl")):
+        for led in sorted(home.features_dir.glob("*/ledger.jsonl")):
             try:
                 st = machine.feature_ledger(home, led.parent.name).view().state
             except Exception:
@@ -507,7 +508,7 @@ def check_errors(environ, now=None):
     now = time.time() if now is None else now
     recent = []
     for d in plugin_data_dirs(environ):
-        p = d.path / "errors.log"
+        p = d.errors_log
         try:
             if now - p.stat().st_mtime < 86400:
                 lines = [l for l in p.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -525,28 +526,22 @@ def run(environ=None, *, out=sys.stdout, rebaseline=False):
     try:
         root = paths.janus_root(environ)
     except paths.PathRefused as e:
-        checks = [("State home", (FAIL, str(e)))]
+        results = [("State home", (FAIL, str(e)))]
     else:
-        checks = [("WSL2 drives", check_wsl_drive(root))]
-        if checks[0][1][0] == OK:
-            checks.append(("Locking", check_locking(root)))
-    checks = [("Python", check_python()), ("Plugin", check_plugin(environ=environ)),
-              ("Heartbeats", check_heartbeats(environ)),
-              ("Answer timeout", check_answer_timeout(environ)),
-              ("Git", check_git(environ)),
-              ("Fetch", check_fetch(environ)),
-              ("Conductor", check_conductor(environ)),
-              ("State schema", check_state_schema(environ)),
-              ("Commit hooks", check_commit_hooks(environ)),
-              ("Permission mode", check_permission_mode(environ)),
-              ("Footprint", check_footprint(environ, rebaseline=rebaseline)),
-              ("Fixtures", check_fixtures()),
-              ("Transcript", check_transcript_schema(environ)),
-              ("Prices", check_prices(environ)),
-              ("Profiles", check_profiles(environ)),
-              ("Hook errors", check_errors(environ))] + checks
+        results = [("WSL2 drives", check_wsl_drive(root))]
+        if results[0][1][0] == OK:
+            results.append(("Locking", check_locking(root)))
+    rows = (("Heartbeats", check_heartbeats), ("Answer timeout", check_answer_timeout),
+            ("Git", check_git), ("Fetch", check_fetch), ("Conductor", check_conductor),
+            ("State schema", check_state_schema), ("Commit hooks", check_commit_hooks),
+            ("Permission mode", check_permission_mode), ("Transcript", check_transcript_schema),
+            ("Prices", check_prices), ("Profiles", check_profiles), ("Hook errors", check_errors))
+    results = [("Python", check_python()), ("Plugin", check_plugin(environ=environ))] + \
+        [(name, fn(environ)) for name, fn in rows[:8]] + \
+        [("Footprint", check_footprint(environ, rebaseline=rebaseline)), ("Fixtures", check_fixtures())] + \
+        [(name, fn(environ)) for name, fn in rows[8:]] + results
     worst = OK
-    for name, (status, text) in checks:
+    for name, (status, text) in results:
         out.write("%-4s  %-15s %s\n" % (status, name, text))
         if status == FAIL or (status == WARN and worst == OK):
             worst = status

@@ -149,7 +149,7 @@ def count_denial(environ, lease, payload, rule):
         return False
     home = session.home_of(lease, environ)
     sid = paths.check_session(payload["session_id"])
-    n = store.count_in_turn(home.local("denials") / (sid + ".json"), payload.get("prompt_id"),
+    n = store.count_in_turn(home.denials_file(sid), payload.get("prompt_id"),
                             rule)
     if n < DENIALS_TO_PARK:
         return False

@@ -189,8 +189,7 @@ def violations(before, after, *, branch_pattern, remote_name, default_branch, in
 # --- the doctor's baseline ------------------------------------------------------------
 
 def baseline_path(home, repo):
-    from janus import paths
-    return home.local("footprint") / ("%s.json" % paths.check_name("repo", repo))
+    return home.footprint_baseline(repo)
 
 
 def record(home, repo, checkout, *, deadline=None):

@@ -33,7 +33,7 @@ SECOND_TIME = {"outside_ownership", "test_edited"}  # verdicts that get the one 
 
 
 def baseline_path(home, tok):
-    return home.local("baselines") / (tok + ".json")
+    return home.release_baseline(tok)
 
 
 def repo_context(home, state):
@@ -148,11 +148,18 @@ def spend(home, payload, role, state, tok):
     return dict(u, usd=m["usd"], over_step=m["over_step"])
 
 
+def _blocks_spent(seen, tok, payload):
+    """How many of the stop's one retry-block this order has used: a recorded block, a
+    stop the platform says follows a block, or an agent that handed back (live P5-09:
+    a handed-back agent cannot be continued)."""
+    return len(_mine(seen, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
+        or (1 if handed_back(payload) else 0)
+
+
 def run(environ, home, L, tok, payload):
     """Run (or resume) the pipeline for `tok`. Returns a Decision for SubagentStop."""
     st, seen = L.view().state, L.events()
-    blocks = len(_mine(seen, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
-        or (1 if handed_back(payload) else 0)  # live P5-09: a handed-back agent cannot continue
+    blocks = _blocks_spent(seen, tok, payload)
 
     def block_or(step, text, give_up):
         if blocks >= 1:
@@ -433,8 +440,7 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
 def role_run(environ, home, L, tok, payload, role):
     """Spend, status, ingest, advance for a planner, reviewer, judge or cartographer."""
     st, seen = L.view().state, L.events()
-    blocks = len(_mine(seen, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
-        or (1 if handed_back(payload) else 0)  # live P5-09: a handed-back agent cannot continue
+    blocks = _blocks_spent(seen, tok, payload)
     draft = orders.draft_dir(home, tok)
 
     def finish(status, data=None):
@@ -509,7 +515,7 @@ def role_run(environ, home, L, tok, payload, role):
                     "by": by}))
         if kind == "converge":  # 4.10: what remains becomes delta tasks through the planner
             try:
-                found = json.loads((home.feature(st["slug"]).dir / "findings.json").read_text())
+                found = json.loads(home.feature(st["slug"]).findings.read_text())
             except (OSError, ValueError):
                 found = []
             out["remaining"] = len(found)
