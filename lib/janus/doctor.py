@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from janus import MIN_PYTHON, __version__, cards, checks, fetch, footprint, gitx, hostos, machine, \
-    mainguard, meter, paths, profiles, provision, store, workspace
+    ledger, mainguard, meter, paths, profiles, provision, store, workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, WARN, FAIL = "ok", "warn", "fail"
@@ -342,7 +342,7 @@ def check_footprint(environ, *, rebaseline=False, budget_s=FOOTPRINT_BUDGET_S):
             except footprint.TimeUp:
                 slow.append(name)
                 continue
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - fail-safe: one repo's failure is reported, the rest still checked
                 bad.append("%s: inventory failed: %s" % (name, e))
                 continue
             v = footprint.violations(base, now, branch_pattern=workspace.branch_pattern(r), remote_name=r.get("remote_name") or "",
@@ -494,7 +494,7 @@ def check_conductor(environ):
         for led in sorted(home.features_dir.glob("*/ledger.jsonl")):
             try:
                 st = machine.feature_ledger(home, led.parent.name).view().state
-            except Exception:
+            except (ledger.LedgerCorrupt, store.StoreError, OSError, ValueError):
                 continue
             if st.get("conductor_drift") and st.get("stage") not in machine.TERMINAL:
                 drift.append("%s/%s: %s" % (home.path.name, led.parent.name, st["conductor_drift"]))

@@ -303,6 +303,6 @@ def _refuse(L, tok, why):
         return evs
     try:
         L.transact(refused)
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: recording a refusal must not hide the refusal itself
         pass
     return Decision.deny("janus: order %s refused: %s. %s" % (tok, why, STOP))

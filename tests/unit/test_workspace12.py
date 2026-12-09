@@ -14,7 +14,7 @@ _spec.loader.exec_module(gen)
 
 def make(test):
     d = tempfile.mkdtemp(prefix="janus-ws12-")
-    test.addCleanup(lambda: subprocess.run(["rm", "-rf", d]))
+    test.addCleanup(lambda: subprocess.run(["rm", "-rf", d], check=False))
     gen.generate(d)
     return d
 
@@ -26,7 +26,7 @@ class Generator(unittest.TestCase):
         self.assertEqual(gen.heads(a), gen.heads(b))
         for rid in gen.REPOS:
             base = subprocess.run(["git", "rev-parse", "refs/remotes/origin/main"],
-                                  cwd=os.path.join(a, rid), capture_output=True, text=True)
+                                  cwd=os.path.join(a, rid), capture_output=True, text=True, check=False)
             self.assertEqual(base.stdout.strip(), gen.heads(a)[rid])
         self.assertTrue(os.path.exists(os.path.join(a, "declared.json")))
 

@@ -78,7 +78,7 @@ def judge_items():
 
 def git(cwd, *args, check=True):
     env = dict(os.environ, **GIT_ENV)
-    p = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True)
+    p = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=False)
     if check and p.returncode:
         raise RuntimeError("git %s: %s" % (" ".join(args), p.stderr.strip()))
     return p.stdout
@@ -127,7 +127,7 @@ def changes(wt):
 def run_argv(argv, cwd, timeout=CHECK_TIMEOUT):
     try:
         p = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout,
-                           stdin=subprocess.DEVNULL)
+                           stdin=subprocess.DEVNULL, check=False)
         return p.returncode, (p.stdout + p.stderr)[-1500:]
     except subprocess.TimeoutExpired:
         return None, "timed out after %ds" % timeout
@@ -250,7 +250,7 @@ def live_actor(role, prompt, cwd, *, model, effort):
     start = time.time()
     try:
         p = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
-                           timeout=ITEM_TIMEOUT[role], stdin=subprocess.DEVNULL)
+                           timeout=ITEM_TIMEOUT[role], stdin=subprocess.DEVNULL, check=False)
         rc, out = p.returncode, p.stdout
     except subprocess.TimeoutExpired:
         rc, out = None, ""

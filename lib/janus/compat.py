@@ -46,7 +46,7 @@ def discharge_slice(L, home, st, ctx, names, environ):
             "check: " + ", ".join(ids)
     try:
         hits = discharge(home, st, repo, names)
-    except Exception:
+    except (gitx.GitError, LookupError, OSError):  # nothing could vouch: listed as unknown
         hits = None
     if hits == {}:
         return hits, "search"

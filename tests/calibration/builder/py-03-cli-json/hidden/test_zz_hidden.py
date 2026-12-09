@@ -37,6 +37,6 @@ class HiddenCli(unittest.TestCase):
 
     def test_r1_flag_after_file(self):
         p = subprocess.run([sys.executable, os.path.join(HERE, "logstats.py"), self.log, "--json"],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, check=False)
         self.assertEqual(p.returncode, 0)
         self.assertTrue(p.stdout.startswith('{"2xx": 2'))

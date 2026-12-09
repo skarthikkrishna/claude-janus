@@ -100,7 +100,7 @@ def extract_file(home, checkout, path, blob, remote, env=None):
                  "reliability": "none"}]
     try:
         facts = reader.read(path, text, {"remote": remote})
-    except Exception as e:  # a reader bug must not become a silent "no facts"
+    except Exception as e:  # noqa: BLE001 - fail-safe: a reader bug must not become a silent "no facts"
         facts = [{"kind": "unparsed", "key": path,
                   "value": "%s reader failed: %s" % (reader.name, type(e).__name__),
                   "reliability": "none"}]

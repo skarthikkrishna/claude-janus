@@ -26,7 +26,7 @@ ARGS = {"grant": "g1", "scope": "f1.s1", "judge": True, "converge": "t00.r3",
 class SliceScript(unittest.TestCase):
     def run_js(self, replies, args=ARGS):
         p = subprocess.run(["node", "-e", HARNESS, SCRIPT, json.dumps(replies), json.dumps(args)],
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)
 

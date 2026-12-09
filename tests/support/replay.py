@@ -40,7 +40,7 @@ def git_env(base):
 
 def git(env, cwd, *args, check=True):
     r = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True,
-                       timeout=60, stdin=subprocess.DEVNULL)
+                       timeout=60, stdin=subprocess.DEVNULL, check=False)
     if check and r.returncode:
         raise RuntimeError("git %s: %s" % (" ".join(args), r.stderr.strip()))
     return r.stdout
@@ -398,7 +398,7 @@ class Replay:
                 raise AssertionError("built payload drifted from fixtures: %s" % drift)
         r = subprocess.run(["sh", str(SHIM), payload["hook_event_name"]], input=json.dumps(payload),
                            env=self.env, capture_output=True, text=True, timeout=400,
-                           cwd=payload.get("cwd") if os.path.isdir(payload.get("cwd", "")) else None)
+                           cwd=payload.get("cwd") if os.path.isdir(payload.get("cwd", "")) else None, check=False)
         out = Outcome(payload["hook_event_name"], r.returncode, r.stdout, r.stderr)
         self.log.append((payload, out))
         return out
@@ -470,7 +470,7 @@ class FakeActor:
         def effect(ti):
             r = subprocess.run(["sh", "-c", ti["command"]], cwd=self.shell_cwd,
                                env=self.replay.ws.env_git, capture_output=True, text=True,
-                               timeout=120, stdin=subprocess.DEVNULL)
+                               timeout=120, stdin=subprocess.DEVNULL, check=False)
             return {"stdout": r.stdout, "stderr": r.stderr, "interrupted": False,
                     "isImage": False, "noOutputExpected": False}
         return self._tool("Bash", {"command": command, "description": description}, effect)

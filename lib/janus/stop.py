@@ -143,7 +143,7 @@ def spend(home, payload, role, state, tok):
         m = meter.ingest(home, None if u["unreadable"] else payload.get("agent_transcript_path"),
                          role=role, feature=state.get("slug"), session=payload.get("session_id"),
                          agent=payload.get("agent_id") or tok)
-    except Exception as e:  # the stop pipeline goes on; the tokens are on the ledger
+    except Exception as e:  # noqa: BLE001 - fail-safe: the stop pipeline goes on; the tokens are on the ledger
         return dict(u, usd=None, meter_error=str(e)[:200])
     return dict(u, usd=m["usd"], over_step=m["over_step"])
 
@@ -340,7 +340,7 @@ def hygiene_scan(home, L, st, tok, ctx, tree):
         paths = gitx.run(["ls-files", "--cached", "--others", "--exclude-standard"],
                          ctx["worktree"]).splitlines()
         found = hygiene.scan(ctx["worktree"], paths, added)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - fail-safe: a scan that cannot run is reported, never a pass or a stop
         found = {"duplicates": [], "unused": [], "skipped": "the scan failed (%s)" % type(e).__name__}
     L.transact(lambda s: ledger.event("hygiene_checked", dict(found, token=tok, tree=tree)))
     return found
@@ -364,7 +364,7 @@ def obligation_check(home, L, st, tok, ctx, base_tree, diff, tree):
     it goes beyond what was acknowledged, else None."""
     try:
         beyond, inside = compat.arm(home, st, ctx, base_tree, [p for _, p in diff])
-    except Exception as e:  # fail closed: a check that could not run is not a pass
+    except Exception as e:  # noqa: BLE001 - fail-safe: fail closed: a check that could not run is not a pass
         beyond, inside = {"(surface check failed)": [type(e).__name__]}, {}
     L.transact(lambda s: ledger.event("obligation_checked", {
         "token": tok, "repo": ctx["repo"], "tree": tree, "beyond": beyond, "inside": inside}))
@@ -493,7 +493,7 @@ def role_run(environ, home, L, tok, payload, role):
             try:  # 14: predicted obligations, for the plan card
                 out["obligations"] = compat.predict(home, st, tasks_mod.rows(home, st),
                                                     out["slice_repo"])
-            except Exception as e:  # unknown is listed, never silently nothing
+            except Exception as e:  # noqa: BLE001 - fail-safe: unknown is listed, never silently nothing
                 out["obligations"] = [{"task": None, "repo": st.get("repo"), "files": [],
                                        "fanout": "unknown", "consumers": [],
                                        "error": "compatibility could not be predicted: %s"
@@ -508,7 +508,7 @@ def role_run(environ, home, L, tok, payload, role):
                 try:
                     hits, by = compat.discharge_slice(L, home, st, repo_context(home, st), names,
                                                       environ)
-                except Exception:
+                except Exception:  # noqa: BLE001 - fail-safe: an undischarged obligation is listed as unknown
                     hits, by = None, "search"
                 L.transact(lambda s: ledger.event("obligations_discharged", {
                     "repo": st["repo"], "slice": st.get("slice"), "names": names, "hits": hits,

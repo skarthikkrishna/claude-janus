@@ -160,7 +160,7 @@ def prep(environ, home, L, remaining=None):
         if spec is not None and spec.enabled and cap > 0.5:
             try:
                 fetch.wait(home, home.path.name, [spec], cap=cap, environ=environ)
-            except Exception:  # the wait only feeds a note; it never parks
+            except Exception:  # noqa: BLE001 - fail-safe: the wait only feeds a note; it never parks
                 pass
     path = message_path(home, st)
     text = _read(path)
@@ -247,7 +247,7 @@ def eval_text(home, st):
             "uncalibrated": _uncalibrated(home, st),
             "weak_tests": (st.get("evaluated") or {}).get("weak_tests") or [],
             "cleaned": bool(st.get("cleaned")) or not gitx.is_work_tree(wt)})
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: the eval card is a report; its absence must not fail the commit
         return ""
 
 
@@ -628,7 +628,7 @@ def detect(environ, lease, sid):
             return "commit %s holds the evaluated tree; %s is done" % (tip[:12], st["slug"])
         L.transact(lambda s: machine.commit_detected(s, repo=c["repo"], commit=tip, tree=tree, by=by))
         return "commit %s is not the evaluated tree; the checks re-run on it" % tip[:12]
-    except Exception:  # detection must never break the operator's prompt
+    except Exception:  # noqa: BLE001 - fail-safe: detection must never break the operator's prompt
         return None
 
 
@@ -836,10 +836,7 @@ def release_check(environ, lease, sid):
         return None
     if st.get("stage") != "awaiting_external" or st.get("park") or not st.get("awaiting"):
         return None
-    try:
-        fetch.start_all(home, lease.get("workspace"), [st["repo"]], environ=environ)
-    except Exception:
-        pass
+    fetch.start_all(home, lease.get("workspace"), [st["repo"]], environ=environ)  # never raises
     try:
         c = stop.repo_context(home, st)
         base = gitx.rev(c["checkout"], workspace.base_ref(workspace.need(home, st["repo"])))

@@ -156,7 +156,7 @@ def _plan_detail(environ, home, state):
     for repo in dict.fromkeys(r for r in span if r and r not in (state.get("bases") or {})):
         try:
             branch, _ = provision.in_place_eligible(home, repo)
-        except Exception:
+        except (provision.ProvisionError, gitx.GitError, OSError):
             branch = None
         if branch:
             where.append({"repo": repo, "branch": branch,
@@ -167,7 +167,7 @@ def _plan_detail(environ, home, state):
     roles = {"builder": n, **({"judge": n} if machine.preset(state).get("judge") else {})}
     try:  # 15: this slice's agents at what each role has cost here so far
         cost = meter.projected(roles, meter.role_means(home), conductor=conductor.share(home, n))
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: a projection must never withhold the plan card
         cost = None
     return {"path": str(fdir / "design.md"), "tasks": len(tasks), "size": state.get("size"),
             "projected": cost,
@@ -195,7 +195,7 @@ def _keep_approved(environ, home, lease, state, option, answers):
 def _slice_detail(environ, home, state):
     try:
         branch, _ = provision.branch_for(home, state["repo"], state["slug"])
-    except Exception:
+    except provision.ProvisionError:
         branch = "?"
     done = [t for t in (state.get("tasks_done") or [])]
     key = "%s/%s" % (state.get("repo"), state.get("slice"))

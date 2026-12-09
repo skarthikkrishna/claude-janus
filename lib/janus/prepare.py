@@ -127,8 +127,8 @@ def _prepare(environ, home, L, st, lease):
             if not knowledge.card_path(home, repo_id, "commands").exists():
                 knowledge.derive(home, repo_id, provision.checkout_of(home, repo_id),
                                  after["bases"][repo_id]["commit"])
-        except Exception:
-            pass  # cards are hints; a failure here must not stop the preparation
+        except Exception:  # noqa: BLE001 - fail-safe: cards are hints; a failure here must not stop the preparation
+            pass
         branch, _ = provision.branch_for(home, repo_id, after["slug"])
         b = after["bases"].get(repo_id, {})
         if provision.in_place(after):

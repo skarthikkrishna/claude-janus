@@ -24,18 +24,18 @@ sys.path.insert(0, os.path.join(PLUGIN, "lib"))
 
 
 def sh(*a):
-    return subprocess.run(a, capture_output=True, text=True).stdout
+    return subprocess.run(a, capture_output=True, text=True, check=False).stdout
 
 
 def keys(target, *k):
-    subprocess.run(["tmux", "send-keys", "-t", target, *k])
+    subprocess.run(["tmux", "send-keys", "-t", target, *k], check=False)
 
 
 def type_line(target, text):
     if "Enter to select" in screen(target):  # a card is up: an Enter would answer it (seen live)
         return
     keys(target, "C-u")
-    subprocess.run(["tmux", "send-keys", "-t", target, "-l", text])
+    subprocess.run(["tmux", "send-keys", "-t", target, "-l", text], check=False)
     time.sleep(0.5)
     keys(target, "Enter")
     for i in range(4):  # an Enter that lands while the UI redraws is lost: check and resend
@@ -50,7 +50,7 @@ def type_line(target, text):
             keys(target, "Escape")
             time.sleep(1)
             keys(target, "C-u")
-            subprocess.run(["tmux", "send-keys", "-t", target, "-l", text])
+            subprocess.run(["tmux", "send-keys", "-t", target, "-l", text], check=False)
             time.sleep(1)
             keys(target, "Enter")
 
@@ -180,7 +180,7 @@ def main():
                                     "TERM=xterm-256color", "JANUS_HOME=" + os.environ["JANUS_HOME"],
                                     "GIT_CONFIG_GLOBAL=" + os.path.join(root, "gitconfig"), "GIT_CONFIG_NOSYSTEM=1",
                                     "claude", "--plugin-dir", PLUGIN, "--model", "haiku",
-                                    "--setting-sources", "project", "--strict-mcp-config"])
+                                    "--setting-sources", "project", "--strict-mcp-config"], check=False)
                     time.sleep(8)
                     target = "%s:1" % ("janus-%s" % a.name)
                     keys(target, "Down", "Enter")  # trust the folder

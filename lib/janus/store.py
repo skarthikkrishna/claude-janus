@@ -59,7 +59,7 @@ def write_bytes(path, data, *, durable=True):
             hostos.atomic_replace(tmp, path)
         else:
             os.replace(tmp, path)
-    except BaseException:
+    except BaseException:  # noqa: BLE001 - fail-safe: remove the temp file, then re-raise
         try:
             os.unlink(tmp)
         except FileNotFoundError:

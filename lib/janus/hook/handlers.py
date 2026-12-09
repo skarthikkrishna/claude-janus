@@ -58,7 +58,7 @@ def user_prompt_submit(payload, ctx):
             home = session.home_of(b.lease, ctx.environ)
             if home.workspace_json.exists():
                 conductor.profile(home)
-        except Exception:
+        except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
             _logged(ctx)
     context = "janus: %s. janus next: %s" % (b.message, nxt)
     if b.state and b.lease.get("state") == "active":
@@ -126,7 +126,7 @@ def _in_place_editing(ctx, lease):
     try:
         home = session.home_of(lease, ctx.environ)
         return inplace.editing_note(home, machine.feature_ledger(home, lease["feature"]).view().state)
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
         return _logged(ctx)
 
 
@@ -139,7 +139,7 @@ def _workflow_may_have_ended(ctx, lease, sid):
     try:
         L.transact(lambda s: [ledger.event("workflow_finished", {"grant": s.get("workflow")})]
                    if s.get("workflow") and not machine.live_orders(s) else None)
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
         _logged(ctx)
 
 
@@ -152,7 +152,7 @@ def _rotation(ctx, lease, payload):
     try:
         kind, text = conductor.rotation(home, payload.get("transcript_path"),
                                         compacted=mark.exists())
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
         return _logged(ctx)
     if mark.exists():  # said once
         mark.unlink()
@@ -164,7 +164,7 @@ def _rotation(ctx, lease, payload):
                        if s.get("rotation_required") != sid else None)
             # 15, 16.1: the lease moves to the next session that types /janus, with no card
             session.write_lease(ctx.plugin_data, sid, **dict(lease, transferable=True))
-        except Exception:
+        except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
             _logged(ctx)
     return text or None
 
@@ -258,13 +258,13 @@ def main_stop(payload, ctx):
     try:  # for the doctor's transcript-schema check (machine-local)
         store.write_text(ctx.plugin_data.transcript_note(payload["session_id"]),
                           payload["transcript_path"], durable=False)
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
         _logged(ctx)
     status = _drift_once(ctx, home, lease, payload)
     try:
         meter.ingest(home, payload.get("transcript_path"), role="main", feature=lease["feature"],
                      session=payload.get("session_id"))
-    except Exception:  # metering never blocks the operator's session; doctor reports a broken meter
+    except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
         _logged(ctx)
     cont = _continue(ctx, home, lease, payload)
     if cont:
@@ -283,7 +283,7 @@ def _continue(ctx, home, lease, payload):
     for the operator", not "wait for an agent"), at most five times per prompt."""
     try:
         act = intake.next_for(ctx.environ, lease)
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
         return _logged(ctx)
     if act.who != "main" or lease.get("state") != "active":
         return None
@@ -291,7 +291,7 @@ def _continue(ctx, home, lease, payload):
         st = machine.feature_ledger(home, lease["feature"]).view().state
         if st.get("rotation_required") in (True, payload.get("session_id")):
             return None
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
         return _logged(ctx)
     path = ctx.plugin_data.continue_file(payload["session_id"])
     if store.count_in_turn(path, payload.get("prompt_id"), "continue", cap=MAX_CONTINUES) is None:
@@ -308,7 +308,7 @@ def _drift_once(ctx, home, lease, payload):
     try:
         text = conductor.drift(home, payload.get("transcript_path"),
                                (payload.get("effort") or {}).get("level"))
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
         return _logged(ctx)
     if conductor.last_row(payload.get("transcript_path")) is None:
         return None  # no assistant row yet: the first Stop with one decides
@@ -320,7 +320,7 @@ def _drift_once(ctx, home, lease, payload):
             L.transact(lambda s: ledger.event("value_set", {"field": "conductor_drift",
                                                             "value": None})
                        if s.get("conductor_drift") else None)
-        except Exception:
+        except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
             _logged(ctx)
         return None
 
@@ -332,7 +332,7 @@ def _drift_once(ctx, home, lease, payload):
         return evs
     try:
         L.transact(guard)
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
         _logged(ctx)
     return "janus: this session differs from the conductor: %s" % text
 

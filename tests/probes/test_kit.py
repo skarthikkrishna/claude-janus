@@ -19,7 +19,7 @@ def run_dump(event, payload, out=None, home=None):
     if out:
         env["PROBE_OUT"] = str(out)
     return subprocess.run([sys.executable, str(DUMP), event], input=json.dumps(payload),
-                          capture_output=True, text=True, timeout=30, env=env)
+                          capture_output=True, text=True, timeout=30, env=env, check=False)
 
 
 class DumpHookTest(unittest.TestCase):
@@ -36,7 +36,7 @@ class DumpHookTest(unittest.TestCase):
 
     def test_env_view_from_bash(self):
         r = subprocess.run([sys.executable, str(DUMP), "--env"], capture_output=True,
-                           text=True, timeout=30)
+                           text=True, timeout=30, check=False)
         self.assertIn("PATH", json.loads(r.stdout)["env_present"])
 
     def test_records_payload_and_meta(self):

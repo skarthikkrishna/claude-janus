@@ -25,6 +25,8 @@ import stat
 import time
 from pathlib import Path
 
+from janus import gitx, store, workspace
+
 GIT_PATHS = ("config", "info/exclude", "hooks", "FETCH_HEAD", "HEAD", "worktrees")
 REGISTER_BUDGET_S = 6.0  # inside PostToolUse's 15 s hook (7.1)
 
@@ -98,7 +100,6 @@ def _file_or_none(p):
 
 
 def _janus_git(cwd, *args):
-    from janus import gitx
     return gitx.run(list(args), cwd)
 
 
@@ -108,7 +109,7 @@ def is_repo(path, git=None):
     try:
         return bool(path) and os.path.isdir(path) and \
             git(Path(path), "rev-parse", "--is-inside-work-tree").strip() == "true"
-    except Exception:
+    except (OSError, ValueError, gitx.GitError):
         return False
 
 
@@ -194,10 +195,9 @@ def baseline_path(home, repo):
 
 def record(home, repo, checkout, *, deadline=None):
     """Write the compact baseline for one main checkout. Returns True if written."""
-    from janus import store
     try:
         inv = inventory(checkout, exact=False, deadline=deadline)
-    except Exception:  # TimeUp, a git or OS error: no baseline, and the doctor says so
+    except Exception:  # noqa: BLE001 - fail-safe: TimeUp, a git or OS error: no baseline, and the doctor says so
         return False
     store.write_text(baseline_path(home, repo), json.dumps(inv, sort_keys=True))
     return True
@@ -207,7 +207,6 @@ def record_registered(home, *, budget_s=REGISTER_BUDGET_S):
     """At registration, before janus first touches a repo (spec 18): the baseline of
     every registered main checkout that has none. A repo the time box cannot cover
     gets none, and the doctor says so."""
-    from janus import workspace
     deadline = time.monotonic() + budget_s
     local = workspace.repo_paths(home)
     done = []

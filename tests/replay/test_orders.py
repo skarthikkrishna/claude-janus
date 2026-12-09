@@ -93,7 +93,7 @@ class ReleaseTest(Base):
     def test_cli_through_the_shell_prints_the_released_order(self):
         self.assertFalse(self.order().denied)
         r = subprocess.run([str(ROOT / "bin" / "janus"), "order", TOK], env=self.env,
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(r.stdout.startswith("ROLE builder"))
 

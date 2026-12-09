@@ -97,7 +97,7 @@ def run(event, raw, environ):
     fn = HANDLERS.get(event) or handlers.DEFAULT.get(event)
     try:
         result = render(event, fn(payload, ctx) if fn else Decision())
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail-safe: fail closed (7.3); the trace goes to errors.log
         log_error(environ, event, traceback.format_exc())
         d = failure(event, "internal error in the %s hook" % event)
         if event in ("Stop", "SubagentStop") and payload.get("stop_hook_active"):

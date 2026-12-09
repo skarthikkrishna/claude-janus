@@ -73,7 +73,7 @@ def handle(environ, lease, payload):
             L.transact(lambda s: machine.stop_grant(s))
         except machine.Refused as e:
             return show("janus: stop: %s" % e)
-        except Exception as e:  # fail safe: say plainly that nothing was parked
+        except Exception as e:  # noqa: BLE001 - fail-safe: say plainly that nothing was parked
             return show("janus: stop was NOT applied (%s); type stop again." % type(e).__name__)
         return show("janus: stopped; the feature is parked (operator_stop). Resume it on its card.")
     if verb == "approve":

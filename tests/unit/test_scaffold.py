@@ -24,6 +24,7 @@ class ScaffoldTest(unittest.TestCase):
             [str(ROOT / "bin" / "janus"), "--version"],
             capture_output=True, text=True, timeout=30,
             env={**os.environ, "PYTHON": sys.executable},
+            check=False,
         )
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(out.stdout.strip(), "janus " + janus.__version__)
@@ -35,6 +36,7 @@ class ScaffoldTest(unittest.TestCase):
             out = subprocess.run(
                 [str(link), "--version"], capture_output=True, text=True, timeout=30,
                 env={**os.environ, "PYTHON": sys.executable},
+                check=False,
             )
             self.assertEqual(out.returncode, 0, out.stderr)
 
@@ -64,6 +66,7 @@ class ScaffoldTest(unittest.TestCase):
             out = subprocess.run(
                 ["sh", str(ROOT / "tests" / "run.sh")], capture_output=True, text=True,
                 timeout=30, env={**os.environ, "PYTHON": str(fake)},
+                check=False,
             )
             self.assertEqual(out.returncode, 2)
             self.assertIn("3.11", out.stderr)

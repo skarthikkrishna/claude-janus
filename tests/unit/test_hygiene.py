@@ -216,7 +216,7 @@ def outside(owner, pattern):
         with open(p, encoding="utf-8") as f:
             for i, line in enumerate(f, 1):
                 if rx.search(line.split("#")[0]):
-                    hits.append("%s:%d: %s" % (rel(p), i, line.strip()))
+                    hits.append("%s:%d: %s" % (rel(p), i, line.rstrip()))
     return hits
 
 
@@ -228,6 +228,12 @@ class Owners(unittest.TestCase):
 
     def test_transcripts_only_in_transcript(self):
         self.assertEqual(outside("transcript.py", r'"assistant"|isSidechain|stop_reason'), [])
+
+    def test_every_broad_except_says_why_it_is_a_fail_safe(self):
+        """`except Exception` hides bugs unless it is a deliberate fail-safe; each one
+        says so, with its reason, on the line itself."""
+        self.assertEqual([h for h in outside("", r"except (Exception|BaseException)\b|except\s*:")
+                          if "noqa: BLE001 - fail-safe:" not in h], [])
 
     def test_git_processes_only_in_gitx(self):
         self.assertEqual(outside("gitx.py", r'\["git"|\("git"|"git",'), [])

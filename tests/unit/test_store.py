@@ -132,7 +132,7 @@ class HostosTest(Tmp):
         env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
         with hostos.lock(lockp):
             out = subprocess.run([sys.executable, "-c", code, str(lockp)], env=env,
-                                 capture_output=True, text=True, timeout=30)
+                                 capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(out.stdout.strip(), "busy", out.stderr)
         with self.assertRaises(hostos.LockBusy):
             with hostos.lock(lockp):

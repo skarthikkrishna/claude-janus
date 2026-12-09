@@ -153,7 +153,7 @@ class ShimTest(Tmp):
         e = {**self.env, "CLAUDE_PLUGIN_ROOT": str(ROOT), "JANUS_PYTHON": "/nonexistent-python",
              **env}
         return subprocess.run(["sh", str(SHIM), event], input=payload, env=e,
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, text=True, timeout=30, check=False)
 
     def test_unbound_session_exits_without_python(self):
         p = json.dumps({"session_id": "s1", "tool_name": "Read",
@@ -204,7 +204,7 @@ class ShimTest(Tmp):
         for _ in range(40):
             t = time.perf_counter()
             subprocess.run(["sh", str(SHIM), "PreToolUse"], input=payload, env=e,
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=30, check=False)
             times.append((time.perf_counter() - t) * 1000)
         med = statistics.median(times)
         sys.stderr.write("\n[shim exit-path median %.1f ms over %d runs] " % (med, len(times)))

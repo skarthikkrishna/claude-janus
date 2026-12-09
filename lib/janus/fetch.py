@@ -120,7 +120,7 @@ def scope_repos(home, state):
     try:
         facts = graph.all_facts(home, list(graph.read_index(home)))
         return own + graph.neighbours(facts, own)
-    except Exception:
+    except (OSError, ValueError, KeyError):  # unreadable facts: the feature's own repos only
         return own
 
 
@@ -183,7 +183,7 @@ def start_all(home, workspace, repo_ids, *, environ=None):
         for rid in repo_ids:
             if rid in specs:
                 start(home, workspace, specs[rid], environ=environ)
-    except Exception:  # a fetch must never break the hook that asked for it
+    except Exception:  # noqa: BLE001 - fail-safe: a fetch must never break the hook that asked for it
         pass
 
 

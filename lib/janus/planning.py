@@ -12,7 +12,7 @@ released order in this feature can run them.
 import re
 
 from janus import checks, compiler, fences, gitx, graph, machine, provision, pushback, session, \
-    tokens, workspace
+    store, tokens, workspace
 from janus.drafts import SPEC_CAPS
 from janus.hook.decision import Decision
 
@@ -193,7 +193,7 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
         wt = None
         try:
             wt = provision.workdir(home, state)
-        except Exception:
+        except (provision.ProvisionError, KeyError):
             pass
         done = ", ".join(state.get("tasks_done") or []) or "none"
         do = ("Converge slice %d: compare what was built (the work tree %s, against its base) with the "
@@ -258,7 +258,7 @@ def _check_ids(home):
     for r in workspace.read(home).get("repos", []):
         try:
             ids = [c["id"] for c in checks.runnable(home, r["id"])]
-        except Exception:
+        except (store.StoreError, OSError, ValueError):
             ids = []
         parts.append("in repo %s: %s" % (r["id"], ", ".join('"%s"' % i for i in ids) or "none"))
     return ("A task's `checks` lists approved check ids of its slice's repo, by id alone, never "

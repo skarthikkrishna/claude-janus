@@ -63,10 +63,10 @@ class RefusalTest(Base):
         self.setup_feature()
         self.age_heartbeats(cli.HOOK_SILENCE_S + 60)
         r = subprocess.run([str(ROOT / "bin" / "janus"), "status"], env=self.env,
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(r.returncode, 3, r.stderr)
         r = subprocess.run([str(ROOT / "bin" / "janus"), "doctor"], env=self.env,
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=30, check=False)
         self.assertIn(r.returncode, (0, 1), r.stderr)
 
 

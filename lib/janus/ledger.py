@@ -205,7 +205,7 @@ class Ledger:
         for fn in list(_OBSERVERS) if out else ():
             try:
                 fn(self, out)
-            except Exception:  # an observer must never break the transaction it watches
+            except Exception:  # noqa: BLE001 - fail-safe: an observer must never break the transaction it watches
                 pass
         return out
 
