@@ -9,7 +9,7 @@ class TaskBaseTree(unittest.TestCase):
     task was approved on becomes the next task's judge base."""
 
     def test_finished_task_tree_is_next_base(self):
-        s = machine.initial()
+        s = machine.FOLD.initial()
         s = machine.apply(s, event("task_started", {"id": "t01", "slice": 1}))
         s["evaluated"] = {"tree": "aaa", "base_tree": "base"}
         s["repo"] = "app"
@@ -20,7 +20,7 @@ class TaskBaseTree(unittest.TestCase):
         self.assertEqual(s["task_base_tree"]["tree"], "aaa")
 
     def test_finish_without_evaluation_keeps_base(self):
-        s = machine.initial()
+        s = machine.FOLD.initial()
         s["task_base_tree"] = {"repo": "app", "tree": "aaa"}
         s = machine.apply(s, event("task_finished", {"id": "t02"}))
         self.assertEqual(s["task_base_tree"]["tree"], "aaa")
@@ -31,7 +31,7 @@ class Reopens(unittest.TestCase):
 
     def test_reopened_path_unlocked_for_its_task_only(self):
         from janus import stop
-        s = machine.initial()
+        s = machine.FOLD.initial()
         s = machine.apply(s, event("plan_recorded", {"plan": {"1": ["t01", "t02", "t03"]},
                                                      "reopens": {"t02": ["tests/test_k.py"]}}))
         s["test_lock"] = {"app": {"tests/test_k.py": {"task": "t01"}}}
@@ -40,7 +40,7 @@ class Reopens(unittest.TestCase):
 
     def test_an_unlock_on_a_park_card_holds_for_its_task_only(self):
         from janus import stop
-        s = machine.initial()
+        s = machine.FOLD.initial()
         s["test_lock"] = {"app": {"tests/test_k.py": {"task": "t01"}}}
         s = machine.apply(s, event("tests_unlocked", {"repo": "app", "task": "t02",
                                                       "paths": ["tests/test_k.py"]}))
@@ -84,7 +84,7 @@ class JudgeRulings(unittest.TestCase):
 
     def test_pack_carries_active_rulings(self):
         from janus import judge
-        s = machine.initial()
+        s = machine.FOLD.initial()
         s["rulings"] = [{"topic": "scope", "answer": "old", "superseded_by": "d2"},
                         {"topic": "scope", "answer": "defer four functions"},
                         {"topic": "x", "answer": "gone", "undone": True}]
@@ -135,7 +135,7 @@ class AcceptOverride(unittest.TestCase):
     """Live P6-07: accepting paths into a task keeps the task."""
 
     def test_override_keeps_task(self):
-        s = machine.initial()
+        s = machine.FOLD.initial()
         s = machine.apply(s, event("task_started", {"id": "t03", "slice": 3}))
         s = machine.apply(s, event("scope_changed", {"override": True, "accepted": ["a.py"]}))
         self.assertEqual(s["task"], {"id": "t03", "slice": 3})

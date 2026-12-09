@@ -12,6 +12,7 @@ RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
 RAISE_CAP, RESIZE = "Raise the cap for this change", "Re-size to a feature"
 ADD_POINTERS, SPLIT_TASK = "Add pointers", "Split the task"
 MINE = "They are mine: leave them out"
+CLEAN_LABELS = ("Remove the work trees", "Not now")  # the clean card, after done
 
 
 def _park(*labels, build=False, stop=False, commit=False, ship=False, planner=None,
