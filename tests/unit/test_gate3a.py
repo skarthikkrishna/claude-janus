@@ -46,6 +46,9 @@ class Ctags(unittest.TestCase):
                          [("Budget", "class"), ("Budget.allow", "method"), ("tick", "function")])
         self.assertEqual((got[0]["signature"], got[0]["end"]), ("class Budget", 9))
         self.assertEqual(definitions.added(None, got), ["Budget", "tick"])
+        dot = definitions.from_ctags('{"_type": "tag", "name": "run", "path": "./.github/ci.ts", '
+                                     '"kind": "function", "line": 1}')
+        self.assertEqual(list(dot), [".github/ci.ts"])  # only the "./" prefix goes
 
     def test_without_the_tool_there_is_no_answer(self):
         self.assertIsNone(checks.ctags({"a.rb": "def x\nend\n"}, {"PATH": "/nonexistent"}))
@@ -91,6 +94,17 @@ class Findings(unittest.TestCase):
         # against the pristine tree it is still what was there (the whole feature, 23.6)
         self.assertEqual(checks.ratchet_new(home, "feat", "app", "lint",
                                             log("b.py:9: W2 gone later\n"), against="origin"), [])
+
+    def test_a_ratchet_with_no_baseline_is_shown_as_not_judged(self):
+        from janus import ship
+        tmp = tempfile.mkdtemp(prefix="janus-unjudged-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        home = paths.state_home("default", {"JANUS_HOME": tmp})
+        st = {"evaluated": {"tree": "T"}, "checks_run": [
+            {"id": "lint", "tree": "T", "exit": 1, "ok": True, "unjudged": True},
+            {"id": "test", "tree": "T", "exit": 0, "ok": True}]}
+        self.assertEqual(ship.digest_notes(home, st)["checks"],
+                         "lint not judged (no baseline), test passed")
 
     def test_a_ratchet_is_part_of_what_is_approved_and_is_not_the_first_check(self):
         plain, r = checks.make("app", "lint", ["x"]), checks.make("app", "lint", ["x"], ratchet=True)
@@ -139,6 +153,19 @@ class JudgeUses(unittest.TestCase):
                       "Clock [src/clock.py]: tells the time.", do)
         self.assertNotIn("Two questions", judge.pack({"text": "x"}, {"id": "t01"}, "")[0])
 
+
+
+
+class StopDeferral(unittest.TestCase):
+    def test_a_deferral_is_not_the_one_retry_block(self):
+        from janus import stop
+        tok = "f1.s1.t01.b1"
+        deferred = [{"ev": "stop_deferred", "data": {"token": tok, "check": "lint"}}]
+        after_block = {"stop_hook_active": True, "agent_transcript_path": None}
+        self.assertEqual(stop._blocks_spent([], tok, after_block), 1)
+        self.assertEqual(stop._blocks_spent(deferred, tok, after_block), 0)    # the stop after a deferral
+        blocked = deferred + [{"ev": "stop_blocked", "data": {"token": tok, "step": "checks"}}]
+        self.assertEqual(stop._blocks_spent(blocked, tok, after_block), 1)
 
 if __name__ == "__main__":
     unittest.main()

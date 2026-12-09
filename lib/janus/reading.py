@@ -62,7 +62,7 @@ def closing_due(state):
     closed yet (23.6). Nothing is authorised: closing is the main session's request verb."""
     return bool(is_feature(state) and state["stage"] == "build" and state["park"] is None
                 and not state.get("task") and not slice_tasks(state)
-                and state["slice"] not in (state.get("converged") or [])
+                and state["slice"] not in (state.get("closed_slices") or [])
                 and not state["authorised"] and not live_orders(state))
 
 

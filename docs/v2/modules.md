@@ -63,7 +63,7 @@ Change this file in the same commit as a change of ownership.
 | `fresh` | `lib/janus/fresh.py` | Whether a feature's scope is current; work tree snapshots for it | `fresh`, `snapshot_tree` | |
 | `knowledge-cards` | `lib/janus/knowledge.py` | Deriving and reading cited cards, staleness; reading and writing a repo's `owners.json` | `cards`, `rules_for_order`, `map_rows` | |
 | `ownership-map` | `lib/janus/owners.py` | The map's rows and their rules; who owns a file (longest path prefix); merging, staleness, the rows near a set of files | `validate`, `Tree`, `merge`, `near` | Spec 23.1: no module knew which concept owns which files |
-| `definitions` | `lib/janus/definitions.py` | The top-level definitions of a source file, per language | `extract`, `added` | Spec 23.2: the conformance check and the map's surface both need them; the hygiene scan's one pattern could not say where a definition ends |
+| `definitions` | `lib/janus/definitions.py` | The top-level definitions of a source file, per language | `extract`, `added` | Spec 23.2: the conformance check and the map's surface both need them; the hygiene scan's unused check reads them here too |
 | `import-edges` | `lib/janus/imports.py` | Which repository files a source file imports, per language; `unparsed` for a form it does not know | `edges`, `Files` | Spec 23.2: the graph had edges between repos only; planning needs the files a few imports away |
 | `compat` | `lib/janus/compat.py`, `lib/janus/surface.py` | Exported surface, prediction, arming, discharge | `predict`, `arm` | |
 | `pushback` | `lib/janus/pushback.py`, `lib/janus/decisions.py` | Reviewer items, admission, cards of questions, rulings | `compose`, `admit` | |
@@ -92,6 +92,7 @@ Base: `2e8a503`
 | G3: gate 2, and the cuts | `ownership-map`, `planning`, `machine`, `orders`, `cards` |
 | G4: gate 3a | `ownership-map`, `definitions`, `checks`, `stop-pipeline`, `git`, `judge` |
 | G5: gate 1, gate 3b, the converge cut | `planning`, `checks`, `platform`, `closing`, `machine`, `knowledge-cards`, `cards` |
+| Validation fixes: check time budgets, one definitions reader, close and unrequested names | `checks`, `stop-pipeline`, `closing` |
 
 ## How to use this map
 

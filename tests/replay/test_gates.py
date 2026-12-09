@@ -407,6 +407,26 @@ class Gate1And3b(Flow):
         self.assertEqual([(s["name"], s["path"], len(s["blob"])) for s in rows["Marker"]["surface"]],
                          [("MARK", "src/marker.py", 40)])
 
+    def test_a_close_that_does_not_fit_in_one_call_resumes_where_it_stopped(self):
+        from janus import closing
+        self.to_built(2)
+        st = self.st()
+        wt = self.home.worktree(st["slug"], "app")
+        with self.assertRaises(closing.OutOfTime):                      # the hook has no time left
+            closing._run(dict(os.environ), self.home, self.L(), st, "app", wt,
+                         st["evaluated"]["tree"], "close", remaining=lambda: 0)
+        self.assertEqual(self.st()["stage"], "build")                   # nothing decided yet
+        self.assertFalse([e for e in self.L().events() if e["ev"] == "acceptance_checked"
+                          and e["data"]["phase"] == "close"])
+        self.close()
+        self.assertEqual(self.st()["stage"], "slice_ready")
+        closes = [e["data"] for e in self.L().events() if e["ev"] == "acceptance_checked"
+                  and e["data"]["phase"] == "close"]
+        self.assertEqual([r["met"] for d in closes for r in d["results"]], [True])
+        again = closing._run(dict(os.environ), self.home, self.L(), st, "app", wt,  # a resumed close
+                             st["evaluated"]["tree"], "close", remaining=lambda: 0)     # runs nothing twice
+        self.assertEqual([r["met"] for _, r in again], [True])
+
     def test_an_acceptance_file_changed_after_approval_does_not_run(self):
         self.to_built(2)
         fdir = self.home.feature(self.st()["slug"]).dir

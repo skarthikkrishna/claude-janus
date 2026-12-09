@@ -216,7 +216,7 @@ def apply(state, ev):
         # the feature went to done after slice 1 of 3)
         state["slices"] = sorted({int(k) for k in plan} | {int(k) for k in (d.get("slice_repo") or {})})
     elif name == "task_started":
-        state["converge_open"] = None
+        state["close_open"] = None
         if d["id"] in (state.get("stale_tasks") or []):  # built again: no longer stale
             state["stale_tasks"] = [t for t in state["stale_tasks"] if t != d["id"]]
         state.update(task={"id": d["id"], "slice": d["slice"]}, attempt=0, judge_rejects=0, needs=0,
@@ -234,15 +234,15 @@ def apply(state, ev):
         tree = (state.get("evaluated") or {}).get("tree")
         if tree:
             state["task_base_tree"] = {"repo": state.get("repo"), "tree": tree}
-    elif name == "converged":
-        state.setdefault("converged", []).append(d["slice"])
-        state["converge_open"] = None
+    elif name == "slice_closed":
+        state.setdefault("closed_slices", []).append(d["slice"])
+        state["close_open"] = None
         state["unresolved"] = d.get("unresolved")
-    elif name == "converge_delta":
-        state["converged"] = [x for x in state.get("converged") or [] if x != d["slice"]]
+    elif name == "close_delta":
+        state["closed_slices"] = [x for x in state.get("closed_slices") or [] if x != d["slice"]]
         state["task"] = None
-        state["converge_open"] = {"slice": d["slice"], "summary": d.get("summary") or ""}
-        r = state.setdefault("converge_rounds", {}).setdefault(str(d["slice"]), {"n": 0})
+        state["close_open"] = {"slice": d["slice"], "summary": d.get("summary") or ""}
+        r = state.setdefault("close_rounds", {}).setdefault(str(d["slice"]), {"n": 0})
         r.update(n=r["n"] + 1, summary=d.get("summary") or "")
     elif name == "awaiting_go":
         state["awaiting_go"] = True
@@ -261,7 +261,7 @@ def apply(state, ev):
                      grants=state.get("grants", 0) + 1, awaiting_go=False, workflow=None)
     elif name in ("grant_ended", "scope_changed"):
         if name == "grant_ended" and d.get("reason") not in ("slice_ready", "ship_prep", "stop",
-                                                              "converge"):
+                                                              "unrequested"):
             state["parked_grant"] = {"kind": d.get("kind")}  # a park ended it: Resume re-grants
         state["grant"] = None
         state["awaiting_go"] = False
@@ -331,7 +331,7 @@ def apply(state, ev):
                                                     "fetched_at": d.get("fetched_at")}
     elif name == "check_run":
         state.setdefault("checks_run", []).append(
-            {k: d.get(k) for k in ("repo", "id", "tree", "exit", "timed_out", "phase", "ok")})
+            {k: d.get(k) for k in ("repo", "id", "tree", "exit", "timed_out", "phase", "ok", "unjudged")})
     if d.get("stale"):  # tasks built on a decision undone, or a requirement changed, since
         state["stale_tasks"] = sorted({*(state.get("stale_tasks") or []), *d["stale"]})
     if "stage" in d and name != "parked":
@@ -346,4 +346,4 @@ RESULT_KEYS = ("card", "tasks", "repos", "new_topic", "rulings", "existing", "pl
                "remaining", "summary")
 
 
-FOLD = Fold("machine/4", initial, apply)  # bump whenever apply changes (cached snapshots)
+FOLD = Fold("machine/5", initial, apply)  # bump whenever apply changes (cached snapshots)

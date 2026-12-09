@@ -286,7 +286,7 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
     """DO and FINISH for a reviewer's challenge order (spec 10), or for turning a
     builder's needs_decision note into one item."""
     repo = state.get("repo") or "?"
-    if kind == "converge":
+    if kind == "unrequested":
         wt = None
         try:
             wt = provision.workdir(home, state)

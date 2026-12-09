@@ -238,7 +238,7 @@ def _slice_detail(environ, home, state):
             "`Request changes` redesigns them.{}".format(
                 ", ".join(stale) + (" was" if len(stale) == 1 else " were"),
                 "\n" + findings if findings else "")
-    if state.get("unresolved"):  # converge findings the redesign added no task for
+    if state.get("unresolved"):  # close findings the redesign added no task for
         findings = ("Still open after two redesigns: {}".format(state["unresolved"])) + \
             ("\n" + findings if findings else "")
     return {"slice": state.get("slice"), "tasks": done[-12:], "branch": branch,
@@ -571,7 +571,7 @@ def show(payload, ctx, lease):
         arts = artifacts(gate, ctx.environ, home, st)
         epoch = rec["epoch"]
 
-        def guard(state, gate=gate, epoch=epoch, canon=canon, arts=arts):
+        def guard(state, gate=gate, epoch=epoch, canon=canon, arts=arts, rec=rec):
             c = state["cards"].get(gate) or {}
             if c.get("status") != "issued" or c.get("epoch") != epoch:
                 raise machine.Refused(f"the {gate} card changed while it was being shown")

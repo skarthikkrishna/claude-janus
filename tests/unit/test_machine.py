@@ -21,7 +21,7 @@ TABLE = {
     ("setup", "card:Approve"): {"prepare"},
     ("setup", "card:Not now"): {"parked"},
     # a slice opened with nothing left to build ends at once (its card, or ship prep)
-    ("prepare", "prepared"): {"build", "parked", "slice_ready", "ship_prep", "converge"},
+    ("prepare", "prepared"): {"build", "parked", "slice_ready", "ship_prep", "unrequested"},
     ("build", "release"): {"build"},
     ("build", "order_done"): {"diff_review", "parked", "build", "slice_ready", "ship_prep"},
     ("build", "judge_done"): {"diff_review", "build", "parked", "slice_ready", "ship_prep"},
@@ -39,14 +39,14 @@ TABLE = {
     ("diff_review", "card:Park"): {"parked"},
     # 23.3: the next slice builds at once (prepare first when its repo is new)
     ("ship_prep", "commit_seen"): {"done", "parked", "build", "prepare", "awaiting_external",
-                                   "slice_ready", "converge"},
+                                   "slice_ready", "unrequested"},
     # provider first (6.2, P6-05)
     # 13.5: the answer waits for a later fetch (`janus prepare`), then the next slice opens
     ("awaiting_external", "card:Released"): {"awaiting_external"},
     ("awaiting_external", "card:Released, no pin change needed"): {"awaiting_external"},
-    ("awaiting_external", "release_fetched"): {"build", "prepare", "slice_ready", "converge"},
+    ("awaiting_external", "release_fetched"): {"build", "prepare", "slice_ready", "unrequested"},
     ("awaiting_external", "card:Park"): {"parked"},
-    ("awaiting_external", "release_seen"): {"build", "prepare", "slice_ready", "converge"},
+    ("awaiting_external", "release_seen"): {"build", "prepare", "slice_ready", "unrequested"},
     ("ship_prep", "commit_failed"): {"parked"},
     ("ship_prep", "commit_blocked"): {"parked"},
     ("ship_prep", "commit_detected"): {"ship_prep"},
@@ -75,7 +75,7 @@ TABLE = {
     # a role's result recorded while parked, or in build (the judge's goes through
     # judge_done): nothing moves but a turn cap or wrong output parking
     ("parked", "role_done"): {"parked"},
-    ("build", "role_done"): {"build", "parked", "slice_ready", "design", "ship_prep"},  # converge
+    ("build", "role_done"): {"build", "parked", "slice_ready", "design", "ship_prep"},  # unrequested
     ("spec", "release"): {"spec"},
     ("spec", "role_done"): {"spec", "parked"},
     ("spec", "card:challenge"): {"spec"},
@@ -90,7 +90,7 @@ TABLE = {
     ("design", "card:Approve and run this slice"): {"build", "prepare"},
     ("design", "card:Approve, stepwise"): {"build", "prepare"},
     # slices (6.2, P5-01)
-    ("slice_ready", "card:Approve"): {"build", "prepare", "ship_prep", "slice_ready", "converge"},
+    ("slice_ready", "card:Approve"): {"build", "prepare", "ship_prep", "slice_ready", "unrequested"},
     ("slice_ready", "card:Approve and commit"): {"ship_prep"},
     ("slice_ready", "card:Request changes"): {"design"},
     ("slice_ready", "card:Park"): {"parked"},
@@ -697,7 +697,7 @@ class Grants(unittest.TestCase):
         found = [data["summary"]] if (data or {}).get("remaining") else []
         s.do(machine.closed, findings=found)
         tok = s.state["authorised"]
-        if not found and tok and s.state["orders"][tok].get("kind") == "converge":
+        if not found and tok and s.state["orders"][tok].get("kind") == "unrequested":
             s.do(machine.release_order, tok, "ag")
             s.do(machine.role_done, tok, status="done", data={})
 
@@ -764,7 +764,7 @@ class Grants(unittest.TestCase):
         ended = [e["data"]["reason"] for e in s.log if e["ev"] == "grant_ended"]
         self.assertEqual(ended, ["slice_ready"])
 
-    def test_converge_remaining_work_goes_to_a_delta_plan_card(self):
+    def test_close_remaining_work_goes_to_a_delta_plan_card(self):
         s = self.build()
         self.done(s)
         self.done(s)
@@ -783,9 +783,9 @@ class Grants(unittest.TestCase):
         self.conv(s)
         self.assertEqual(s.state["stage"], "slice_ready")
 
-    def test_converge_redesign_without_a_task_goes_to_the_slice_card(self):
-        """Live P6-07: a redesign that adds no task for converge's finding loops forever
-        through converge; it goes to the slice card with the finding instead."""
+    def test_close_redesign_without_a_task_goes_to_the_slice_card(self):
+        """Live P6-07: a redesign that adds no task for the close's finding loops forever
+        through the close; it goes to the slice card with the finding instead."""
         s = self.build()
         self.done(s)
         self.done(s)
@@ -819,8 +819,8 @@ class Grants(unittest.TestCase):
                 s.answer("Approve and run this slice", tid="tuQ")
                 self.assertEqual(s.state["task"]["id"], "t01a")
 
-    def test_converge_runs_at_most_twice_per_slice(self):
-        """15: two converge passes may send work back to design; after the second
+    def test_close_runs_at_most_twice_per_slice(self):
+        """15: two closes may send work back to design; after the second
         redesign is built the slice card shows what is still open instead of a third."""
         s = self.build()
         self.done(s)
@@ -845,7 +845,7 @@ class Grants(unittest.TestCase):
         self.assertEqual(machine.next_action(s.state).verb, "janus close")
         s.do(machine.closed, findings=[])
         tok = s.state["authorised"]
-        self.assertEqual(s.state["orders"][tok]["kind"], "converge")          # unrequested
+        self.assertEqual(s.state["orders"][tok]["kind"], "unrequested")          # unrequested
         s.do(machine.release_order, tok, "ag")
         s.do(machine.role_done, tok, status="done",
              data={"remaining": 1, "summary": "unrequested src/x.py:3: a debug flag"})

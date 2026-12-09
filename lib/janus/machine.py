@@ -1,5 +1,5 @@
 """The state machine (spec 6): the small path (6.1) and the feature path (6.2), with
-slices, grants, converge, ship and release. No I/O apart from reading the preset
+slices, grants, close, ship and release. No I/O apart from reading the preset
 table once.
 
 Three parts:
@@ -28,7 +28,7 @@ from janus.parks import ABANDON, ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_ED
 TERMINAL = ("done", "abandoned")
 S_CAPS = {"repos": 1, "files": 5, "lines": 150}  # [assumed] spec 6.1; tuned in the beta
 MAX_NEEDS = 2  # needs_decision / needs_context twice on S parks resize
-MAX_CONVERGE_ROUNDS = 2  # 15, 23.6: times a slice's closing may send work back to design
+MAX_CLOSE_ROUNDS = 2  # 15, 23.6: times a slice's closing may send work back to design
 
 # Card kinds and their fixed labels (spec 9.1).
 LABELS = {
@@ -154,7 +154,7 @@ def _enter(state, stage, attempt=None):
 
 
 def _next_task(state):
-    """The slice's next task, or the end of the slice (P5-01; converge: P5-05)."""
+    """The slice's next task, or the end of the slice (P5-01; close: 23.6)."""
     todo = slice_tasks(state)
     if todo:
         open_ = sorted(set((state.get("consumes") or {}).get(todo[0]) or ()) & decisions.open_topics(state))
@@ -165,45 +165,45 @@ def _next_task(state):
         after = _after(state, started)
         return [started, event("order_authorised", {"token": token(after), "kind": "build",
                                                     "repo": state.get("repo")})]
-    if state["slice"] not in (state.get("converged") or []):
+    if state["slice"] not in (state.get("closed_slices") or []):
         return []  # 23.6: the slice is closed in code first; next_action is `janus close`
     return _slice_end(state)
 
 
 def closed(state, *, findings=()):
     """`janus close` ran (closing.py): discharge, acceptance, ratchets, traceability.
-    What it found goes to the planner as a delta, at most MAX_CONVERGE_ROUNDS times for
+    What it found goes to the planner as a delta, at most MAX_CLOSE_ROUNDS times for
     a slice; after that it is on the slice card as unresolved. A clean close of the
     feature's last slice is followed by the reviewer's one pass for what nobody asked
-    for (presets with `converge`); any other clean close ends the slice."""
+    for (presets with `unrequested`); any other clean close ends the slice."""
     if not closing_due(state):
         raise Refused("no slice is waiting to be closed")
     summary = "; ".join(findings)[:1400]
-    rounds = (state.get("converge_rounds") or {}).get(str(state["slice"])) or {}
-    spent = rounds.get("n", 0) >= MAX_CONVERGE_ROUNDS
+    rounds = (state.get("close_rounds") or {}).get(str(state["slice"])) or {}
+    spent = rounds.get("n", 0) >= MAX_CLOSE_ROUNDS
     if findings and spent:
-        mark = event("converged", {"slice": state["slice"], "remaining": 0, "capped": True,
+        mark = event("slice_closed", {"slice": state["slice"], "remaining": 0, "capped": True,
                                    "unresolved": summary})
         return [mark] + _slice_end(_after(state, mark))
     if findings:
-        return _converged(state, {"remaining": len(findings), "summary": summary})
-    if preset(state).get("converge") and last_slice(state) and not spent:
-        return _role_order(state, "converge")  # 23.6: unrequested, the one judged question
-    return _converged(state, {})
+        return _close_verdict(state, {"remaining": len(findings), "summary": summary})
+    if preset(state).get("unrequested") and last_slice(state) and not spent:
+        return _role_order(state, "unrequested")  # 23.6: unrequested, the one judged question
+    return _close_verdict(state, {})
 
 
-def _converged(state, data):
+def _close_verdict(state, data):
     """A slice's closing verdict (23.6): nothing remaining is the slice card; remaining
     work goes to the planner as a delta, always behind a plan card (6.2)."""
-    mark = event("converged", {"slice": state["slice"], "remaining": int(data.get("remaining") or 0)})
+    mark = event("slice_closed", {"slice": state["slice"], "remaining": int(data.get("remaining") or 0)})
     after = _after(state, mark)
     if not data.get("remaining"):
         return [mark] + _slice_end(after)
     g = after.get("grant") or {}
     out = [mark]
     if g:
-        out.append(event("grant_ended", {"reason": "converge", "kind": g["kind"], "id": g.get("id")}))
-    moved = event("converge_delta", {"slice": state["slice"], "stage": "design",
+        out.append(event("grant_ended", {"reason": "close", "kind": g["kind"], "id": g.get("id")}))
+    moved = event("close_delta", {"slice": state["slice"], "stage": "design",
                                      "summary": str(data.get("summary") or data.get("note") or "")[:600]})
     out.append(moved)
     after = _after(after, *(out[1:]))
@@ -319,7 +319,7 @@ def acceptance_vacuous(state, *, repo, checks):
     plan card comes again; `janus prepare` then guards the rewritten ones."""
     _require_stage(state, "prepare")
     g = state.get("grant") or {}
-    out = [event("grant_ended", {"reason": "converge", "kind": g["kind"], "id": g.get("id")})] \
+    out = [event("grant_ended", {"reason": "close", "kind": g["kind"], "id": g.get("id")})] \
         if g.get("kind") else []
     out += [event("value_set", {"field": "reguard", "value": True}),
             event("acceptance_vacuous", {"repo": repo, "checks": list(checks), "stage": "design"})]
@@ -528,12 +528,12 @@ def role_done(state, tok, *, status, data=None):
     if state["stage"] == "build" and state["park"] is None and o.get("kind") == "decision" \
             and status == "needs_context":
         return [done] + park(_after(state, done), "needs_decision")
-    if o.get("kind") == "converge" and state["stage"] == "build" and state["park"] is None:
+    if o.get("kind") == "unrequested" and state["stage"] == "build" and state["park"] is None:
         after = _after(state, done)
         if status == "needs_context":
-            return [done] + park(after, "needs_context", {"kind": "converge"})
+            return [done] + park(after, "needs_context", {"kind": "unrequested"})
         if status == "done":
-            return [done] + _converged(after, data or {})
+            return [done] + _close_verdict(after, data or {})
     if state["stage"] in F_STAGES and state["park"] is None and o.get("kind") in FEATURE_KINDS:
         after = _after(state, done)
         if status == "needs_context":
@@ -1124,7 +1124,7 @@ ON_ANSWER = {"setup": _on_setup, "diff": _on_diff, "park": _on_park, "hand_edit"
 
 # --- feature path (6.2) through the plan card -------------------------------------
 
-FEATURE_KINDS = SPEC_KINDS + DESIGN_KINDS + ("challenge", "knowledge", "converge")
+FEATURE_KINDS = SPEC_KINDS + DESIGN_KINDS + ("challenge", "knowledge", "unrequested")
 
 
 def feature_token(state, letter):
@@ -1154,7 +1154,7 @@ def _role_order(state, kind, note=None):
         return [held] + _role_order(_after(state, held), "knowledge", note=(
             "re-derive the style, rules and reuse cards from the repository as it is now; "
             "lines whose citations no longer match are withheld"))
-    letter = {"challenge": "r", "converge": "r", "knowledge": "c"}.get(kind, "p")
+    letter = {"challenge": "r", "unrequested": "r", "knowledge": "c"}.get(kind, "p")
     data = {"token": feature_token(state, letter), "kind": kind,
             "repo": state.get("repo")}
     if note:
@@ -1217,14 +1217,14 @@ def _feature_next(state, kind, data):
                                       "depends": data.get("depends") or {},
                                       "reopens": data.get("reopens") or {}})
         state = _after(state, rec)
-        co = state.get("converge_open") or {}
+        co = state.get("close_open") or {}
         undone = [t for t in (state.get("plan") or {}).get(str(state["slice"])) or []]
         if kind == "design_delta" and co.get("slice") == state["slice"] and not undone:
-            # live P6-07: the redesign added no task for converge's findings, and every
-            # re-run of converge found them again (a paid loop). The slice card shows
+            # live P6-07: the redesign added no task for the close findings, and every
+            # re-run of the close found them again (a paid loop). The slice card shows
             # them; the operator approves or asks for changes.
-            mark = event("converged", {"slice": state["slice"], "remaining": 0,
-                                       "unresolved": co.get("summary") or "see the converge note"})
+            mark = event("slice_closed", {"slice": state["slice"], "remaining": 0,
+                                       "unresolved": co.get("summary") or "see the close note"})
             return [rec, mark] + _slice_end(_after(state, mark))
         return [rec] + _feature_next(state, kind, dict(data, plan=None))
     if kind == "design" and preset(state).get("challenge") and \

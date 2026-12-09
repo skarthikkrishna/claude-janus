@@ -361,7 +361,7 @@ def approved(home, repo):
 
 # argv words that make an approved check an ecosystem compatibility checker (spec 14); a
 # check the operator names `compat` counts too, and one whose id starts `consumer` is the
-# operator's consumer build. Both run only to discharge obligations at converge: a
+# operator's consumer build. Both run only to discharge obligations at `janus close`: a
 # breaking change acknowledged on the plan card is expected to turn them red until the
 # consumers move, so they never judge a single task.
 CHECKERS = (("buf", "breaking"), ("oasdiff", "breaking"), ("cargo", "semver-checks"),
@@ -400,16 +400,20 @@ EVENT_FIELDS = ("repo", "id", "exit", "timed_out", "duration_s", "tree", "log_ha
 
 
 def run_recorded(L, home, repo, cid, worktree, args=(), *, tree, environ, phase, token=None,
-                 feature=None):
+                 feature=None, timeout_s=None):
     """Run one approved check and append its `check_run` event. Returns the evidence,
     with `ok`: the exit code's verdict, or for a ratchet judged for `feature`, whether
-    the tree has no finding beyond its baseline (`new_findings` lists them)."""
-    ev = run(home, repo, cid, worktree, args, tree=tree, environ=environ)
+    the tree has no finding beyond its baseline (`new_findings` lists them). A ratchet
+    with no baseline (approved after `janus prepare` took them) is not judged: it passes,
+    marked `unjudged`, and the diff card says so."""
+    ev = run(home, repo, cid, worktree, args, tree=tree, environ=environ, timeout_s=timeout_s)
     ev["ok"] = ev["exit"] == 0 and not ev["timed_out"]
     if ev["ratchet"] and feature and not ev["timed_out"]:
         ev["new_findings"] = ratchet_new(home, feature, repo, cid, ev["log"])
         ev["ok"] = not ev["new_findings"]
     data = dict({k: ev[k] for k in EVENT_FIELDS}, phase=phase)
+    if ev["ratchet"] and feature and ev.get("new_findings", []) is None:
+        data["unjudged"] = True
     if token:
         data["token"] = token
     if args:
@@ -418,16 +422,36 @@ def run_recorded(L, home, repo, cid, worktree, args=(), *, tree, environ, phase,
     return ev
 
 
-def run_all(L, home, repo, worktree, *, tree, environ, phase, token=None, skip=(), feature=None):
+MARGIN_S = 10  # kept back from a hook's deadline after a check (ship.py keeps the same)
+MIN_RUN_S = 5   # a check is not started with less time than this
+
+
+def budget_s(check):
+    """The longest one check can hold a hook: its time box and the stop after it."""
+    return int(check.get("timeout_s") or DEFAULT_TIMEOUT_S) + GRACE_S
+
+
+def run_all(L, home, repo, worktree, *, tree, environ, phase, token=None, skip=(), feature=None,
+            remaining=None):
     """Run the repo's runnable checks in order on `tree`, each recorded. Stops at the
     first that fails or times out. Returns (reason, check, evidence): reason is None
-    when all passed, else "check_hung" or "check_failed". Ratchets are judged against
-    `feature`'s baselines."""
+    when all passed, else "check_hung" or "check_failed", or OUT_OF_TIME when the
+    hook's `remaining()` time ran out first: each check's time box is cut to what the
+    hook has left, and a check cut short is not a hung check. What passed is recorded,
+    so a later run resumes with it in `skip`, and the check that was cut starts that
+    run with its whole time box (every box fits in a fresh hook). Ratchets are judged
+    against `feature`'s baselines."""
     for c in runnable(home, repo):
         if c["id"] in skip:
             continue
+        own = int(c.get("timeout_s") or DEFAULT_TIMEOUT_S)
+        room = own if remaining is None else int(remaining() - GRACE_S - MARGIN_S)
+        if room < min(own, MIN_RUN_S):
+            return OUT_OF_TIME, c, None
         ev = run_recorded(L, home, repo, c["id"], worktree, tree=tree, environ=environ,
-                          phase=phase, token=token, feature=feature)
+                          phase=phase, token=token, feature=feature, timeout_s=min(own, room))
+        if ev["timed_out"] and room < own:
+            return OUT_OF_TIME, c, ev
         if ev["timed_out"]:
             return "check_hung", c, ev
         if not ev["ok"]:
@@ -485,6 +509,9 @@ def ratchet_new(home, feature, repo, cid, log, *, against="now"):
     if not new and against == "now":
         store.write_text(path, json.dumps(dict(base, now=dict(found)), sort_keys=True))
     return sorted(new.elements())[:MAX_NEW_FINDINGS]
+
+
+OUT_OF_TIME = "out_of_time"
 
 
 def hung_text(check):
@@ -625,6 +652,12 @@ def run_acceptance(home, e, worktree, *, environ=None):
     store.write_bytes(log, out[-LOG_CAP:], durable=False)
     return {"id": acceptance_id(e), "requirement": e["requirement"], "met": met, "exit": code,
             "timed_out": timed_out, "log": str(log)}
+
+
+def acceptance_budget_s(e):
+    """The longest one acceptance check can take: its tries until `ready_s`, the last
+    one's time box, and stopping it and the running instance."""
+    return e.get("ready_s", 1) + e.get("timeout_s", DEFAULT_TIMEOUT_S) + 2 * GRACE_S
 
 
 def acceptance_text(e):

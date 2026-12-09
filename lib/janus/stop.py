@@ -154,12 +154,34 @@ def _blocks_spent(seen, tok, payload):
     """How many of the stop's one retry-block this order has used: a recorded block, a
     stop the platform says follows a block, or an agent that handed back (live P5-09:
     a handed-back agent cannot be continued)."""
-    return len(_mine(seen, tok, "stop_blocked")) or (1 if payload.get("stop_hook_active") else 0) \
+    after_block = payload.get("stop_hook_active") and not _mine(seen, tok, "stop_deferred")
+    return len(_mine(seen, tok, "stop_blocked")) or (1 if after_block else 0) \
         or (1 if handed_back(payload) else 0)
 
 
-def run(environ, home, L, tok, payload):
-    """Run (or resume) the pipeline for `tok`. Returns a Decision for SubagentStop."""
+def checks_on(environ, home, L, st, ctx, tree, tok, phase, remaining):
+    """Step 4: the repo's checks on `tree`. One that already passed on it in this phase is
+    skipped, so a run cut short by the hook's `remaining()` time resumes (checks.run_all)."""
+    passed = {r["id"] for r in st.get("checks_run", []) if r.get("tree") == tree
+              and r.get("phase") == phase and r.get("ok", r.get("exit") == 0) and not r.get("timed_out")}
+    return checks.run_all(L, home, ctx["repo"], ctx["worktree"], tree=tree, environ=environ,
+                          phase=phase, token=tok, skip=passed, feature=st["slug"], remaining=remaining)
+
+
+def _deferred(L, tok, check, payload):
+    """The checks did not fit in this stop: the agent stops again and they resume. This
+    block is not the one retry-block; an agent that handed back cannot be continued, so
+    its order waits for `janus recover` to finish the pipeline."""
+    L.transact(lambda s: ledger.event("stop_deferred", {"token": tok, "check": check["id"]}))
+    if handed_back(payload):
+        return Decision()
+    return Decision.block(f"janus: the checks need more time than one stop allows ({check['id']} "
+                          "is next). Change nothing and stop again; they resume where they were.")
+
+
+def run(environ, home, L, tok, payload, remaining=None):
+    """Run (or resume) the pipeline for `tok`. Returns a Decision for SubagentStop.
+    Checks that do not fit in `remaining()` resume at the agent's next stop."""
     st, seen = L.view().state, L.events()
     blocks = _blocks_spent(seen, tok, payload)
 
@@ -237,13 +259,11 @@ def run(environ, home, L, tok, payload):
         if armed:  # once per reconciled tree: a later stop re-checks its edits
             return finish(lambda s: machine.order_parked(s, tok, "obligation_armed", armed))
 
-    # 4. checks, on the reconciled tree; a resumed run skips those that passed on it
-    passed = {r["id"] for r in st.get("checks_run", []) if r.get("tree") == now["tree"]
-              and r.get("ok", r.get("exit") == 0) and not r.get("timed_out")}
-    reason, check, ev = checks.run_all(L, home, ctx["repo"], ctx["worktree"], tree=now["tree"],
-                                       environ=environ, phase="stop", token=tok, skip=passed,
-                                       feature=st["slug"])
+    # 4. checks, on the reconciled tree
+    reason, check, ev = checks_on(environ, home, L, st, ctx, now["tree"], tok, "stop", remaining)
     st = L.view().state
+    if reason == checks.OUT_OF_TIME:
+        return _deferred(L, tok, check, payload)
     if reason == "check_hung":
         snap_parked(home, L, tok, ctx)
         return finish(lambda s: machine.order_parked(s, tok, "check_hung",
@@ -438,7 +458,7 @@ def obligation_check(home, L, st, tok, ctx, base_tree, diff, tree):
 
 # --- re-evaluation after a park option that keeps the work (P2-06) ---------------
 
-def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
+def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None, remaining=None):
     """Steps 3-6 of the pipeline on the work tree as it is now, for `janus recover`
     after `I fixed it`, `Re-run`, `Accept the paths into this task`, `Adopt it`,
     `Acknowledge`, `Re-check` or `Adopt the new HEAD`. `accept`: paths reopened by an
@@ -483,9 +503,9 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
         armed = obligation_check(home, L, L.view().state, tok, ctx, base["tree"], diff, now["tree"])
         if armed:
             return end(ok=False, park_reason="obligation_armed", detail=armed)
-    reason, check, ev = checks.run_all(L, home, ctx["repo"], ctx["worktree"], tree=now["tree"],
-                                       environ=environ, phase="recover", token=tok,
-                                       feature=st["slug"])
+    reason, check, ev = checks_on(environ, home, L, st, ctx, now["tree"], tok, "recover", remaining)
+    if reason == checks.OUT_OF_TIME:  # the park stays; the same answer again resumes
+        return None
     if reason:
         snap_parked(home, L, tok, ctx)
         return end(ok=False, park_reason=reason, detail={
@@ -561,7 +581,7 @@ def role_run(environ, home, L, tok, payload, role):
                 out["obligations"] = [{"task": None, "repo": st.get("repo"), "files": [],
                                        "fanout": "unknown", "consumers": [],
                                        "error": f"compatibility could not be predicted: {type(e).__name__}"}]
-        if kind == "converge":  # 23.6: what nobody asked for becomes delta tasks through the planner
+        if kind == "unrequested":  # 23.6: what nobody asked for becomes delta tasks through the planner
             try:
                 found = json.loads(home.feature(st["slug"]).findings.read_text())
             except (OSError, ValueError):
@@ -634,4 +654,4 @@ def subagent_stop(payload, ctx, lease):
     if role != "builder":
         return role_run(ctx.environ, home, L, tok, payload, role)
     ship.restore_pending(home, L)  # a killed check run on a committed tree is put back first
-    return run(ctx.environ, home, L, tok, payload)
+    return run(ctx.environ, home, L, tok, payload, remaining=ctx.remaining)

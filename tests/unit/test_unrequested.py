@@ -12,7 +12,7 @@ class Findings(unittest.TestCase):
         d = tempfile.mkdtemp()
         with open(os.path.join(d, "findings.json"), "w") as f:
             f.write(items if isinstance(items, str) else json.dumps(items))
-        return drafts.validate("converge", d, {"requirement_ids": ["R1", "R2"]})
+        return drafts.validate("unrequested", d, {"requirement_ids": ["R1", "R2"]})
 
     def test_classes_and_anchors(self):
         files, problems = self.check([{"class": "unrequested", "where": "src/x.py:3", "what": "debug print"}])

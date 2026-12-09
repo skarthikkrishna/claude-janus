@@ -1,6 +1,6 @@
 """P6-04: obligations. Predicted at design ingest for a provider with a consumer; the
 plan card acknowledges them with the migration note; an acknowledged change does not
-stop the grant; a change beyond it parks; converge discharges by consumer search,
+stop the grant; a change beyond it parks; close discharges by consumer search,
 listing hits; unknown fan-out is never discharged by search."""
 import json
 
@@ -71,7 +71,7 @@ class Obligations(TwoRepos):
         b.edit(wt / "src" / "lib.py", text)
         b.done()
 
-    def test_acknowledged_change_passes_and_converge_lists_consumer_hits(self):
+    def test_acknowledged_change_passes_and_close_lists_consumer_hits(self):
         wt = self.to_build(preset="Standard", note="app must pass loud=True")
         self.assertTrue(all(o["acknowledged"] for o in self.st()["obligations"]))
         self.assertEqual(self.st()["migration_note"], "app must pass loud=True")
@@ -92,7 +92,7 @@ class Obligations(TwoRepos):
         card, _ = self.card("Park")
         self.assertIn("consumers still use changed names", card["questions"][0]["question"])
 
-    def converge(self, wt):
+    def close_slice(self, wt):
         self.build(wt, "def greet(name, loud):\n    return 'HI ' + name\n")
         j = self.agent("judge")
         j.take()
@@ -104,7 +104,7 @@ class Obligations(TwoRepos):
 
     def test_an_approved_compatibility_check_discharges_before_search(self):
         wt = self.to_build(preset="Standard", note="n", lib_checks=(("compat", 0),))
-        st = self.converge(wt)
+        st = self.close_slice(wt)
         self.assertEqual(st["discharges"]["lib/1"], {})                      # app's hits ignored
         self.assertEqual(st["discharged_by"]["lib/1"], "check: compat")
         card, _ = self.card("Park")
@@ -112,12 +112,12 @@ class Obligations(TwoRepos):
 
     def test_a_red_compatibility_check_is_listed(self):
         wt = self.to_build(preset="Standard", note="n", lib_checks=(("compat", 1),))
-        st = self.converge(wt)
+        st = self.close_slice(wt)
         self.assertEqual(st["discharges"]["lib/1"], {"(compatibility check)": ["compat failed"]})
 
     def test_the_operators_consumer_build_discharges_what_search_found(self):
         wt = self.to_build(preset="Standard", note="n", lib_checks=(("consumer-app", 0),))
-        st = self.converge(wt)
+        st = self.close_slice(wt)
         self.assertEqual(st["discharges"]["lib/1"], {})
         self.assertEqual(st["discharged_by"]["lib/1"], "consumer build: consumer-app")
         self.assertEqual(checks.discharge_checks(self.home, "lib"), ([], ["consumer-app"]))
@@ -125,7 +125,7 @@ class Obligations(TwoRepos):
 
     def test_a_red_consumer_build_keeps_the_search_hits(self):
         wt = self.to_build(preset="Standard", note="n", lib_checks=(("consumer-app", 1),))
-        st = self.converge(wt)
+        st = self.close_slice(wt)
         self.assertEqual(sorted(st["discharges"]["lib/1"]), ["(consumer build)", "app"])
 
     def test_checkers_are_recognised_by_their_argv(self):

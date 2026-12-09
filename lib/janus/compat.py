@@ -7,7 +7,7 @@
 - arm(): in the stop pipeline, the task's real surface diff (base to work tree).
   Breaking changes inside acknowledged files pass and are recorded; anything beyond
   parks `obligation_armed`.
-- discharge, per (repo, slice) at converge, in the order of spec 14: an ecosystem
+- discharge, per (repo, slice) at `janus close`, in the order of spec 14: an ecosystem
   compatibility checker the repo runs as an approved check (checks.is_checker); otherwise
   `git grep` of each changed exported name in each consumer at its base (discharge);
   otherwise the operator's consumer build, approved as a check whose id starts

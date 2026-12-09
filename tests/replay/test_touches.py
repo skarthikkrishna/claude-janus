@@ -1,4 +1,4 @@
-"""P5-08: a 12-task, two-slice M feature under one one-shot grant, happy path, through
+"""P5-08: a 12-task, two-slice feature under one one-shot grant, happy path, through
 the real hooks, to a commit janus makes; operator touches counted (target: 12-15)."""
 import json
 
@@ -67,5 +67,5 @@ class TwelveTasks(TwoSlices):
         self.assertEqual(self.st()["stage"], "done")
         touches = self.touches - base_touches + 1                              # + the first prompt
         self.assertLessEqual(touches, 15)
-        print(f"\n[12-task M feature, one-shot: {touches} operator touches]")
+        print(f"\n[12-task feature, one-shot: {touches} operator touches]")
         self.assertEqual(self.ws.violations(self.before), [])

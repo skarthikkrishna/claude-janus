@@ -39,20 +39,57 @@ def entries(home, state, repo=None):
     return rows, approved == store.file_sha(path)
 
 
-def _run(environ, home, L, state, repo, worktree, tree, phase):
+class OutOfTime(Exception):
+    """`janus close` did not fit in one call; what ran is recorded and the next call resumes."""
+
+
+def _fits(remaining, seconds):
+    if remaining is not None and remaining() < seconds + checks.MARGIN_S:
+        raise OutOfTime()
+
+
+def _closed_on(L, ev, repo, tree):
+    """The `ev` events of this close: this repo, on the tree being closed."""
+    return [e["data"] for e in L.events() if e["ev"] == ev and e["data"].get("repo") == repo
+            and e["data"].get("tree") == tree and e["data"].get("phase", "close") == "close"]
+
+
+def _run(environ, home, L, state, repo, worktree, tree, phase, remaining=None):
     """Run the repo's approved acceptance checks and record them. Returns
-    [(entry, result)]; [] when there are none or the file changed since approval."""
+    [(entry, result)]; [] when there are none or the file changed since approval. At
+    close, a check already run on this tree is not run again (a resumed close), and
+    one that does not fit in `remaining()` raises OutOfTime after recording the rest."""
     rows, approved = entries(home, state, repo)
     rows = [e for e in rows if "argv" in e] if approved else []
+    done = {r["id"]: r for d in (_closed_on(L, "acceptance_checked", repo, tree) if phase == "close" else [])
+            for r in d.get("results") or []}
     if not rows:
         return []
-    got = [(e, checks.run_acceptance(home, e, worktree, environ=environ)) for e in rows]
+    got, late = [], None
+    for e in rows:
+        if checks.acceptance_id(e) in done:
+            got.append((e, done[checks.acceptance_id(e)]))
+            continue
+        try:
+            _fits(remaining, checks.acceptance_budget_s(e))
+        except OutOfTime as err:
+            late = err
+            break
+        got.append((e, checks.run_acceptance(home, e, worktree, environ=environ)))
+    fresh = [(e, r) for e, r in got if checks.acceptance_id(e) not in done]
+    if fresh:
+        _record_acceptance(L, repo, tree, phase, fresh)
+    if late:
+        raise late
+    return got
+
+
+def _record_acceptance(L, repo, tree, phase, got):
     L.transact(lambda s: ledger.event("acceptance_checked", {
         "repo": repo, "tree": tree, "phase": phase,
         "hash": (s.get("approved") or {}).get(drafts.ACCEPTANCE_FILE, {}).get("hash"),
         "results": [{k: r[k] for k in ("id", "requirement", "met", "exit", "timed_out")}
                     for _, r in got]}))
-    return got
 
 
 def guard(environ, home, L, repo, worktree, tree):
@@ -68,9 +105,11 @@ def guard(environ, home, L, repo, worktree, tree):
             if r["met"]]
 
 
-def _discharge(environ, home, L, st, ctx):
+def _discharge(environ, home, L, st, ctx, tree, remaining=None):
     """14: this slice's armed obligations, by a checker, a consumer search or a consumer
-    build; recorded for the slice card."""
+    build; recorded for the slice card. Once per tree (a resumed close skips it)."""
+    if any(d.get("slice") == st.get("slice") for d in _closed_on(L, "obligations_discharged", st["repo"], tree)):
+        return
     prefix = "{}.s{}.".format(st["feature"], st.get("slice"))
     names = sorted({n for e in L.events() if e["ev"] == "obligation_checked"
                     and e["data"].get("repo") == st["repo"]
@@ -78,25 +117,36 @@ def _discharge(environ, home, L, st, ctx):
                     for ns in (e["data"].get("inside") or {}).values() for n in ns})
     if not names:
         return
+    ids, builds = checks.discharge_checks(home, st["repo"])
+    _fits(remaining, sum(checks.budget_s(c) for c in checks.runnable(home, st["repo"])
+                         if c["id"] in set(ids) | set(builds)))
     try:
         hits, by = compat.discharge_slice(L, home, st, ctx, names, environ)
     except Exception:  # noqa: BLE001 - fail-safe: an undischarged obligation is listed as unknown
         hits, by = None, "search"
     L.transact(lambda s: ledger.event("obligations_discharged", {
-        "repo": st["repo"], "slice": st.get("slice"), "names": names, "hits": hits, "by": by}))
+        "repo": st["repo"], "slice": st.get("slice"), "names": names, "hits": hits, "by": by,
+        "tree": tree}))
 
 
-def _ratchets(environ, home, L, st, ctx, tree):
+def _ratchets(environ, home, L, st, ctx, tree, remaining=None):
     """Each ratchet of the repo once more, against what the pristine tree had: the
-    findings the whole feature added (23.6)."""
-    out = []
+    findings the whole feature added (23.6). One already judged on this tree is not
+    run again (a resumed close)."""
+    out, done = [], {d["id"]: d["new"] for d in _closed_on(L, "ratchet_closed", ctx["repo"], tree)}
     for c in checks.runnable(home, ctx["repo"]):
         if not c.get("ratchet"):
             continue
-        ev = checks.run_recorded(L, home, ctx["repo"], c["id"], ctx["worktree"], tree=tree,
-                                 environ=environ, phase="close")
-        new = [] if ev["timed_out"] else checks.ratchet_new(home, st["slug"], ctx["repo"], c["id"],
-                                                             ev["log"], against="origin")
+        if c["id"] in done:
+            new = done[c["id"]]
+        else:
+            _fits(remaining, checks.budget_s(c))
+            ev = checks.run_recorded(L, home, ctx["repo"], c["id"], ctx["worktree"], tree=tree,
+                                     environ=environ, phase="close")
+            new = [] if ev["timed_out"] else checks.ratchet_new(home, st["slug"], ctx["repo"], c["id"],
+                                                                 ev["log"], against="origin") or []
+            L.transact(lambda s, c=c, new=new: ledger.event("ratchet_closed", {
+                "repo": ctx["repo"], "id": c["id"], "tree": tree, "new": new}))
         if new:
             out.append("{}: {} finding(s) the feature adds: {}".format(c["id"], len(new), "; ".join(new[:3])))
     return out
@@ -173,13 +223,17 @@ def close_request(payload, ctx, args):
         return requests.refused_here(st, "close"), ""
     c = stop.repo_context(home, st)
     tree = (st.get("evaluated") or {}).get("tree") or st.get("last_tree")
-    _discharge(ctx.environ, home, L, st, c)
     findings = []
-    if machine.repo_last(st):  # 23.6: this repo is built; hold it to what the spec said
-        findings += ["{} is red (exit {})".format(checks.acceptance_text(e), r["exit"])
-                     for e, r in _run(ctx.environ, home, L, st, c["repo"], c["worktree"], tree, "close")
-                     if not r["met"]]
-        findings += _ratchets(ctx.environ, home, L, st, c, tree)
+    try:
+        _discharge(ctx.environ, home, L, st, c, tree, ctx.remaining)
+        if machine.repo_last(st):  # 23.6: this repo is built; hold it to what the spec said
+            findings += ["{} is red (exit {})".format(checks.acceptance_text(e), r["exit"])
+                         for e, r in _run(ctx.environ, home, L, st, c["repo"], c["worktree"], tree,
+                                          "close", ctx.remaining) if not r["met"]]
+            findings += _ratchets(ctx.environ, home, L, st, c, tree, ctx.remaining)
+    except OutOfTime:
+        return Decision(), ("janus: closing needs more time than one call allows; what ran is "
+                            "kept. Run `janus close {}` again to resume.\n".format(st["feature"]))
     table = trace(home, L, L.view().state)
     store.write_json(home.feature(st["slug"]).dir / TRACE_FILE, "trace", {"requirements": table})
     if machine.last_slice(st):

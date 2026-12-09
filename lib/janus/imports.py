@@ -49,7 +49,7 @@ def _nearest(path, candidates):
 
     def shared(c):
         n = 0
-        for a, b in zip(here, c.split("/")):
+        for a, b in zip(here, c.split("/"), strict=False):
             if a != b:
                 break
             n += 1

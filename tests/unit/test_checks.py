@@ -165,6 +165,21 @@ class ApproveAndRunTest(Tmp):
         self.assertTrue(paths.is_within(ev["log"], self.home.local("logs")))
         self.assertIn("exited 3", checks.excerpt(ev))
 
+    def test_checks_that_outlast_the_hook_stop_and_resume(self):
+        """A check's box is cut to the hook's time left; one cut short is not hung, and
+        the next run, given what passed as `skip`, starts with it."""
+        self.approve(checks.make("app", "quick", self.py("print('ok')"), timeout_s=5),
+                     checks.make("app", "slow", self.py("import time; time.sleep(9)"), timeout_s=30))
+        L = ledger.Ledger(self.home.feature("fix"), fold=machine.FOLD)
+        kw = dict(tree="t1", environ=dict(os.environ), phase="stop", token="fix.t01.a1")
+        end = time.monotonic() + checks.GRACE_S + checks.MARGIN_S + 7  # six whole seconds of room
+        reason, c, ev = checks.run_all(L, self.home, "app", self.repo, remaining=lambda: end - time.monotonic(), **kw)
+        self.assertEqual((reason, c["id"], ev["timed_out"]), (checks.OUT_OF_TIME, "slow", True))
+        reason, c, ev = checks.run_all(L, self.home, "app", self.repo, remaining=lambda: 1.0, **kw)
+        self.assertEqual((reason, c["id"], ev), (checks.OUT_OF_TIME, "quick", None))  # nothing starts
+        self.assertEqual(checks.run_all(L, self.home, "app", self.repo, skip={"quick"},
+                                        remaining=lambda: 200.0, **kw), (None, None, None))
+
     def test_hung_child_is_killed_and_reported(self):
         self.approve(checks.make("app", "test", ["sh", "-c", "sleep 60 & sleep 60"], timeout_s=1))
         t = time.monotonic()

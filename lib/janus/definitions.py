@@ -177,7 +177,7 @@ def from_ctags(output):
         if scope and (t.get("scopeKind") not in _CTAGS_SCOPES or "." in scope or "::" in scope):
             continue
         sig = str(t.get("pattern") or t["name"]).strip("/^$").strip().rstrip("{ ")
-        out.setdefault(t["path"].lstrip("./"), []).append(
+        out.setdefault(t["path"].removeprefix("./"), []).append(
             {"name": f"{scope}.{t['name']}" if scope else t["name"],
              "kind": "method" if scope else ("function" if kind == "method" else kind),
              "line": t.get("line", 1), "end": t.get("end", t.get("line", 1)),

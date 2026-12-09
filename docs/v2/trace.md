@@ -24,7 +24,7 @@ Status:
 | 5.4 | Slices and tasks: schema, validation, pointer stamping | `slices`, `tasks`, `ingest` | `unit/test_slices`, `replay/test_slices` | Built |
 | 5.5 | Machine-local files (leases, heartbeats, agents) | `session`, `paths.PluginData` | `replay/test_binding`, `unit/test_hook_entry` | Built |
 | 6.1 | Small path: intake, setup, prepare, build, diff, ship | `machine`, `intake`, `prepare` | `replay/test_small_path`, `unit/test_machine` (state table) | Built |
-| 6.2 | Feature path: spec, challenge, design (once per feature, 23.3), slices, grants, converge, ship, release | `machine`, `planning`, `ship` | `unit/test_machine`, `replay/test_slices`, `replay/test_multirepo` | Built |
+| 6.2 | Feature path: spec, challenge, design (once per feature, 23.3), slices, grants, close, ship, release | `machine`, `planning`, `ship` | `unit/test_machine`, `replay/test_slices`, `replay/test_multirepo` | Built |
 | 6.2 | `Released` waits for a consumer fetch finished after the answer | `machine.release_fetched`, `prepare._release_wait` | `replay/test_multirepo` | Built (2026-12-09) |
 | 6.2 | The pin question alone stays after an automatic release confirmation | — | — | Gap |
 | 6.3 | Parks: each reason's card (rows below) | `parks`, `machine._on_park`, `recover.park_option` | `replay/test_parks`, `unit/test_machine` | Built, one gap below |
@@ -58,7 +58,7 @@ Status:
 | 14 | Prediction, arming, discharge (checker, search, consumer build) | `compat`, `checks.discharge_checks` | `replay/test_obligations` | Built |
 | 15 | Usage, prices, month roll-up, 80% and 100% gates | `meter`, `transcript` | `unit/test_meter`, `replay/test_parks` (Budget) | Built |
 | 15 | Projection on the plan card incl. the conductor's share | `meter.projected`, `conductor.share` | `unit/test_conductor` | Built |
-| 15 | Strong-tier runs count-capped per stage (2 challenge rounds at spec, 2 at design, 2 closing deltas per slice) | `machine` (closing only: `MAX_CONVERGE_ROUNDS`) | `unit/test_machine` | Partial: no cap on challenge rounds |
+| 15 | Strong-tier runs count-capped per stage (2 challenge rounds at spec, 2 at design, 2 closing deltas per slice) | `machine` (closing only: `MAX_CLOSE_ROUNDS`) | `unit/test_machine` | Partial: no cap on challenge rounds |
 | 15 | Economy routing at 80% | `machine.routed_model`, `mainguard` | `replay/test_parks`, `replay/test_verbs` | Built |
 | 15 | Context sensor and its fallback; rotation; drift | `conductor` | `unit/test_conductor`, `replay/test_rotation` | Built |
 | 15 | `context_hard` as a park with `Re-check` | `conductor.rotation` + `mainguard` deny spawns instead | `replay/test_rotation` | Gap: implemented as a spawn refusal, not a park (see list) |
@@ -201,10 +201,11 @@ Built in the stages of tasks.md, Phase G (G0 to G5, 2026-12-09). G6, the fresh-u
 | 23.5 | `acceptance.json`: one entry per `Observe:` example, a check or `prose`; approved with the plan card and shown on it | `drafts._acceptance`, `checks.acceptance_problem`, `cards._acceptance_lines` | `unit/test_gate1`, `replay/test_gates` (Gate1And3b) | Built (G5) |
 | 23.5 | The runner: `expect` (exit code, text), `start` for a running instance, `ready_s` | `checks.run_acceptance`, `hostos.start` | `unit/test_gate1` (Runner) | Built (G5); no browser-driven check has been run |
 | 23.5 | The guard: a check that passes on the pristine tree sends the design back; the rewritten ones are guarded | `closing.guard`, `machine.acceptance_vacuous`, `provision._prepared` | `replay/test_gates` (Gate1And3b) | Built (G5); a check changed after work is built is not guarded (stated in 23.5) |
-| 23.6 | `janus close` at the end of every slice: discharge; a repo's last slice: acceptance and whole-diff ratchets | `closing.close_request`, `machine.closing_due`, `machine.closed` | `unit/test_machine` (Grants, PropertyTest), `replay/test_gates`, `replay/test_obligations`, `replay/test_slices` | Built (G5); the whole-diff ratchet at close has no replay scenario; `janus close` does not budget its time against the hook's deadline |
+| 23.4 | Checks fit the hook: a check's box is cut to the time left; one cut short resumes at the agent's next stop (not the retry block), or at the next `janus recover` | `checks.run_all`, `stop.checks_on`, `stop._deferred`, `recover` | `unit/test_checks`, `unit/test_gate3a` (StopDeferral) | Built (validation); `janus prepare` (setup, first check, baselines, the guard) still does not budget its time |
+| 23.6 | `janus close` at the end of every slice: discharge; a repo's last slice: acceptance and whole-diff ratchets | `closing.close_request`, `machine.closing_due`, `machine.closed` | `unit/test_machine` (Grants, PropertyTest), `replay/test_gates`, `replay/test_obligations`, `replay/test_slices` | Built (G5); the whole-diff ratchet at close has no replay scenario. Time: each step checks the hook's time left; a close that does not fit records what ran and resumes on the next `janus close` (`replay/test_gates`) |
 | 23.6 | Traceability: `met`, `by eye`, `failed`, `untested`; `trace.json`; the last card's summary | `closing.trace`, `closing.summary`, `cards._slice_detail` | `replay/test_gates` (Gate1And3b), `replay/test_slices` | Built (G5) |
-| 23.6 | Findings go to the planner as a delta, at most twice for a slice | `machine.closed`, `machine._converged` | `unit/test_machine` (Grants) | Built (G5) |
-| 23.6 | The reviewer's one pass: unrequested only | `planning.reviewer_spec`, `drafts.validate_converge` | `unit/test_converge`, `unit/test_machine`, `replay/test_slices` (Resize) | Built (G5) |
+| 23.6 | Findings go to the planner as a delta, at most twice for a slice | `machine.closed`, `machine._close_verdict` | `unit/test_machine` (Grants) | Built (G5) |
+| 23.6 | The reviewer's one pass: unrequested only | `planning.reviewer_spec`, `drafts.validate_unrequested` | `unit/test_unrequested`, `unit/test_machine`, `replay/test_slices` (Resize) | Built (G5) |
 | 23.6 | Cut: per-slice converge; no reviewer token in the grant's workflow | `reading.grant_args`, `workflows/slice.js` | `unit/test_slice_js`, `unit/test_machine` | Built (G5) |
 | 23.1 | The delta lands in the map when a repo's commit is recorded | `closing.land_delta`, `closing.on_appended` | `replay/test_gates` (Gate1And3b) | Built (G5) |
 
@@ -214,7 +215,7 @@ Built in the stages of tasks.md, Phase G (G0 to G5, 2026-12-09). G6, the fresh-u
 |---|---|---|---|
 | 1 | 6.2 | Ask the pin question after an automatic release confirmation | Build: one card when the fetch confirms the release |
 | 2 | 6.3, 15 | `context_hard` as a park with `Re-check` (code refuses spawns and marks `rotation_required` instead) | Cut: change the spec to what the code does; the refusal already stops the work and says why |
-| 3 | 15 | Cap strong-tier challenge rounds at 2 per stage | Build: a counter like converge's |
+| 3 | 15 | Cap strong-tier challenge rounds at 2 per stage | Build: a counter like the close rounds |
 | 4 | 17.4 | Compatibility notes in the drafted commit message | Build: one line per acknowledged obligation |
 | 5 | 18 | Managed policy check | Defer to Phase 7, as planned |
 | 6 | 4 | Module line budgets of spec 4 (machine 550) | Cut the budgets from the spec; keep the enforced caps |

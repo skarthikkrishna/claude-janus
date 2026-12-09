@@ -46,7 +46,7 @@ from janus.hook.decision import Decision
 COMMIT_TIMEOUT_S = 300   # 17.4: a first pre-commit run installs its environments
 COMMIT_TIMEOUT_MAX = 300  # 7.1: hooks.json's Bash entry (360 s) is this plus 60 s
 KILL_GRACE_S = 30
-MARGIN_S = 10             # kept back from the handler deadline after every step
+MARGIN_S = checks.MARGIN_S  # kept back from the handler deadline after every step
 MIN_COMMIT_S = 20         # a commit is not started with less time box than this
 EXCERPT = 600
 LOG_SAMPLE = 20
@@ -187,7 +187,8 @@ def digest_notes(home, st):
         if r.get("id") != "setup" and ev_tree and r.get("tree") == ev_tree:
             last[r["id"]] = r
     if last:
-        out["checks"] = ", ".join("{} {}".format(i, "passed" if r.get("ok", r.get("exit") == 0) and
+        out["checks"] = ", ".join("{} {}".format(i, "not judged (no baseline)" if r.get("unjudged") else
+                                             "passed" if r.get("ok", r.get("exit") == 0) and
                                              not r.get("timed_out") else "failed")
                                   for i, r in sorted(last.items()))
     try:
@@ -282,8 +283,7 @@ def _need(remaining, seconds, what):
 
 
 def checks_budget(home, repo):
-    return sum(int(x.get("timeout_s") or checks.DEFAULT_TIMEOUT_S) + checks.GRACE_S
-               for x in checks.runnable(home, repo))
+    return sum(checks.budget_s(x) for x in checks.runnable(home, repo))
 
 
 def _run_checks(environ, home, L, st, c, tree):

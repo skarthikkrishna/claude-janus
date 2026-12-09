@@ -361,10 +361,10 @@ def validate_decision(draft, ctx):
 
 # 23.6: the first three classes of plan 4.10 are checked in code now (closing.py); the
 # reviewer's pass reports only what was built that nothing asked for
-CONVERGE_CLASSES = ("unrequested",)
+UNREQUESTED_CLASSES = ("unrequested",)
 
 
-def validate_converge(draft, ctx):
+def validate_unrequested(draft, ctx):
     """23.6: the end-of-feature pass's findings, each anchored."""
     raw = _read(draft, "findings.json")
     if raw is None:
@@ -381,8 +381,8 @@ def validate_converge(draft, ctx):
         if not isinstance(f, dict):
             out.append(f"finding {i} is not an object")
             continue
-        if f.get("class") not in CONVERGE_CLASSES:
-            out.append("finding %d: class must be %s" % (i, ", ".join(CONVERGE_CLASSES)))
+        if f.get("class") not in UNREQUESTED_CLASSES:
+            out.append("finding %d: class must be %s" % (i, ", ".join(UNREQUESTED_CLASSES)))
         if not isinstance(f.get("what"), str) or not f["what"].strip():
             out.append(f"finding {i}: what must say what is wrong")
         anchor = f.get("requirement") or f.get("where")
@@ -394,7 +394,7 @@ def validate_converge(draft, ctx):
 
 
 VALIDATORS = {"challenge": validate_challenge, "decision": validate_decision,
-              "converge": validate_converge, "spec": validate_spec, "design": validate_design, "knowledge": validate_knowledge,
+              "unrequested": validate_unrequested, "spec": validate_spec, "design": validate_design, "knowledge": validate_knowledge,
               "spec_delta": validate_spec, "design_delta": validate_design}
 
 

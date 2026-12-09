@@ -18,6 +18,8 @@ bounded: past MAX_BYTES of code it stops and says so instead of guessing.
 import os
 import re
 
+from janus import definitions
+
 CODE = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".java", ".kt", ".go", ".rb", ".rs",
         ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".php", ".swift", ".scala", ".sh")
 WINDOW = 6            # lines; shorter repeats are too often coincidence
@@ -27,9 +29,7 @@ MAX_FINDINGS = 12
 COMMENT = re.compile(r"^(#|//|/\*|\*|--|<!--)")
 STRING = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")
 NUMBER = re.compile(r"\b\d+(?:\.\d+)?\b")
-DEFINITION = re.compile(
-    r"^\s*(?:export\s+)?(?:default\s+)?(?:public\s+|private\s+|protected\s+|static\s+|async\s+)*"
-    r"(?:def|class|function|func|fn|interface)\s+([A-Za-z_][A-Za-z0-9_]{3,})")
+MIN_NAME = 4  # shorter names are too often found by chance
 ENTRY = re.compile(r"^(main|test|Test|setUp|tearDown|__)")
 
 
@@ -109,20 +109,22 @@ DECORATOR = re.compile(r"^\s*@")  # registered by a decorator: reached through a
 
 
 def _unused(texts, mine):
+    """Functions, classes and methods on added lines whose name appears nowhere else.
+    Definitions come from their owner (definitions.py); a language it does not read is
+    not scanned for this."""
     out = []
     everything = None
     for p in sorted(mine):
         lines = texts[p].splitlines()
-        for n, line in enumerate(lines, 1):
-            if n not in mine[p]:
-                continue
-            m = DEFINITION.match(line)
-            if not m or ENTRY.match(m.group(1)) or (n > 1 and DECORATOR.match(lines[n - 2])):
+        for d in definitions.extract(p, texts[p])[0]:
+            n, name = d["line"], d["name"].rsplit(".", 1)[-1]
+            if d["kind"] == "constant" or n not in mine[p] or len(name) < MIN_NAME \
+                    or ENTRY.match(name) or (n > 1 and DECORATOR.match(lines[n - 2])):
                 continue
             if everything is None:
                 everything = "\n".join(texts.values())
-            if len(re.findall(rf"\b{re.escape(m.group(1))}\b", everything)) < 2:
-                out.append({"file": p, "line": n, "name": m.group(1)})
+            if len(re.findall(rf"\b{re.escape(name)}\b", everything)) < 2:
+                out.append({"file": p, "line": n, "name": name})
                 if len(out) >= MAX_FINDINGS:
                     return out
     return out

@@ -39,7 +39,7 @@ class Profiles(unittest.TestCase):
 class Presets(unittest.TestCase):
     def test_rows(self):
         self.assertEqual(machine.preset({"preset": "prototype"}),
-                         {"s_judge": False, "judge": False, "challenge": False, "converge": False})
+                         {"s_judge": False, "judge": False, "challenge": False, "unrequested": False})
         self.assertTrue(machine.preset({"preset": "strict"})["s_judge"])
         self.assertFalse(machine.preset({"preset": "standard"})["s_judge"])
         self.assertTrue(machine.preset({"preset": "standard"})["challenge"])

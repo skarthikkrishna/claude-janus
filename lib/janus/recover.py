@@ -23,6 +23,8 @@ from janus import doctor, fresh, gitx, inplace, intake, ledger, machine, parks, 
 from janus.hook.decision import Decision
 
 FINISH, ROLLBACK, NOT_NOW = "Finish the stop pipeline", "Roll back and retry", "Not now"
+MORE_TIME = ("janus: the checks need more time than one call allows; run `janus recover` "
+             "again to resume them.\n")
 
 
 def released_event(L, tok):
@@ -65,7 +67,7 @@ def request(payload, ctx, args):
     if not live and st["stage"] == "build" and st["park"] is None and \
             (not st["authorised"] or (pending and st.get("park_choice") in parks.RECOVER_ACTS)) and \
             st.get("park_choice") in parks.REEVALUATE + parks.RECOVER_ACTS:
-        done = park_option(ctx.environ, home, L, st)
+        done = park_option(ctx.environ, home, L, st, ctx.remaining)
         said = ""
         if isinstance(done, tuple):  # an option with something to tell the operator
             done, said = done
@@ -79,8 +81,10 @@ def request(payload, ctx, args):
     choice = st.get("recover_choice")
     if choice == FINISH:
         stop.run(ctx.environ, home, L, tok, {"stop_hook_active": True,
-                                             "agent_transcript_path": None})
+                                             "agent_transcript_path": None}, remaining=ctx.remaining)
         st = L.view().state
+        if st["orders"][tok]["status"] == "released":  # the checks ran out of time
+            return Decision(), MORE_TIME
         L.transact(lambda s: ledger.event("recovered", {"token": tok, "how": "finish"})
                    if s.get("recover_choice") else None)
         return Decision(), requests.outcome(L, f"janus: finished the stop pipeline for {tok}")
@@ -132,7 +136,7 @@ def _accepted_paths(L, tok):
     return []
 
 
-def park_option(environ, home, L, st):
+def park_option(environ, home, L, st, remaining=None):
     """Do the work the chosen park option names; the work tree changes only here."""
     choice, tok = st["park_choice"], _last_builder(st)
     ctx = stop.repo_context(home, st)
@@ -194,10 +198,10 @@ def park_option(environ, home, L, st):
         if accept:
             L.transact(lambda s: ledger.event("scope_changed", {"override": True,
                                                                 "accepted": accept}))
-        stop.evaluate(environ, home, L, tok, accept=accept,
-                      adopt=choice in ("Adopt it", "Acknowledge"),
-                      new_base=gitx.rev(ctx["worktree"], "HEAD") if choice == "Adopt the new HEAD"
-                      else None)
+        head = gitx.rev(ctx["worktree"], "HEAD") if choice == "Adopt the new HEAD" else None
+        if stop.evaluate(environ, home, L, tok, accept=accept, adopt=choice in ("Adopt it", "Acknowledge"),
+                         new_base=head, remaining=remaining) is None:
+            return Decision(), MORE_TIME
     return Decision()
 
 
