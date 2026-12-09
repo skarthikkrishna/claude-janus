@@ -183,7 +183,7 @@ class Simple(Base):
         self.answer("Unlock the named tests for this task")
         st = self.recover()
         self.assertEqual(st["authorised"], "f1.s0.t01.b2")
-        self.assertIn("tests/test_app.py", st["unlocked"])
+        self.assertEqual(st["unlocked"], {"t01": ["tests/test_app.py"]})
         self.builder(extra={"tests/test_app.py": "def test_greet():\n    assert True\n"})
         self.assertEqual(self.st()["stage"], "diff_review")
 
@@ -362,7 +362,7 @@ class Budget(Base):
         self.spend(0.81 * 2000)
         self.assertTrue(self.order().denied)
         self.assertEqual(self.st()["park"]["reason"], "budget_80")
-        self.assertEqual(self.labels(), ["Continue", "Switch strong roles to economy", "Abandon"])
+        self.assertEqual(self.labels(), ["Continue", "Abandon"])
         from janus import meter
         self.assertEqual(self.st()["cards"]["park"]["detail"]["month"], meter.month_of())
         self.answer("Continue")

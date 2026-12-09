@@ -78,7 +78,7 @@ PARK_LABELS = {
     "artifact_edited": ("Re-open the gate with my edit", "Restore the approved version", "Abandon"),
     "in_place_moved": ("Adopt the new HEAD", "Re-check", "Abandon"),
     "in_place_foreign": ("They are mine: leave them out", "Roll back those paths", "Abandon"),
-    "budget_80": ("Continue", "Switch strong roles to economy", "Abandon"),
+    "budget_80": ("Continue", "Abandon"),
     "budget_100": ("Re-check", "Abandon"),
     "conductor_drift": ("Re-check", "Abandon"),
 }
@@ -312,7 +312,7 @@ def apply(state, ev):
         state["rotation_required"] = d.get("session") or True  # the session that must rotate
     elif name == "lease_transferred":
         state["rotation_required"] = None
-    elif name == "value_set" and d.get("field") in ("budget_ack", "economy_only", "conductor_drift",
+    elif name == "value_set" and d.get("field") in ("budget_ack", "conductor_drift",
                                                     "knowledge_missing"):
         state[d["field"]] = d.get("value")
     elif name == "value_set" and d.get("field") == "commit_withheld":
@@ -462,7 +462,9 @@ def apply(state, ev):
         for path, blob in (d.get("paths") or {}).items():
             lock[path] = {"blob": blob, "task": d.get("task")}
     elif name == "tests_unlocked":
-        state.setdefault("unlocked", []).extend(d.get("paths") or [])
+        # D14: for the task that asked, not for the tasks after it
+        state.setdefault("unlocked", {}).setdefault(d.get("task") or "t01", []).extend(
+            d.get("paths") or [])
     elif name == "judge_verdict":
         state["judge"] = {k: d.get(k) for k in ("verdict", "note", "demoted")}
         if d.get("verdict") == "reject":
@@ -525,7 +527,7 @@ def _record_rulings(state, rulings, scope):
                 old["superseded_by"] = r["id"]
                 r["supersedes"] = old["id"]
         have.append(r)
-FOLD = Fold("machine/1", initial, apply)
+FOLD = Fold("machine/2", initial, apply)
 
 
 # --- helpers --------------------------------------------------------------------
@@ -1526,16 +1528,12 @@ def _on_park(state, option):
             out.append(_issue(state, gate, kind=c.get("kind"), labels=c.get("labels"),
                               detail=dict(c.get("detail") or {}, note="Re-opened with your edit.")))
         return out
-    if state["park"]["reason"] == "budget_80" and option in ("Continue",
-                                                             "Switch strong roles to economy"):
-        # acknowledged for this month (the release re-checks); economy routing is recorded
-        out = [event("gate_passed", {"gate": "park", "option": option}),
-               event("value_set", {"field": "budget_ack",
-                                   "value": (state["cards"]["park"].get("detail") or {}).get("month")}),
-               event("resumed", {"reason": "budget_80", "stage": stage, "option": option})]
-        if option != "Continue":
-            out.insert(2, event("value_set", {"field": "economy_only", "value": True}))
-        return out
+    if state["park"]["reason"] == "budget_80" and option == "Continue":
+        # acknowledged for this month (the release re-checks)
+        return [event("gate_passed", {"gate": "park", "option": option}),
+                event("value_set", {"field": "budget_ack",
+                                    "value": (state["cards"]["park"].get("detail") or {}).get("month")}),
+                event("resumed", {"reason": "budget_80", "stage": stage, "option": option})]
     if option == ACK_WIDER:  # obligation_armed: the named files join what was acknowledged;
         # `janus recover` then re-evaluates the work as it is (REEVALUATE)
         pd = state["cards"]["park"].get("detail") or {}

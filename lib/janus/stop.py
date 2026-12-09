@@ -74,7 +74,8 @@ def _task(home, st):
 def locked_paths(state, repo, task="t01"):
     """The feature's test lock for `repo`, less what this task itself locked (D14:
     the lock guards one task's tests against later tasks)."""
-    unlocked = set(state.get("unlocked") or []) | set((state.get("reopens") or {}).get(task) or [])
+    unlocked = set((state.get("unlocked") or {}).get(task) or []) | \
+        set((state.get("reopens") or {}).get(task) or [])
     return [p for p, v in ((state.get("test_lock") or {}).get(repo) or {}).items()
             if v.get("task") != task and p not in unlocked]
 
@@ -364,7 +365,7 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
     base_commit = st["bases"].get(ctx["repo"], {}).get("commit") or base["head"]
     diff = gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"], base["tree"], now["tree"]) \
         if now["tree"] and base.get("tree") else []
-    lock = locked_paths(st, ctx["repo"])
+    lock = locked_paths(st, ctx["repo"], (st.get("task") or {}).get("id", "t01"))
     here = provision.in_place(st)
     if here:
         from janus import inplace

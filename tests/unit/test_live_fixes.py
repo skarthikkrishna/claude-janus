@@ -38,6 +38,15 @@ class Reopens(unittest.TestCase):
         self.assertEqual(stop.locked_paths(s, "app", "t02"), [])
         self.assertEqual(stop.locked_paths(s, "app", "t03"), ["tests/test_k.py"])
 
+    def test_an_unlock_on_a_park_card_holds_for_its_task_only(self):
+        from janus import stop
+        s = machine.initial()
+        s["test_lock"] = {"app": {"tests/test_k.py": {"task": "t01"}}}
+        s = machine.apply(s, event("tests_unlocked", {"repo": "app", "task": "t02",
+                                                      "paths": ["tests/test_k.py"]}))
+        self.assertEqual(stop.locked_paths(s, "app", "t02"), [])
+        self.assertEqual(stop.locked_paths(s, "app", "t03"), ["tests/test_k.py"])
+
 
 class Ownership(unittest.TestCase):
     """Live P5-09: a task that only creates files owns nothing else."""
