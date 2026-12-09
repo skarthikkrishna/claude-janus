@@ -200,7 +200,7 @@ def on_intake(environ, home, lease, option, answers, sid, rec):
         return machine.intake_small(
             s, checks_approved=approved is not None, mode="in_place" if here else "worktree",
             in_place_branch=d.get("in_place_branch") if here else None,
-            check_ids=[c["id"] for c in (approved or {}).get("checks", []) if c["id"] != "setup"],
+            check_ids=[c["id"] for c in checks.runnable(home, repo)] if approved else [],
             **common)
     _create(environ, home, lease, answers, sid, slug, repo, "S", small, text)
     return "feature %s created" % slug

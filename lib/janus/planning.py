@@ -251,7 +251,7 @@ def _check_ids(home):
     parts = []
     for r in workspace.read(home).get("repos", []):
         try:
-            ids = [c["id"] for c in checks.approved(home, r["id"])["checks"] if c["id"] != "setup"]
+            ids = [c["id"] for c in checks.runnable(home, r["id"])]
         except Exception:
             ids = []
         parts.append("in repo %s: %s" % (r["id"], ", ".join('"%s"' % i for i in ids) or "none"))

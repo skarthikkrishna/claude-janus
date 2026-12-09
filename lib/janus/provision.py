@@ -157,21 +157,26 @@ def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
                     if r["repo"] == repo and r["id"] == cid and r["exit"] == 0 and r["tree"] == tree]
             if done:
                 continue  # resumed run: this step already passed on this tree
-            ev = checks.run(home, repo, cid, wt, tree=tree, environ=environ)
-            data = {k: ev[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree",
-                                       "log_hash")}
-            data["phase"] = phase
-            L.transact(lambda s, data=data: ledger.event("check_run", data))
-            if ev["exit"] != 0 or ev["timed_out"]:
-                excerpt = checks.excerpt(ev)
-                return L.transact(lambda s: machine.prepared(
-                    s, repo=repo, ok=False, reason="env_blocked",
-                    detail={"text": "%s failed in the new work tree:\n%s" % (cid, excerpt)}))
+            _prove(environ, home, L, repo, cid, wt, tree, phase, "the new work tree")
     except (ProvisionError, checks.CheckError, gitx.GitError) as e:
-        msg = str(e)
-        return L.transact(lambda s: machine.prepared(s, repo=repo, ok=False, reason="env_blocked",
-                                                     detail={"text": msg}))
-    ids = [c["id"] for c in checks.approved(home, repo)["checks"] if c["id"] != "setup"]
+        return _blocked(L, repo, str(e))
+    return _prepared(home, L, repo)
+
+
+def _prove(environ, home, L, repo, cid, where, tree, phase, name):
+    """Run one check of the recipe; a failure is a ProvisionError carrying its excerpt."""
+    ev = checks.run_recorded(L, home, repo, cid, where, tree=tree, environ=environ, phase=phase)
+    if ev["exit"] != 0 or ev["timed_out"]:
+        raise ProvisionError("%s failed in %s:\n%s" % (cid, name, checks.excerpt(ev)))
+
+
+def _blocked(L, repo, text):
+    return L.transact(lambda s: machine.prepared(s, repo=repo, ok=False, reason="env_blocked",
+                                                 detail={"text": text}))
+
+
+def _prepared(home, L, repo):
+    ids = [c["id"] for c in checks.runnable(home, repo)]
     return L.transact(lambda s: machine.prepared(s, repo=repo, ok=True, check_ids=ids))
 
 
@@ -190,20 +195,8 @@ def _provision_in_place(environ, home, L, repo, st):
         rec = checks.approved(home, repo)
         cid = (checks.first_check(rec) or {}).get("id")
         if cid:
-            tree = gitx.rev(checkout, "HEAD^{tree}")
-            ev = checks.run(home, repo, cid, checkout, tree=tree, environ=environ)
-            data = {k: ev[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree",
-                                       "log_hash")}
-            data["phase"] = "first"
-            L.transact(lambda s, data=data: ledger.event("check_run", data))
-            if ev["exit"] != 0 or ev["timed_out"]:
-                excerpt = checks.excerpt(ev)
-                return L.transact(lambda s: machine.prepared(
-                    s, repo=repo, ok=False, reason="env_blocked",
-                    detail={"text": "%s failed in your checkout:\n%s" % (cid, excerpt)}))
+            _prove(environ, home, L, repo, cid, checkout, gitx.rev(checkout, "HEAD^{tree}"),
+                   "first", "your checkout")
     except (ProvisionError, checks.CheckError, gitx.GitError) as e:
-        msg = str(e)
-        return L.transact(lambda s: machine.prepared(s, repo=repo, ok=False, reason="env_blocked",
-                                                     detail={"text": msg}))
-    ids = [c["id"] for c in checks.approved(home, repo)["checks"] if c["id"] != "setup"]
-    return L.transact(lambda s: machine.prepared(s, repo=repo, ok=True, check_ids=ids))
+        return _blocked(L, repo, str(e))
+    return _prepared(home, L, repo)

@@ -22,7 +22,7 @@ import re
 import shlex
 import time
 
-from janus import gitx, hostos, paths, store
+from janus import gitx, hostos, ledger, paths, store
 
 SLOT = "{slot}"
 SLOT_ARG = re.compile(r"^[A-Za-z0-9_./:#-]+$")
@@ -239,6 +239,46 @@ def approved(home, repo):
     rec = store.read_json(approved_path(home, repo), "checks") or {"checks": [], "hashes": {}}
     rec.setdefault("copy", [])
     return rec
+
+
+def runnable(home, repo):
+    """The repo's approved checks that judge a change: all but `setup`, the recipe step."""
+    return [c for c in approved(home, repo)["checks"] if c["id"] != "setup"]
+
+
+EVENT_FIELDS = ("repo", "id", "exit", "timed_out", "duration_s", "tree", "log_hash")
+
+
+def run_recorded(L, home, repo, cid, worktree, args=(), *, tree, environ, phase, token=None):
+    """Run one approved check and append its `check_run` event. Returns the evidence."""
+    ev = run(home, repo, cid, worktree, args, tree=tree, environ=environ)
+    data = dict({k: ev[k] for k in EVENT_FIELDS}, phase=phase)
+    if token:
+        data["token"] = token
+    if args:
+        data["args"] = list(args)
+    L.transact(lambda s: ledger.event("check_run", data))
+    return ev
+
+
+def run_all(L, home, repo, worktree, *, tree, environ, phase, token=None, skip=()):
+    """Run the repo's runnable checks in order on `tree`, each recorded. Stops at the
+    first that fails or times out. Returns (reason, check, evidence): reason is None
+    when all passed, else "check_hung" or "check_failed"."""
+    for c in runnable(home, repo):
+        if c["id"] in skip:
+            continue
+        ev = run_recorded(L, home, repo, c["id"], worktree, tree=tree, environ=environ,
+                          phase=phase, token=token)
+        if ev["timed_out"]:
+            return "check_hung", c, ev
+        if ev["exit"] != 0:
+            return "check_failed", c, ev
+    return None, None, None
+
+
+def hung_text(check):
+    return "%s ran past %ss" % (check["id"], check["timeout_s"])
 
 
 def has_approved(home, repo):

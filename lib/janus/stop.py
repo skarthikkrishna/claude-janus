@@ -237,8 +237,7 @@ def run(environ, home, L, tok, payload):
             "verdicts": [{"kind": v.kind, **v.detail} for v in verdicts]}))
     bad = reconcile.parks(verdicts)
     if bad:
-        detail = {"text": "%s: %s" % (bad.kind.replace("_", " "),
-                                      ", ".join(bad.detail.get("paths", [])) or bad.detail)}
+        detail = {"text": violation_text(bad)}
         park = lambda: finish(lambda s: machine.order_parked(s, tok, bad.park, detail))
         if bad.kind in SECOND_TIME:
             return block_or("reconcile", "janus: you changed paths outside this task: %s. Put "
@@ -254,30 +253,24 @@ def run(environ, home, L, tok, payload):
         if armed:  # once per reconciled tree: a later stop re-checks its edits
             return finish(lambda s: machine.order_parked(s, tok, "obligation_armed", armed))
 
-    # 4. checks, on the reconciled tree
-    rec = checks.approved(home, ctx["repo"])
-    for c in [c for c in rec["checks"] if c["id"] != "setup"]:
-        passed = [r for r in st.get("checks_run", []) if r.get("id") == c["id"] and
-                  r.get("tree") == now["tree"] and r.get("exit") == 0 and not r.get("timed_out")]
-        if passed:
-            continue  # resumed run: this check already passed on this tree
-        ev = checks.run(home, ctx["repo"], c["id"], ctx["worktree"], tree=now["tree"], environ=environ)
-        data = {k: ev[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree", "log_hash")}
-        L.transact(lambda s, data=data: ledger.event("check_run", dict(data, token=tok, phase="stop")))
-        st = L.view().state
-        if ev["timed_out"]:
-            snap_parked(home, L, tok, ctx)
-            return finish(lambda s: machine.order_parked(
-                s, tok, "check_hung", {"text": "%s ran past %ss" % (c["id"], c["timeout_s"])}))
-        if ev["exit"] != 0:
-            text = checks.excerpt(ev)
+    # 4. checks, on the reconciled tree; a resumed run skips those that passed on it
+    passed = {r["id"] for r in st.get("checks_run", []) if r.get("tree") == now["tree"]
+              and r.get("exit") == 0 and not r.get("timed_out")}
+    reason, check, ev = checks.run_all(L, home, ctx["repo"], ctx["worktree"], tree=now["tree"],
+                                       environ=environ, phase="stop", token=tok, skip=passed)
+    st = L.view().state
+    if reason == "check_hung":
+        snap_parked(home, L, tok, ctx)
+        return finish(lambda s: machine.order_parked(s, tok, "check_hung",
+                                                     {"text": checks.hung_text(check)}))
+    if reason == "check_failed":
+        text = checks.excerpt(ev)
 
-            def give_up(text=text):
-                snap_parked(home, L, tok, ctx)
-                return finish(lambda s: machine.order_parked(s, tok, "check_failed",
-                                                             {"text": text}))
-            return block_or("checks", "janus: a check failed. Fix it, then stop again.\n" + text,
-                            give_up)
+        def give_up():
+            snap_parked(home, L, tok, ctx)
+            return finish(lambda s: machine.order_parked(s, tok, "check_failed", {"text": text}))
+        return block_or("checks", "janus: a check failed. Fix it, then stop again.\n" + text,
+                        give_up)
 
     # 5. re-snapshot after checks (in place: the owned tree; checks' outputs are not owned)
     after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
@@ -291,15 +284,26 @@ def run(environ, home, L, tok, payload):
                                                          "tree": after, "check_output": added}))
 
     # 6. advance
-    base_tree = gitx.rev(ctx["worktree"], (st["bases"].get(ctx["repo"], {}).get("commit") or
-                                           base["head"]) + "^{tree}")
-    rows = gitx.numstat(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, after)
-    lines = sum(a + r for _, a, r in rows)
-    tests = judge.test_paths(ctx, after, rows, test_roots(home, ctx["repo"]))
-    return finish(lambda s: machine.order_done(
-        s, tok, status="done", checks_green=True, reconciled=True, files=len(rows), lines=lines,
-        evidence={"tree": after, "diff": rows[:50], "note": note, "tests": tests,
-                  "base_tree": base_tree}))
+    size = evaluated(home, ctx, st["bases"].get(ctx["repo"], {}).get("commit") or base["head"],
+                     after, note)
+    return finish(lambda s: machine.order_done(s, tok, status="done", checks_green=True,
+                                               reconciled=True, **size))
+
+
+def violation_text(bad):
+    return "%s: %s" % (bad.kind.replace("_", " "),
+                       ", ".join(bad.detail.get("paths", [])) or bad.detail)
+
+
+def evaluated(home, ctx, base_commit, tree, note):
+    """What the machine records for an evaluated tree: its size against the base, and
+    the evidence the diff card and the judge read."""
+    base_tree = gitx.rev(ctx["worktree"], base_commit + "^{tree}")
+    rows = gitx.numstat(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, tree)
+    tests = judge.test_paths(ctx, tree, rows, test_roots(home, ctx["repo"]))
+    return {"files": len(rows), "lines": sum(a + r for _, a, r in rows),
+            "evidence": {"tree": tree, "diff": rows[:50], "note": note, "tests": tests,
+                         "base_tree": base_tree}}
 
 
 def obligation_check(home, L, st, tok, ctx, base_tree, diff, tree):
@@ -364,36 +368,25 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
         L.transact(lambda s: machine.reevaluated(s, **kw))
         return L.view().state
     if bad:
-        return end(ok=False, park_reason=bad.park, detail={"text": "%s: %s" % (
-            bad.kind.replace("_", " "), ", ".join(bad.detail.get("paths", [])) or bad.detail)})
+        return end(ok=False, park_reason=bad.park, detail={"text": violation_text(bad)})
     if machine.is_feature(st):
         armed = obligation_check(home, L, L.view().state, tok, ctx, base["tree"], diff, now["tree"])
         if armed:
             return end(ok=False, park_reason="obligation_armed", detail=armed)
-    for c in [c for c in checks.approved(home, ctx["repo"])["checks"] if c["id"] != "setup"]:
-        ev = checks.run(home, ctx["repo"], c["id"], ctx["worktree"], tree=now["tree"], environ=environ)
-        data = {k: ev[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree", "log_hash")}
-        L.transact(lambda s, data=data: ledger.event("check_run", dict(data, token=tok,
-                                                                       phase="recover")))
-        if ev["timed_out"]:
-            snap_parked(home, L, tok, ctx)
-            return end(ok=False, park_reason="check_hung",
-                       detail={"text": "%s ran past %ss" % (c["id"], c["timeout_s"])})
-        if ev["exit"] != 0:
-            snap_parked(home, L, tok, ctx)
-            return end(ok=False, park_reason="check_failed", detail={"text": checks.excerpt(ev)})
+    reason, check, ev = checks.run_all(L, home, ctx["repo"], ctx["worktree"], tree=now["tree"],
+                                       environ=environ, phase="recover", token=tok)
+    if reason:
+        snap_parked(home, L, tok, ctx)
+        return end(ok=False, park_reason=reason, detail={
+            "text": checks.hung_text(check) if reason == "check_hung" else checks.excerpt(ev)})
     after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
     if here:
         after = inplace.snapshot(home, st, ctx)
     if after != now["tree"]:
         L.transact(lambda s: ledger.event("reconciled", {"token": tok, "phase": "after_checks",
                                                          "tree": after}))
-    base_tree = gitx.rev(ctx["worktree"], base_commit + "^{tree}")
-    rows = gitx.numstat(ctx["worktree"], ctx["objdir"], ctx["index"], base_tree, after)
-    tests = judge.test_paths(ctx, after, rows, test_roots(home, ctx["repo"]))
-    return end(ok=True, files=len(rows), lines=sum(a + r for _, a, r in rows),
-               evidence={"tree": after, "diff": rows[:50], "tests": tests, "base_tree": base_tree,
-                         "note": "re-evaluated after: %s" % st.get("park_choice")})
+    return end(ok=True, **evaluated(home, ctx, base_commit, after,
+                                    "re-evaluated after: %s" % st.get("park_choice")))
 
 
 # --- other roles (8.4 steps 1-3 and 7; P2-04) ---------------------------------------
@@ -650,12 +643,8 @@ def judge_verdict(environ, home, L, tok, doc):
         approved = checks.approved(home, ctx["repo"])["checks"]
 
         def run_check(c, args):
-            r = checks.run(home, ctx["repo"], c["id"], ctx["worktree"], args, tree=ev.get("tree"),
-                           environ=environ)
-            data = {k: r[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree",
-                                      "log_hash")}
-            L.transact(lambda s: ledger.event("check_run", dict(data, token=tok, phase="judge",
-                                                                args=list(args))))
+            r = checks.run_recorded(L, home, ctx["repo"], c["id"], ctx["worktree"], args,
+                                    tree=ev.get("tree"), environ=environ, phase="judge", token=tok)
             return None if r["timed_out"] else r["exit"]
         task = st.get("task") or {}
         good = judge.checkable(evidence, changed=changed, approved=approved, run_check=run_check,

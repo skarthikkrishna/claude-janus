@@ -240,7 +240,7 @@ def eval_text(home, st):
             "branch": c["branch"], "worktree": str(wt),
             "files": [tuple(r) for r in (st.get("evaluated") or {}).get("diff") or []],
             "checks": digest_notes(home, st).get("checks"),
-            "try": [shlex.join(x["argv"]) for x in _check_list(home, c["repo"])],
+            "try": [shlex.join(x["argv"]) for x in checks.runnable(home, c["repo"])],
             "commit": shipped.get("commit"), "by": shipped.get("by"), "committer": committer,
             "remote": c["remotes"][0] if c["remotes"] else None,
             "checkout_changed": list(st.get("checkout_changed") or []),
@@ -310,13 +310,9 @@ def _snapshot_full(home, st, c):
     return fresh.snapshot_tree(home, st["slug"], c["repo"], c["worktree"])
 
 
-def _check_list(home, repo):
-    return [x for x in checks.approved(home, repo)["checks"] if x["id"] != "setup"]
-
-
 def checks_budget(home, repo):
     return sum(int(x.get("timeout_s") or checks.DEFAULT_TIMEOUT_S) + checks.GRACE_S
-               for x in _check_list(home, repo))
+               for x in checks.runnable(home, repo))
 
 
 def _run_checks(environ, home, L, st, c, tree):
@@ -334,14 +330,9 @@ def _run_checks(environ, home, L, st, c, tree):
                                                              "why": VERIFY_WHY, "verify": tree}))
         gitx.rollback(wt, c["objdir"], c["index"], tree)
     try:
-        for chk in _check_list(home, c["repo"]):
-            ev = checks.run(home, c["repo"], chk["id"], wt, tree=tree, environ=environ)
-            data = {k: ev[k] for k in ("repo", "id", "exit", "timed_out", "duration_s", "tree",
-                                       "log_hash")}
-            L.transact(lambda s, data=data: ledger.event("check_run", dict(data, phase="ship")))
-            if ev["exit"] != 0 or ev["timed_out"]:
-                return False, checks.excerpt(ev)
-        return True, ""
+        reason, _, ev = checks.run_all(L, home, c["repo"], wt, tree=tree, environ=environ,
+                                       phase="ship")
+        return (False, checks.excerpt(ev)) if reason else (True, "")
     finally:
         if moved:
             gitx.rollback(wt, c["objdir"], c["index"], cur)
