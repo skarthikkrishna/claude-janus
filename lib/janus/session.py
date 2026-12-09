@@ -205,10 +205,20 @@ def bind(environ, sid, text, *, cwd=None, now=None):
             slug, text = first, text[len(first):].strip()
         elif len(features) == 1:
             slug = features[0][0]
-        elif len(features) > 1 and not text:
-            names = ", ".join(s for s, _ in features[:4])
+        elif len(features) > 1 and not text:  # 16.1: a choosing card, four most recent
+            names = [s for s, _ in features[:CHOOSE_MAX]]
             lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None)
-            return Bound(lease, "several open features: type /janus <slug> (%s)" % names)
+            from janus import cards
+            more = len(features) - len(names)
+            try:
+                cards.issue_generic(home, CHOOSE_GATE, "confirm", names, {
+                    "session": sid, "text": "Several features are open. Which one should this "
+                    "session work on?%s" % (" %d older ones: type /janus <slug>." % more
+                                            if more else "")}, session=sid)
+            except machine.Refused:
+                pass  # a choosing card is already pending
+            return Bound(lease, "several open features (%s): a card asks which one; or type "
+                                "/janus <slug>" % ", ".join(names))
         if slug is None:
             lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None)
             if text:
@@ -246,6 +256,15 @@ def bind(environ, sid, text, *, cwd=None, now=None):
 
 
 TAKEOVER_GATE, TAKEOVER_LABELS = "takeover", ("Take over", "Not now")
+CHOOSE_GATE, CHOOSE_MAX = "choose", 4
+
+
+def choose(environ, home, lease, option, answers, sid, rec):
+    """The choosing card's answer (16.1): bind this session to the chosen feature, as
+    `/janus <slug>` would (a live holder still gets its takeover card)."""
+    if (rec.get("detail") or {}).get("session") != sid:
+        return "this card belongs to the session that asked"
+    return bind(environ, sid, option).message
 
 
 def take_over(environ, home, lease, option, answers, sid, rec):

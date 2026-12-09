@@ -82,6 +82,27 @@ class BindTest(Base):
         self.r.feed(b.user_prompt("/janus two"))
         self.assertEqual(session.read_lease(self.pd, b.session_id)["feature"], "two")
 
+    def test_several_features_get_a_choosing_card(self):
+        self.register()
+        for n in range(1, 7):
+            self.feature("f%d" % n, "id%d" % n)
+        b = self.session()
+        out = self.r.feed(b.user_prompt("/janus"))
+        self.assertIn("a card asks which one", self.context(out))
+        self.assertIn("call AskUserQuestion", self.context(out))
+        tid = b.tool_use_id()
+        q = {"questions": [{"question": "?", "header": "Go", "options": [
+            {"label": "a", "description": ""}, {"label": "b", "description": ""}], "multiSelect": False}]}
+        shown = self.r.feed(b.pre_tool("AskUserQuestion", q, tool_use_id=tid)).updated_input
+        labels = [o["label"] for o in shown["questions"][0]["options"]]
+        self.assertEqual(len(labels), 4)                                     # the four newest
+        self.assertIn("2 older ones: type /janus <slug>", shown["questions"][0]["question"])
+        q0 = shown["questions"][0]["question"]
+        back = {"questions": shown["questions"], "answers": {q0: labels[1]}, "annotations": {}}
+        self.r.feed(b.post_tool("AskUserQuestion", back, dict(back), tool_use_id=tid))
+        lease = session.read_lease(self.pd, b.session_id)
+        self.assertEqual((lease["feature"], lease["state"]), (labels[1], "active"))
+
     def test_new_stages_intake_even_with_an_open_feature(self):
         self.register()
         self.feature("fix")

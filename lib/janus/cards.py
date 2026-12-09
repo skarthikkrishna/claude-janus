@@ -263,6 +263,7 @@ GATES = {
                   after_answer=_keep_approved),
     "verb": _gate(on_answer=lambda *a: verbs.on_confirm(*a)),
     "takeover": _gate(on_answer=lambda *a: session.take_over(*a)),
+    "choose": _gate(on_answer=lambda *a: session.choose(*a)),
 }
 
 
