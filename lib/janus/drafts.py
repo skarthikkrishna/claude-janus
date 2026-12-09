@@ -8,7 +8,6 @@ shape per role; `validate(kind, draft_dir, ctx)` checks a draft and returns
 directory (or the workspace's knowledge directory) and returns the
 `artifact_ingested` event data. Size caps per spec size are P3-02's.
 """
-import hashlib
 import json
 import os
 import re
@@ -267,10 +266,6 @@ def validate(kind, draft, ctx=None):
         return {}, [str(e)]
 
 
-def digest(text):
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
 def ingest(kind, files, *, feature_dir, knowledge_dir=None, epoch=1):
     """Copy validated draft files into place. Returns artifact_ingested data."""
     dest = knowledge_dir if kind == "knowledge" else feature_dir
@@ -281,5 +276,5 @@ def ingest(kind, files, *, feature_dir, knowledge_dir=None, epoch=1):
     for name, text in sorted(files.items()):
         path = os.path.join(os.fspath(dest), name)
         store.write_text(path, text)
-        out.append({"path": name, "hash": digest(text)})
+        out.append({"path": name, "hash": store.sha(text)})
     return {"kind": kind, "files": out, "epoch": epoch}

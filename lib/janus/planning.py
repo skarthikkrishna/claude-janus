@@ -11,7 +11,7 @@ released order in this feature can run them.
 """
 import re
 
-from janus import gitx, store, workspace
+from janus import gitx, workspace
 from janus.drafts import SPEC_CAPS
 
 STOP_WORDS = frozenset("""about after again also because before being between both could
@@ -38,17 +38,9 @@ DESIGN_SHAPE = (
     "Tasks are small: one builder session each, a few files")
 
 
-def _repo(home, repo_id):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    loc = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
-    rec = next((r for r in ws.get("repos", []) if r["id"] == repo_id), None)
-    path = (loc.get(repo_id) or {}).get("path")
-    return rec, path
-
-
 def base_commit(home, state, repo_id):
     """(checkout, commit): the feature's base for the repo, else its base ref."""
-    rec, path = _repo(home, repo_id)
+    rec, path = workspace.located(home, repo_id)
     if not rec or not path:
         raise LookupError("repo %s is not registered on this machine" % repo_id)
     commit = ((state.get("bases") or {}).get(repo_id) or {}).get("commit") or \
@@ -263,9 +255,8 @@ def cartographer_spec(home, state, tok, draft):
 
 def _check_ids(home):
     from janus import checks
-    ws = store.read_json(home.workspace_json, "workspace") or {}
     parts = []
-    for r in ws.get("repos", []):
+    for r in workspace.read(home).get("repos", []):
         try:
             ids = [c["id"] for c in checks.approved(home, r["id"])["checks"] if c["id"] != "setup"]
         except Exception:
@@ -300,7 +291,7 @@ def _spec_words(feature_dir):
 # --- request verbs: janus grep / janus show -------------------------------------------
 
 def _reader(payload, ctx, args, usage):
-    from janus import ledger, machine, orders, session
+    from janus import machine, orders, session
     from janus.hook import Decision
     if not payload.get("agent_id"):
         return None, Decision.deny("janus: only a planner or reviewer holding an order runs this.")
@@ -308,7 +299,7 @@ def _reader(payload, ctx, args, usage):
     if not lease or not lease.get("feature") or len(args) != 2:
         return None, Decision.deny("janus: usage %s." % usage)
     home = session.home_of(lease, ctx.environ)
-    st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
+    st = machine.feature_ledger(home, lease["feature"]).view().state
     held = [t for t, o in st["orders"].items() if o["status"] == "released"
             and o.get("agent") == payload["agent_id"]]
     if not held or orders.parse_token(held[0])["role"] not in ("planner", "reviewer", "cartographer"):

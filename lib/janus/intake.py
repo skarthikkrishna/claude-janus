@@ -27,10 +27,6 @@ class IntakeRefused(Exception):
     pass
 
 
-def wledger(home, sid=None):
-    return ledger.Ledger(home.workspace_ledger(), fold=machine.FOLD, session=sid, actor="main")
-
-
 # --- next action outside a feature ---------------------------------------------------
 
 def needs_resolve(draft):
@@ -45,10 +41,10 @@ def next_for(environ, lease):
     home = session.home_of(lease, environ)
     if lease.get("feature"):
         from janus import recover
-        L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD)
+        L = machine.feature_ledger(home, lease["feature"])
         st = L.view().state
         return machine.next_action(st, orphaned=recover.orphaned(environ, L, st))
-    a = machine.next_action(wledger(home).view().state)
+    a = machine.next_action(machine.workspace_ledger(home).view().state)
     if a.who != "operator" or home.workspace_json.exists() or a.text.startswith("answer"):
         return a
     if needs_resolve(workspace.load_draft(home)):
@@ -64,7 +60,7 @@ def ensure_register_card(home, sid=None, note=None):
     to be read by `janus prepare`. Returns True if a card is pending afterwards."""
     if home.workspace_json.exists() or needs_resolve(workspace.load_draft(home)):
         return False
-    W = wledger(home, sid)
+    W = machine.workspace_ledger(home, session=sid)
     st = W.view().state
     c = st["cards"].get("register") or {}
     if c.get("status") in ("issued", "shown"):
@@ -105,7 +101,7 @@ def on_register(environ, home, lease, option, answers, sid):
 # --- intake ---------------------------------------------------------------------------
 
 def registered(home):
-    return [r["id"] for r in (store.read_json(home.workspace_json, "workspace") or {}).get("repos", [])]
+    return [r["id"] for r in workspace.read(home).get("repos", [])]
 
 
 def resolve_repo(home, text):
@@ -138,7 +134,7 @@ def issue_intake(environ, home, text, sid=None, *, repo=None, note=None):
     if repo is None:
         detail["note"] = ((note + " ") if note else "") + \
             "Name the repo: set repo: <id> (one of %s)." % ", ".join(registered(home))
-    W = wledger(home, sid)
+    W = machine.workspace_ledger(home, session=sid)
 
     def guard(s):
         c = s["cards"].get("intake") or {}
@@ -205,7 +201,7 @@ def on_intake(environ, home, lease, option, answers, sid, rec):
     delegation = answers.get("Delegation") or "Ask me"
     approved = checks.approved(home, repo) if checks.has_approved(home, repo) else None
     fp = home.feature(slug)
-    L = ledger.Ledger(fp, fold=machine.FOLD, session=sid, actor="main")
+    L = machine.feature_ledger(home, slug, session=sid)
     here = d.get("in_place_branch") and (answers.get("Where") or "").startswith("Here")
     if here:
         branch_ok, _ = provision.in_place_eligible(home, repo)
@@ -237,7 +233,7 @@ def _start_feature(environ, home, lease, answers, sid, text, repo):
         preset = "standard"
     delegation = answers.get("Delegation") or "Ask me"
     fp = home.feature(slug)
-    L = ledger.Ledger(fp, fold=machine.FOLD, session=sid, actor="main")
+    L = machine.feature_ledger(home, slug, session=sid)
     from janus import knowledge
     missing = not knowledge.has_cartographer_cards(home, repo)
     L.transact(lambda s: machine.intake_feature(s, feature_id=fid, slug=slug, repo=repo,
@@ -309,7 +305,7 @@ def apply_set(environ, lease, sid, prompt):
             ensure_register_card(home, sid, note="")
             return "staged %s on the register card" % field
         if not lease.get("feature"):
-            W = wledger(home, sid)
+            W = machine.workspace_ledger(home, session=sid)
             c = W.view().state["cards"].get("intake") or {}
             if field != "repo" or c.get("status") in (None, "passed", "answered"):
                 raise IntakeRefused("nothing pending takes `set %s:` now" % field)
@@ -319,7 +315,7 @@ def apply_set(environ, lease, sid, prompt):
                                     % (rid, ", ".join(registered(home))))
             issue_intake(environ, home, (c.get("detail") or {}).get("text", ""), sid, repo=rid)
             return "staged repo %s on the intake card" % rid
-        L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid,
+        L = machine.feature_ledger(home, lease["feature"], session=sid,
                           actor="main")
         st = L.view().state
         if field == "message" and st["stage"] == "diff_review" and st["park"] is None:
@@ -352,7 +348,7 @@ def handle_note(environ, lease, sid, prompt):
     if not lease.get("feature"):
         return None
     home = session.home_of(lease, environ)
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid, actor="main")
+    L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
     st = L.view().state
     if not st.get("awaiting_note") or st["park"]:
         return None

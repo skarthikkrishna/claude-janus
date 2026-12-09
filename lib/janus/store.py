@@ -3,6 +3,7 @@
 Every JSON document carries "schema": <int>. Code whose schema is lower than
 the data's refuses to write ("update the plugin").
 """
+import hashlib
 import json
 import os
 import tempfile
@@ -68,6 +69,20 @@ def write_bytes(path, data, *, durable=True):
 
 def write_text(path, text, *, durable=True):
     write_bytes(path, text.encode("utf-8"), durable=durable)
+
+
+def sha(text):
+    """SHA-256 of a text, as hex: the hash of a card, a message, an ingested draft."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def file_sha(path):
+    """SHA-256 of a file's bytes, or None if it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
 
 
 def dumps(doc):

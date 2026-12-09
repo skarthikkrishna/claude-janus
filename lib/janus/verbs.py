@@ -9,10 +9,9 @@ operator can answer a card the hook showed. For the same reason typed `approve
 <gate>` is refused. `set` is staging (intake.handle_set): the staged value is
 shown back on, and committed by, the card that consumes it.
 """
-import json
 import re
 
-from janus import ledger, machine, paths, session, store
+from janus import machine, paths, session
 
 READ_ONLY = ("status", "why")
 CONFIRM_GATE = "verb"
@@ -41,10 +40,6 @@ def parse(prompt):
     return None
 
 
-def _ledger(home, lease, sid):
-    return ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid, actor="main")
-
-
 def handle(environ, lease, payload):
     """Returns a hook Decision for a verb prompt, or None if the prompt is not one."""
     from janus.hook.decision import Decision
@@ -59,7 +54,7 @@ def handle(environ, lease, payload):
             return Decision.block("janus: no feature is bound; type /janus <what to change>.")
         return None
     home = session.home_of(lease, environ)
-    L = _ledger(home, lease, sid)
+    L = machine.feature_ledger(home, lease["feature"], session=sid)
     st = L.view().state
 
     def show(text):
@@ -121,7 +116,7 @@ def on_confirm(environ, home, lease, option, answers, sid, rec):
     if verb == "set":  # the confirmed `set` line (7.5)
         from janus import intake
         return intake.apply_set(environ, lease, sid, arg)
-    L = _ledger(home, lease, sid)
+    L = machine.feature_ledger(home, lease["feature"], session=sid)
     try:
         if verb == "go":
             L.transact(lambda s: machine.go(s))
@@ -160,7 +155,7 @@ def leave_request(environ, lease, sid):
             return "leave: %s" % e
         return "leave needs your confirmation on a card; the session will show it."
     home = session.home_of(lease, environ)
-    L = _ledger(home, lease, sid)
+    L = machine.feature_ledger(home, lease["feature"], session=sid)
     st = L.view().state
     if machine.live_orders(st):
         return "refused: an order is running (%s); wait for it or type stop" % machine.live_orders(st)[0]
@@ -168,7 +163,7 @@ def leave_request(environ, lease, sid):
 
 
 def leave(environ, home, lease, sid):
-    if lease.get("feature") and machine.live_orders(_ledger(home, lease, sid).view().state):
+    if lease.get("feature") and machine.live_orders(machine.feature_ledger(home, lease["feature"], session=sid).view().state):
         return "refused: an order is running"  # 7.6: refused while an order is released
     return _remove_lease(environ, sid)
 

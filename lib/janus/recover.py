@@ -16,7 +16,7 @@ The card's answer is only recorded in PostToolUse; the work runs on the next
 """
 import json
 
-from janus import gitx, ledger, machine, paths, session, stop, store
+from janus import gitx, ledger, machine, session, stop
 from janus.hook.decision import Decision
 
 FINISH, ROLLBACK, NOT_NOW = "Finish the stop pipeline", "Roll back and retry", "Not now"
@@ -67,7 +67,7 @@ def request(payload, ctx, args):
     if not lease or not lease.get("feature") or args != [lease["feature"]]:
         return Decision.deny("janus: usage `janus recover <bound feature>`."), ""
     home = session.home_of(lease, ctx.environ)
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+    L = machine.feature_ledger(home, lease["feature"],
                       session=payload.get("session_id"))
     st = L.view().state
     live = machine.live_orders(st)
@@ -191,7 +191,7 @@ def park_option(environ, home, L, st):
             L.transact(lambda s: ledger.event("artifact_restored", {"name": name, "path": a["path"]}))
         L.transact(lambda s: machine.recovered(s, choice))
     elif choice in ("They are mine: leave them out", "Roll back those paths"):
-        from janus import inplace, provision
+        from janus import inplace
         named = list((st["cards"]["park"].get("detail") or {}).get("paths") or st.get("foreign") or [])
         if choice == "They are mine: leave them out":
             inplace.exclude(home, st, named)
@@ -250,7 +250,7 @@ def restore_request(payload, ctx, args):
     if not lease or not lease.get("feature") or len(args) != 2 or args[0] != lease["feature"]:
         return Decision.deny("janus: usage `janus restore <bound feature> <rollback point>`."), ""
     home = session.home_of(lease, ctx.environ)
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+    L = machine.feature_ledger(home, lease["feature"],
                       session=payload.get("session_id"))
     st = L.view().state
     if machine.live_orders(st):

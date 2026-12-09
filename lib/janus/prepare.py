@@ -11,7 +11,7 @@ register card.
 2. provision: worktree, recipe, `core.hooksPath` check, first check
    (provision.py; each step leaves an event, so a killed run resumes).
 """
-from janus import fetch, gitx, intake, ledger, machine, provision, session, store, workspace
+from janus import fetch, gitx, intake, machine, provision, session, workspace
 from janus.hook.decision import Decision
 
 
@@ -26,7 +26,7 @@ def request(payload, ctx, args):
         return _registration(ctx, lease, home, sid)
     if not lease.get("feature") or args != [lease["feature"]]:
         return Decision.deny("janus: usage `janus prepare <bound feature>`."), ""
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid, actor="main")
+    L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
     st = L.view().state
     if st["park"] or st["stage"] != "prepare":
         return Decision.deny("janus: nothing to prepare (stage %s%s). Next: %s." % (
@@ -50,8 +50,7 @@ def _registration(ctx, lease, home, sid):
 
 def _prepare(environ, home, L, st, lease):
     repo_id = st["repo"]
-    r = next((x for x in (store.read_json(home.workspace_json, "workspace") or {}).get("repos", [])
-              if x["id"] == repo_id), None)
+    r = workspace.repo(home, repo_id)
     lines = []
     fetched_at = None
     try:

@@ -17,7 +17,7 @@ Any failure parks env_blocked with the excerpt on the card.
 import os
 import shutil
 
-from janus import checks, gitx, ledger, machine, paths, store
+from janus import checks, gitx, ledger, machine, paths, store, workspace
 
 
 class ProvisionError(Exception):
@@ -25,16 +25,14 @@ class ProvisionError(Exception):
 
 
 def branch_for(home, repo, slug):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    r = next((x for x in ws.get("repos", []) if x["id"] == repo), None)
+    r = workspace.repo(home, repo)
     if r is None:
         raise ProvisionError("repo %s is not registered" % repo)
     return (r.get("branch_pattern") or "feature/{slug}").replace("{slug}", slug), r
 
 
 def checkout_of(home, repo):
-    loc = store.read_json(home.workspace_local_json, "workspace_local") or {}
-    p = ((loc.get("repos") or {}).get(repo) or {}).get("path")
+    p = workspace.repo_paths(home).get(repo)
     if not p or not os.path.isdir(os.path.join(p, ".git")):
         raise ProvisionError("repo %s has no checkout on this machine" % repo)
     return p
@@ -59,13 +57,11 @@ def in_place_eligible(home, repo):
     The checkout passes 17.1, its branch is not checked out by a janus worktree, it
     is clean (ignored files aside), no other open feature is in place there, and the
     base ref is known."""
-    from janus import workspace
     try:
         checkout = checkout_of(home, repo)
     except ProvisionError as e:
         return None, str(e)
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    r = next((x for x in ws.get("repos", []) if x["id"] == repo), None)
+    r = workspace.repo(home, repo)
     if r is None:
         return None, "not registered"
     branch = gitx.head_branch(checkout)
@@ -85,8 +81,8 @@ def in_place_eligible(home, repo):
         doc = store.read_json(f) or {}
         rec = (doc.get("repos") or {}).get(repo) or {}
         if rec.get("mode") == "in_place" and not doc.get("closed"):
-            from janus import ledger, machine
-            st = ledger.Ledger(home.feature(f.parent.name), fold=machine.FOLD).view().state
+            from janus import machine
+            st = machine.feature_ledger(home, f.parent.name).view().state
             if st["stage"] not in machine.TERMINAL:
                 return None, "feature %s is already in place there" % f.parent.name
     return branch, None

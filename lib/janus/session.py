@@ -44,7 +44,7 @@ def open_features(home):
     except OSError:
         return []
     for d in sorted(dirs, key=lambda p: _mtime(p / "ledger.jsonl"), reverse=True):
-        st = ledger.Ledger(home.feature(d.name), fold=machine.FOLD).view().state
+        st = machine.feature_ledger(home, d.name).view().state
         if st["feature"] is not None and st["stage"] not in machine.TERMINAL:
             out.append((d.name, st))
     return out
@@ -56,7 +56,7 @@ def cleanable(home, slug):
     session had moved on, nothing could bind it and its work tree stayed)."""
     if not paths.NAME.match(slug) or not home.feature(slug).ledger.exists():
         return False
-    st = ledger.Ledger(home.feature(slug), fold=machine.FOLD).view().state
+    st = machine.feature_ledger(home, slug).view().state
     return st["feature"] is not None and st["stage"] == "done" and not st["cleaned"] \
         and bool(st.get("bases"))
 
@@ -231,7 +231,7 @@ def bind(environ, sid, text, *, cwd=None, now=None):
         lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=slug, state="active")
         if not (mine and mine.get("feature") == slug and mine.get("state") == "active"):
             _record(home, slug, sid, "bound", {})
-        state = ledger.Ledger(home.feature(slug), fold=machine.FOLD).view().state
+        state = machine.feature_ledger(home, slug).view().state
     from janus import fetch  # binding starts background fetches (16.1, 13.5); never waits
     fetch.start_all(home, ws, [state["repo"]] if state.get("repo") else [], environ=environ)
     return Bound(lease, "bound to %s" % slug, feature=slug, state=state)
@@ -272,7 +272,7 @@ def _holder(pd, home, slug, *, exclude):
 
 
 def _record(home, slug, sid, ev, data):
-    ledger.Ledger(home.feature(slug), fold=machine.FOLD, session=sid).transact(
+    machine.feature_ledger(home, slug, session=sid).transact(
         lambda st: ledger.event(ev, data))
 
 
@@ -291,7 +291,7 @@ def summary(environ, lease, limit=3000):
     elif not slug:
         text = "janus: bound to workspace %s, no feature yet." % ws
     else:
-        st = ledger.Ledger(home_of(lease, environ).feature(slug), fold=machine.FOLD).view().state
+        st = machine.feature_ledger(home_of(lease, environ), slug).view().state
         text = rehydrate(st)
     return text[:limit]
 

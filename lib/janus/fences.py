@@ -18,7 +18,7 @@ String rules are a guard rail in front of reconciliation, not a boundary.
 import os
 import re
 
-from janus import hostos, ledger, machine, orders, paths, provision, requests, session, store
+from janus import hostos, machine, orders, paths, provision, requests, session, store
 from janus.hook.decision import Decision
 
 D13_WORDS = ("push", "commit", "gh", "remote", "fetch", "pull")
@@ -91,7 +91,7 @@ def check(payload, ctx, lease):
     if not lease.get("feature"):
         return Decision.deny("janus: no feature is bound; an agent may do nothing here. Stop now.")
     home = session.home_of(lease, ctx.environ)
-    st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
+    st = machine.feature_ledger(home, lease["feature"]).view().state
     tok = held_order(st, agent_id)
 
     if tok is None:

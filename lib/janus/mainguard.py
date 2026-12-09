@@ -40,7 +40,7 @@ def check(payload, ctx, lease):
     home = session.home_of(lease, ctx.environ)
     st = None
     if lease.get("feature"):
-        st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
+        st = machine.feature_ledger(home, lease["feature"]).view().state
     if st:
         nxt = machine.next_action(st).text
     else:
@@ -77,7 +77,7 @@ def check(payload, ctx, lease):
         want = orders.agent_type_for(orders.parse_token(tok)["role"]) if tok else None
         if tok and ti.get("subagent_type") == want and (ti.get("prompt") or "").strip() == tok \
                 and st["orders"][tok]["status"] == "authorised":
-            L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+            L = machine.feature_ledger(home, lease["feature"],
                               session=payload.get("session_id"), actor="main")
             if not st["orders"][tok].get("spawned"):
                 L.transact(lambda s: [ledger.event("spawn_seen", {"token": tok})])
@@ -101,7 +101,7 @@ def check(payload, ctx, lease):
         if ti.get("name") not in ("janus:slice", "slice") or got != want or extra:
             return _deny("workflow", "janus: call the Workflow tool with name janus:slice and exactly the args "
                          "`janus next %s` prints." % lease["feature"])
-        L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+        L = machine.feature_ledger(home, lease["feature"],
                           session=payload.get("session_id"), actor="main")
         L.transact(lambda s: [ledger.event("workflow_started", {"grant": want["grant"],
                                                                 "tool_use_id": payload.get("tool_use_id")})])
@@ -137,7 +137,7 @@ def count_denial(environ, lease, payload, rule):
         store.write_text(path, json.dumps(doc), durable=False)
     if n < DENIALS_TO_PARK:
         return False
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid)
+    L = machine.feature_ledger(home, lease["feature"], session=sid)
     L.transact(lambda s: machine.park(s, "denials", {"text": "three denials of %s in one turn" % rule})
                if s["feature"] and s["park"] is None and s["stage"] not in machine.TERMINAL else None)
     return True

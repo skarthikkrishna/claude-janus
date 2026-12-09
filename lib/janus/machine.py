@@ -16,7 +16,7 @@ import json
 import os
 from dataclasses import dataclass, field
 
-from janus.ledger import Fold, event
+from janus.ledger import Fold, Ledger, event
 
 TERMINAL = ("done", "abandoned")
 S_STAGES = ("setup", "prepare", "build", "diff_review", "ship_prep") + TERMINAL
@@ -466,6 +466,16 @@ def _record_rulings(state, rulings, scope):
                 r["supersedes"] = old["id"]
         have.append(r)
 FOLD = Fold("machine/2", initial, apply)
+
+
+def feature_ledger(home, slug, *, session=None, actor="main"):
+    """A feature's ledger, folded by this machine."""
+    return Ledger(home.feature(slug), fold=FOLD, session=session, actor=actor)
+
+
+def workspace_ledger(home, *, session=None, actor="main"):
+    """The workspace's own ledger: the cards that come before any feature."""
+    return Ledger(home.workspace_ledger(), fold=FOLD, session=session, actor=actor)
 
 
 # --- helpers --------------------------------------------------------------------

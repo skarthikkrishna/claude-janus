@@ -11,18 +11,16 @@
   name in each consumer at its base. Zero hits discharges; hits are listed. Unknown
   fan-out or external consumers are never discharged by search.
 """
-from janus import gitx, graph, planning, slices, store, surface
+from janus import gitx, graph, planning, slices, surface, workspace
 
 
 def _rec(home, repo):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    return next((r for r in ws.get("repos", []) if r["id"] == repo), {}) or {}
+    return workspace.repo(home, repo) or {}
 
 
 def exposure(home, repo):
     """(armed, fanout state, consumer repos) for a repo, from the base layer."""
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    facts = graph.all_facts(home, [r["id"] for r in ws.get("repos", [])])
+    facts = graph.all_facts(home, [r["id"] for r in workspace.read(home).get("repos", [])])
     state, n = graph.fanout(facts, repo)
     consumers = sorted({c for c, p, _ in graph.edges(facts) if p == repo})
     rec = _rec(home, repo)

@@ -13,7 +13,7 @@ change does, because that is what the builder will read.
 """
 from dataclasses import dataclass, field
 
-from janus import fetch, gitx, paths, store
+from janus import fetch, gitx, store, workspace
 
 CURRENT, UNVERIFIED = "CURRENT", "UNVERIFIED"
 
@@ -32,11 +32,7 @@ class Verdict:
 
 
 def _repo(home, repo):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    loc = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
-    r = next((x for x in ws.get("repos", []) if x["id"] == repo), None)
-    path = (loc.get(repo) or {}).get("path")
-    return r, path
+    return workspace.located(home, repo)
 
 
 def snapshot_tree(home, slug, repo, worktree):
@@ -53,8 +49,7 @@ def scope_of(state):
 
 
 def _declared(home):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    return ws.get("declared_keys") or []
+    return workspace.read(home).get("declared_keys") or []
 
 
 def _git_error(e):
@@ -119,11 +114,11 @@ def update_overlay(home, slug, rec, path, anchor, tree, objdir, declared):
 def fresh(home, state):
     """Verdict for the feature's scope: its repos plus their graph neighbours (13.3).
     Never a network call; any git error is UNVERIFIED, never a false CURRENT."""
-    from janus import graph, workspace
+    from janus import graph
     stamp, done = {}, {}
     declared = _declared(home)
     index = graph.read_index(home)
-    ws = store.read_json(home.workspace_json, "workspace") or {}
+    ws = workspace.read(home)
     recs = {r["id"]: r for r in ws.get("repos", [])}
     own = scope_of(state)
     # first use (lazy bootstrap, 4.9): every registered repo gets its base layer once, so

@@ -58,9 +58,8 @@ def user_prompt_submit(payload, ctx):
 
 
 def _feature_state(ctx, lease):
-    from janus import ledger, machine
-    return ledger.Ledger(session.home_of(lease, ctx.environ).feature(lease["feature"]),
-                         fold=machine.FOLD).view().state
+    from janus import machine
+    return machine.feature_ledger(session.home_of(lease, ctx.environ), lease["feature"]).view().state
 
 
 def _bound_prompt(payload, ctx):
@@ -111,8 +110,7 @@ def _workflow_may_have_ended(ctx, lease, sid):
     next` offers the workflow again with args rebuilt from the ledger (restart, not
     resume). A notification for something else costs one re-offer at most."""
     from janus import ledger, machine
-    L = ledger.Ledger(session.home_of(lease, ctx.environ).feature(lease["feature"]),
-                      fold=machine.FOLD, session=sid, actor="main")
+    L = machine.feature_ledger(session.home_of(lease, ctx.environ), lease["feature"], session=sid)
     try:
         L.transact(lambda s: [ledger.event("workflow_finished", {"grant": s.get("workflow")})]
                    if s.get("workflow") and not machine.live_orders(s) else None)
@@ -132,7 +130,7 @@ def _rotation(ctx, lease, payload):
         return None
     if kind == "hard":
         sid = payload.get("session_id")
-        L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid)
+        L = machine.feature_ledger(home, lease["feature"], session=sid)
         try:
             L.transact(lambda s: ledger.event("rotation_required", {"text": text, "session": sid})
                        if s.get("rotation_required") != sid else None)
@@ -272,8 +270,8 @@ def _continue(ctx, home, lease, payload):
     if act.who != "main" or lease.get("state") != "active":
         return None
     try:  # past the hard threshold spawns are denied: continuing would only collect denials
-        from janus import ledger, machine
-        st = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD).view().state
+        from janus import machine
+        st = machine.feature_ledger(home, lease["feature"]).view().state
         if st.get("rotation_required") in (True, payload.get("session_id")):
             return None
     except Exception:
@@ -312,7 +310,7 @@ def _drift_once(ctx, home, lease, payload):
     _store.write_text(mark, text or "ok", durable=False)
     if not text:
         return None
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+    L = machine.feature_ledger(home, lease["feature"],
                       session=payload.get("session_id"))
 
     def guard(s):

@@ -31,7 +31,6 @@ time; a step that does not fit is left for the next `janus commit`, which
 resumes from the ledger (a commit already on the branch is recognised, a commit
 whose checks have not run is recorded as `commit_detected`).
 """
-import hashlib
 import json
 import os
 import time
@@ -40,7 +39,8 @@ import shlex
 import shutil
 import textwrap
 
-from janus import checks, fetch, fresh, gitx, ledger, machine, provision, render, session, stop, store
+from janus import checks, fetch, fresh, gitx, ledger, machine, provision, render, session, \
+    stop, store, workspace
 from janus.hook.decision import Decision
 
 COMMIT_TIMEOUT_S = 300   # 17.4: a first pre-commit run installs its environments
@@ -53,10 +53,6 @@ LOG_SAMPLE = 20
 CONVENTIONAL = re.compile(r"^[a-z]+(\([^)]*\))?!?: ")
 FEAT_WORDS = {"add", "new", "support", "introduce", "implement", "allow"}
 SUBJECT_MAX = 72
-
-
-def _sha(text):
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def first_line(text):
@@ -148,14 +144,6 @@ def _read(path):
         return None
 
 
-def _file_hash(path):
-    try:
-        with open(path, "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()
-    except OSError:
-        return None
-
-
 def prep(environ, home, L, remaining=None):
     """Ship prep (17.4) for the evaluated tree: the short fetch wait that never parks
     (13.5; at most 10 s, within the handler's remaining time), then the message.
@@ -181,7 +169,7 @@ def prep(environ, home, L, remaining=None):
         c = stop.repo_context(home, st)
         base = (st["bases"].get(st["repo"]) or {}).get("commit")
         text = draft(base_log(c["checkout"], base) if base else [], subject_text(home, st), _note(L))
-    h, line = _sha(text), first_line(text)
+    h, line = store.sha(text), first_line(text)
     L.transact(lambda s: machine.ship_prepped(s, repo=s["repo"], tree=tree, message_hash=h,
                                               first_line=line))
     if fresh_draft:
@@ -203,11 +191,8 @@ def digest_notes(home, st):
                                              not r.get("timed_out") else "failed")
                                   for i, r in sorted(last.items()))
     try:
-        from janus import workspace
         c = stop.repo_context(home, st)
-        ws = store.read_json(home.workspace_json, "workspace") or {}
-        rec = next(r for r in ws["repos"] if r["id"] == c["repo"])
-        ref = workspace.base_ref(rec)
+        ref = workspace.base_ref(workspace.need(home, c["repo"]))
         base = (st["bases"].get(c["repo"]) or {}).get("commit")
         now = gitx.rev(c["checkout"], ref)
         if base and now:
@@ -231,7 +216,7 @@ def set_message(home, L, value):
         raise machine.Refused("the message is empty")
     text += "\n"
     st = L.view().state
-    h, line = _sha(text), first_line(text)
+    h, line = store.sha(text), first_line(text)
     L.transact(lambda s: machine.stage_message(s, repo=s["repo"], message_hash=h, first_line=line))
     store.write_text(message_path(home, st), text)
     return line
@@ -295,7 +280,7 @@ def _open(payload, ctx, args, verb, usage, nargs):
     if not lease or not lease.get("feature") or len(args) != nargs or args[0] != lease["feature"]:
         return Decision.deny("janus: usage `janus %s %s`." % (verb, usage))
     home = session.home_of(lease, ctx.environ)
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid, actor="main")
+    L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
     return lease, home, L
 
 
@@ -396,13 +381,11 @@ def change_commit(home, st, c, tip):
       the evaluated change touches. A merge of upstream into the branch, with the
       change still uncommitted, changes none of them, so it is not the change either.
     """
-    from janus import workspace
     base = (st["bases"].get(c["repo"]) or {}).get("commit")
     co = c["checkout"]
     if not base or not tip or tip == base or not gitx.ok(["merge-base", "--is-ancestor", base, tip], co):
         return False
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    rec = next((r for r in ws.get("repos", []) if r["id"] == c["repo"]), None)
+    rec = workspace.repo(home, c["repo"])
     upstream = gitx.rev(co, workspace.base_ref(rec)) if rec else None
     fork = base
     if upstream:
@@ -421,8 +404,7 @@ def change_commit(home, st, c, tip):
 
 def commit_timeout(home, repo):
     """`commit.timeout_s` of the repo, capped so the Bash hook entry covers it (7.1)."""
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    r = next((x for x in ws.get("repos", []) if x["id"] == repo), {})
+    r = workspace.repo(home, repo) or {}
     t = int((r.get("commit") or {}).get("timeout_s") or COMMIT_TIMEOUT_S)
     return max(1, min(t, COMMIT_TIMEOUT_MAX))
 
@@ -488,7 +470,7 @@ def _commit(environ, home, L, st, c, remaining):
             text = ("git's index lock %s is %d s old, older than any commit janus runs: a git "
                     "process was killed and left it. If no git command is running in that work "
                     "tree, delete the file, then choose Try again." % (lock, age))[:EXCERPT]
-            L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=_sha(text),
+            L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=store.sha(text),
                                                        detail={"text": text}))
             return _out(L, "janus: a stale index lock blocks the commit", [text])
         return _out(L, "janus: a git process holds the work tree's index (an earlier commit may "
@@ -498,7 +480,7 @@ def _commit(environ, home, L, st, c, remaining):
     msg = message_path(home, st)
     gate = "diff" if not machine.is_feature(st) else ("ship" if "ship" in st["cards"] else "slice")
     shown = ((st["cards"].get(gate) or {}).get("artifacts") or {}).get("message")
-    if shown is None or _file_hash(msg) != shown:
+    if shown is None or store.file_sha(msg) != shown:
         L.transact(machine.message_changed)
         return _out(L, "janus: the commit message is not the one the diff card showed; the diff "
                     "card is issued again, nothing committed")
@@ -561,7 +543,7 @@ def _commit(environ, home, L, st, c, remaining):
             text = ("your checkout has staged changes (%s); janus commits nothing but the "
                     "change. Unstage them or commit them yourself, then choose Try again."
                     % ", ".join(staged[:8]))
-            L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=_sha(text),
+            L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=store.sha(text),
                                                        detail={"text": text}))
             return _out(L, "janus: staged changes in your checkout; nothing committed", [text])
         mine = inplace.mine(home, st)
@@ -571,7 +553,7 @@ def _commit(environ, home, L, st, c, remaining):
             except gitx.GitError as e:
                 text = ("staging the change failed: %s" % e)[:EXCERPT]
                 L.transact(lambda s: machine.commit_failed(s, repo=c["repo"],
-                                                           excerpt_hash=_sha(text),
+                                                           excerpt_hash=store.sha(text),
                                                            detail={"text": text}))
                 return _out(L, "janus: could not stage the change; nothing committed", [text])
     else:
@@ -592,7 +574,7 @@ def _commit(environ, home, L, st, c, remaining):
     if new == old or parent != old:
         excerpt = ("timed out after %d s\n" % timeout if timed_out else "") + output.strip()
         excerpt = (excerpt or "git commit exited %s" % code)[:EXCERPT]
-        L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=_sha(excerpt),
+        L.transact(lambda s: machine.commit_failed(s, repo=c["repo"], excerpt_hash=store.sha(excerpt),
                                                    detail={"text": excerpt}))
         return _out(L, "janus: the commit did not go through", [excerpt.splitlines()[0]])
     _record(environ, home, L, c, new, "janus", remaining, lines)
@@ -654,7 +636,7 @@ def detect(environ, lease, sid):
     if not lease.get("feature"):
         return None
     home = session.home_of(lease, environ)
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid, actor="main")
+    L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
     st = L.view().state
     if st["feature"] is None or st["stage"] != "ship_prep":
         return None
@@ -881,7 +863,7 @@ def _repo_in_use(home, repo, slug):
     for d in dirs:
         if d.name == slug:
             continue
-        s = ledger.Ledger(home.feature(d.name), fold=machine.FOLD).view().state
+        s = machine.feature_ledger(home, d.name).view().state
         if s.get("repo") == repo:
             return True
     return False
@@ -921,7 +903,7 @@ def release_check(environ, lease, sid):
     if not lease.get("feature"):
         return None
     home = session.home_of(lease, environ)
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid, actor="main")
+    L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
     st = L.view().state
     if st.get("stage") != "awaiting_external" or st.get("park") or not st.get("awaiting"):
         return None
@@ -930,11 +912,8 @@ def release_check(environ, lease, sid):
     except Exception:
         pass
     try:
-        from janus import workspace
         c = stop.repo_context(home, st)
-        ws = store.read_json(home.workspace_json, "workspace") or {}
-        rec = next(r for r in ws["repos"] if r["id"] == st["repo"])
-        base = gitx.rev(c["checkout"], workspace.base_ref(rec))
+        base = gitx.rev(c["checkout"], workspace.base_ref(workspace.need(home, st["repo"])))
         commit = st["awaiting"].get("commit")
         if not base or not commit:
             return None

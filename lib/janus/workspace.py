@@ -391,14 +391,42 @@ def base_ref(repo):
     return "refs/heads/%s" % repo["default_branch"]
 
 
+def read(home):
+    """workspace.json as a dict; empty before registration."""
+    return store.read_json(home.workspace_json, "workspace") or {}
+
+
+def repo(home, repo_id):
+    """The registered repo's record, or None."""
+    return next((r for r in read(home).get("repos", []) if r["id"] == repo_id), None)
+
+
+def need(home, repo_id):
+    """The registered repo's record; KeyError if it is not registered."""
+    r = repo(home, repo_id)
+    if r is None:
+        raise KeyError(repo_id)
+    return r
+
+
+def repo_paths(home):
+    """{repo id: path on this machine} from workspace.local.json."""
+    local = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
+    return {rid: v.get("path") for rid, v in local.items() if isinstance(v, dict)}
+
+
+def located(home, repo_id):
+    """(record or None, path on this machine or None) for one repo."""
+    return repo(home, repo_id), repo_paths(home).get(repo_id)
+
+
 def repo_status(home):
     """{id: 'ok' | 'missing'}: the disk wins (5.1). Missing when the recorded path
     holds no repository, or one whose normalised remote no longer matches."""
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    local = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
+    local = repo_paths(home)
     out = {}
-    for r in ws.get("repos", []):
-        p = (local.get(r["id"]) or {}).get("path")
+    for r in read(home).get("repos", []):
+        p = local.get(r["id"])
         if not p or not os.path.isdir(os.path.join(p, ".git")):
             out[r["id"]] = "missing"
             continue

@@ -12,7 +12,8 @@ layout and budgets are compiler.py's (P2-03).
 """
 import re
 
-from janus import checks, compiler, fresh, gitx, ledger, machine, paths, provision, session, store
+from janus import checks, compiler, fresh, gitx, ledger, machine, provision, session, \
+    store, workspace
 from janus.hook.decision import Decision
 
 TOKEN = re.compile(r"^(f\d+)\.(s\d+)\.(t\d+)\.([prbjc])(\d+)$")
@@ -38,10 +39,9 @@ def agent_type_for(role):
 
 
 def repo_record(home, repo_id):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    for r in ws.get("repos", []):
-        if r["id"] == repo_id:
-            return r
+    r = workspace.repo(home, repo_id)
+    if r is not None:
+        return r
     raise OrderRefused("repo %s is not registered" % repo_id)
 
 
@@ -156,7 +156,6 @@ def _judge_spec(home, state, tok, task):
 def release_parks(home, state, worktree):
     """8.2, 9.3, 11: (reason, detail) when the release must park instead: the repo is
     missing, the work tree is gone, or an approved artifact changed on disk."""
-    from janus import cards, workspace
     if workspace.repo_status(home).get(state["repo"]) != "ok":
         return "repo_missing", {"text": "repo %s is missing from its recorded path" % state["repo"]}
     # before the plan card a feature has no work tree: its planner and reviewer read
@@ -178,7 +177,7 @@ def release_parks(home, state, worktree):
                                         % ", ".join(still[:10]), "paths": still}
     fdir = home.feature(state["slug"]).dir
     for name, a in sorted((state.get("approved") or {}).items()):
-        if cards.file_hash(fdir / a["path"]) != a["hash"]:
+        if store.file_sha(fdir / a["path"]) != a["hash"]:
             return "artifact_edited", {"text": "%s changed on disk after it was approved" % a["path"],
                                        "gate": a.get("gate"), "name": name}
     return None
@@ -206,7 +205,7 @@ def request(payload, ctx, args):
     if not lease or not lease.get("feature"):
         return Decision.deny("janus: this session is not bound to a feature. " + STOP), ""
     home = session.home_of(lease, ctx.environ)
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD, session=sid,
+    L = machine.feature_ledger(home, lease["feature"], session=sid,
                       actor=payload["agent_id"])
     try:
         t = parse_token(tok)

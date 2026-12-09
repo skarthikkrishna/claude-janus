@@ -321,7 +321,7 @@ class HandEditAndArtifacts(Base):
         fdir = self.home.feature("fix").dir
         (fdir / "spec.md").write_text("R1: greet says hello\n")
         recover.keep_approved(self.home, "fix", "spec", fdir / "spec.md")
-        h = cards.file_hash(fdir / "spec.md")
+        h = store.file_sha(fdir / "spec.md")
         self.L.transact(lambda s: [ledger.event("gate_passed", {
             "gate": "spec", "approved": {"spec": {"path": "spec.md", "hash": h, "gate": "spec"}}})])
         (fdir / "spec.md").write_text("R1: greet says goodbye\n")

@@ -12,10 +12,9 @@ that triple. Edges are the join of one repo's `requires.key` to another repo's
 """
 import hashlib
 import json
-import os
 
 from janus import gitx, store
-from janus.readers import READERS, match, reader_versions
+from janus.readers import match, reader_versions
 
 KINDS = ("provides", "requires", "module", "contract", "declared_key", "unparsed")
 UNKNOWN, KNOWN, NONE = "unknown", "known", "none"

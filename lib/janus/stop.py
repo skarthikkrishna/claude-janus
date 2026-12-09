@@ -22,9 +22,9 @@ cross-checked with stop_hook_active. A second failure: wrong_output (status),
 the verdict's park (reconcile), or check_failed (checks).
 """
 import json
-import os
 
-from janus import checks, fences, fresh, gitx, judge, ledger, machine, orders, paths, provision, reconcile, slices, store
+from janus import checks, fences, fresh, gitx, judge, ledger, machine, orders, \
+    provision, reconcile, slices, store, workspace
 from janus.hook.decision import Decision
 
 SECOND_TIME = {"outside_ownership", "test_edited"}  # verdicts that get the one block first
@@ -36,13 +36,11 @@ def baseline_path(home, tok):
 
 def repo_context(home, state):
     repo = state["repo"]
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    rec = next(r for r in ws["repos"] if r["id"] == repo)
-    loc = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
+    rec, checkout = workspace.need(home, repo), workspace.repo_paths(home)[repo]
     branch = (rec.get("branch_pattern") or "feature/{slug}").replace("{slug}", state["slug"])
     if provision.in_place(state):
         branch = state.get("in_place_branch")
-    return {"repo": repo, "checkout": loc[repo]["path"], "default": rec["default_branch"],
+    return {"repo": repo, "checkout": checkout, "default": rec["default_branch"],
             "remotes": [rec["remote_name"]] if rec.get("remote_name") else [], "branch": branch,
             "worktree": provision.workdir(home, state, repo), "objdir": home.objects(repo),
             "index": home.local("snap") / ("%s-%s.index" % (state["slug"], repo))}
@@ -59,8 +57,7 @@ def snap_parked(home, L, tok, ctx):
 
 
 def test_roots(home, repo):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    return next((r.get("test_roots") or [] for r in ws.get("repos", []) if r["id"] == repo), [])
+    return (workspace.repo(home, repo) or {}).get("test_roots") or []
 
 
 def tasks_owned(task):
@@ -419,17 +416,15 @@ def draft_context(home, state, order=None):
     """What a draft is validated against: registered repos; per repo, the tree at
     the feature's base for it (else the repo's base ref) and its approved checks;
     for knowledge cards, citations checked against the order's repo."""
-    from janus import workspace
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    loc = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
-    recs = {r["id"]: r for r in ws.get("repos", [])}
+    loc = workspace.repo_paths(home)
+    recs = {r["id"]: r for r in workspace.read(home).get("repos", [])}
     readers, unreadable = {}, {}
 
     def reader(repo):
         if repo in readers or repo in unreadable:
             return readers.get(repo)
         try:
-            checkout = loc[repo]["path"]
+            checkout = loc[repo]
             base = (state.get("bases") or {}).get(repo, {}).get("commit") or \
                 gitx.rev(checkout, workspace.base_ref(recs[repo]))
             if not base:
@@ -712,7 +707,7 @@ def subagent_stop(payload, ctx, lease):
     if not lease.get("feature"):
         return Decision()
     home = session.home_of(lease, ctx.environ)
-    L = ledger.Ledger(home.feature(lease["feature"]), fold=machine.FOLD,
+    L = machine.feature_ledger(home, lease["feature"],
                       session=payload.get("session_id"), actor=payload["agent_id"])
     tok = fences.held_order(L.view().state, payload["agent_id"])
     if tok is None:

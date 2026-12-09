@@ -17,7 +17,7 @@ import datetime
 import json
 import os
 
-from janus import hostos, store
+from janus import hostos, store, workspace
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "prices.json")
 PRICE_MAX_AGE_DAYS = 60
@@ -181,8 +181,7 @@ def month_total(home, month=None):
 
 
 def budget(home):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    b = ws.get("budget") or {}
+    b = workspace.read(home).get("budget") or {}
     try:
         return float(b.get("monthly_usd") if b.get("monthly_usd") is not None else 2000) * \
             float(b.get("share") if b.get("share") is not None else 1.0)

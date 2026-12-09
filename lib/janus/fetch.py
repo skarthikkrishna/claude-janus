@@ -17,7 +17,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from janus import gitx, hostos, paths, store
+from janus import gitx, hostos, paths, store, workspace
 
 WAIT_CAP_S = 10.0
 POLL_S = 0.05
@@ -42,17 +42,16 @@ def argv(remote, default):
 
 
 def settings(home):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
+    ws = workspace.read(home)
     return dict(DEFAULTS, **(ws.get("fetch") or {}))
 
 
 def repo_specs(home):
     """RepoSpec per registered repo, from workspace.json plus workspace.local.json."""
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    local = store.read_json(home.workspace_local_json, "workspace_local") or {}
+    local = workspace.repo_paths(home)
     out = {}
-    for r in ws.get("repos", []):
-        path = (local.get("repos", {}).get(r["id"]) or {}).get("path")
+    for r in workspace.read(home).get("repos", []):
+        path = local.get(r["id"])
         if not path or not r.get("remote_name"):
             continue
         out[r["id"]] = RepoSpec(r["id"], path, r["remote_name"], r["default_branch"],

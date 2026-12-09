@@ -10,7 +10,7 @@ import datetime
 import os
 import re
 
-from janus import compiler, meter, paths, store
+from janus import compiler, meter, store
 
 AGENTS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                       "agents")

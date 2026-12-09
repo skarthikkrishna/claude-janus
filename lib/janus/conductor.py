@@ -13,7 +13,7 @@
 import datetime
 import json
 
-from janus import meter, profiles, store
+from janus import meter, profiles, store, workspace
 
 BASE_TOKENS = 40000          # a rehydrated session's base, about 39k (spec 15)
 ROTATE_FACTOR = 1.5
@@ -22,8 +22,7 @@ LIFETIME_S = {"5m": 300, "1h": 3600}
 
 
 def settings(home):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    c = ws.get("conductor") or {}
+    c = workspace.read(home).get("conductor") or {}
     return {"model": c.get("model", "opus"), "effort": c.get("effort", "medium"),
             "enforce": bool(c.get("enforce", False))}
 

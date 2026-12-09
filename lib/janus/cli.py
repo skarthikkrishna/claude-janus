@@ -57,14 +57,14 @@ def _home(environ):
 
 
 def _state(home, slug):
-    from janus import ledger, machine, paths
+    from janus import machine, paths
     try:
         fp = home.feature(slug)
     except paths.PathRefused as e:
         raise SystemExit("janus: %s" % e)
     if not fp.ledger.exists():
         raise LookupError(slug)
-    return ledger.Ledger(fp, fold=machine.FOLD).view().state
+    return machine.feature_ledger(home, slug).view().state
 
 
 def cmd_status(environ, out):
@@ -73,10 +73,9 @@ def cmd_status(environ, out):
     features = session.open_features(home)
     pending = None
     if not features:  # a register or intake card waits in the workspace ledger (found live)
-        from janus import ledger
         wl = home.workspace_ledger()
         if wl.ledger.exists():
-            act = machine.next_action(ledger.Ledger(wl, fold=machine.FOLD).view().state)
+            act = machine.next_action(machine.workspace_ledger(home).view().state)
             pending = act.text if act.who == "main" or "card" in act.text else None
     out.write(render.status_text(features, home.path.name,
                                  lambda st: machine.next_action(st).text, pending=pending))
@@ -104,8 +103,8 @@ def cmd_next(environ, out, slug):
     except LookupError:
         out.write("janus: no feature %s\n" % slug)
         return 1
-    from janus import ledger, recover
-    L = ledger.Ledger(_home(environ).feature(slug), fold=machine.FOLD)
+    from janus import recover
+    L = machine.feature_ledger(_home(environ), slug)
     a = machine.next_action(st, orphaned=recover.orphaned(environ, L, st))
     out.write("%s: %s\n" % ({"main": "do", "agent": "wait", "operator": "wait for the operator",
                             "none": "done"}[a.who], a.text))

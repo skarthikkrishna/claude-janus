@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from janus import MIN_PYTHON, hostos, paths, store
+from janus import MIN_PYTHON, hostos, paths, store, workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, WARN, FAIL = "ok", "warn", "fail"
@@ -175,9 +175,8 @@ def workspaces(environ):
 
 
 def _repos(home):
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    local = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
-    return [dict(r, path=(local.get(r["id"]) or {}).get("path")) for r in ws.get("repos", [])]
+    local = workspace.repo_paths(home)
+    return [dict(r, path=local.get(r["id"])) for r in workspace.read(home).get("repos", [])]
 
 
 def _stdout(argv, timeout):
@@ -206,7 +205,7 @@ def check_git(environ, version=None):
     v = ".".join(map(str, version))
     if version[:2] < GIT_FLOOR:
         return FAIL, "git %s is older than %d.%d (needs --no-write-fetch-head)" % ((v,) + GIT_FLOOR)
-    from janus import footprint, gitx, workspace
+    from janus import footprint, gitx
     bad = []
     n = 0
     for home in workspaces(environ):

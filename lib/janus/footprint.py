@@ -208,13 +208,12 @@ def record_registered(home, *, budget_s=REGISTER_BUDGET_S):
     """At registration, before janus first touches a repo (spec 18): the baseline of
     every registered main checkout that has none. A repo the time box cannot cover
     gets none, and the doctor says so."""
-    from janus import store
+    from janus import workspace
     deadline = time.monotonic() + budget_s
-    ws = store.read_json(home.workspace_json, "workspace") or {}
-    local = (store.read_json(home.workspace_local_json, "workspace_local") or {}).get("repos", {})
+    local = workspace.repo_paths(home)
     done = []
-    for r in ws.get("repos", []):
-        p = (local.get(r["id"]) or {}).get("path")
+    for r in workspace.read(home).get("repos", []):
+        p = local.get(r["id"])
         if p and not baseline_path(home, r["id"]).exists() and \
                 record(home, r["id"], p, deadline=deadline):
             done.append(r["id"])

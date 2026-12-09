@@ -11,11 +11,10 @@ card's labels; free text never approves; no answer leaves the gate pending.
 
 Cards before any feature (register, intake) live in the workspace ledger.
 """
-import hashlib
 import json
 import os
 
-from janus import ledger, machine, paths, render, store
+from janus import ledger, machine, render, store, workspace
 from janus import checks as checks_mod
 from janus.hook.decision import Decision
 
@@ -27,34 +26,20 @@ ARTIFACTS = {}
 ON_ANSWER = {}
 
 
-def _sha(text):
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
 def _workdir(home, state):
     from janus import provision
     return provision.workdir(home, state)
 
 
-def file_hash(path):
-    try:
-        with open(path, "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()
-    except OSError:
-        return None
-
-
 def _register_artifacts(environ, home, state):
-    from janus import workspace
-    return {"draft": file_hash(workspace.draft_path(home))}
+    return {"draft": store.file_sha(workspace.draft_path(home))}
 
 
 ARTIFACTS["register"] = _register_artifacts
 
 
 def _repo_path(home, repo):
-    loc = store.read_json(home.workspace_local_json, "workspace_local") or {}
-    return ((loc.get("repos") or {}).get(repo) or {}).get("path")
+    return workspace.repo_paths(home).get(repo)
 
 
 def _setup_artifacts(environ, home, state):
@@ -115,7 +100,7 @@ def _diff_artifacts(environ, home, state):
     either before the answer voids the card."""
     from janus import fresh, gitx
     wt = _workdir(home, state)
-    msg = file_hash(home.ship_message(state["slug"], state["repo"]))
+    msg = store.file_sha(home.ship_message(state["slug"], state["repo"]))
     try:
         from janus import provision
         if provision.in_place(state):  # in place only the builder's paths are the artifact
@@ -178,7 +163,7 @@ def _hand_edit_answered(environ, home, lease, state, option, answers):
     from janus import fresh, gitx, stop
     d = state["cards"]["hand_edit"].get("detail") or {}
     ctx = stop.repo_context(home, state)
-    L = ledger.Ledger(home.feature(state["slug"]), fold=machine.FOLD)
+    L = machine.feature_ledger(home, state["slug"])
     point = fresh.snapshot_tree(home, state["slug"], ctx["repo"], ctx["worktree"])
     L.transact(lambda s: ledger.event("rollback_point", {"repo": ctx["repo"], "tree": point,
                                                          "why": "hand_edit"}))
@@ -197,7 +182,7 @@ GATE_FILES = {"spec": ("spec.md",), "plan": ("design.md", "slices.json", "tasks.
 def _gate_artifacts(gate):
     def arts(environ, home, state):
         fdir = home.feature(state["slug"]).dir
-        return {n: {"path": n, "hash": file_hash(fdir / n), "gate": gate}
+        return {n: {"path": n, "hash": store.file_sha(fdir / n), "gate": gate}
                 for n in GATE_FILES[gate] if (fdir / n).exists()}
     return arts
 
@@ -248,7 +233,7 @@ def _keep_approved(environ, home, lease, state, option, answers):
     for name, a in (state["cards"][gate].get("artifacts") or {}).items():
         # only the bytes that were approved: an edit since the answer is not kept
         # (release then finds the file changed and parks artifact_edited)
-        if file_hash(fdir / a["path"]) == a.get("hash"):
+        if store.file_sha(fdir / a["path"]) == a.get("hash"):
             recover.keep_approved(home, state["slug"], name, fdir / a["path"])
 
 
@@ -467,9 +452,8 @@ def ledgers(environ, lease):
     home = session.home_of(lease, environ)
     out = []
     if lease.get("feature"):
-        out.append((lease["feature"], ledger.Ledger(home.feature(lease["feature"]),
-                                                     fold=machine.FOLD)))
-    out.append(("_workspace", ledger.Ledger(home.workspace_ledger(), fold=machine.FOLD)))
+        out.append((lease["feature"], machine.feature_ledger(home, lease["feature"])))
+    out.append(("_workspace", machine.workspace_ledger(home)))
     return home, out
 
 
@@ -479,8 +463,8 @@ def card_file(home, lid, gate, epoch):
 
 def issue_generic(home, gate, kind, labels, detail=None, *, feature=None, session=None):
     """Issue a generic card (register, intake, confirm) from a hook."""
-    fp = home.feature(feature) if feature else home.workspace_ledger()
-    L = ledger.Ledger(fp, fold=machine.FOLD, session=session)
+    L = machine.feature_ledger(home, feature, session=session) if feature else \
+        machine.workspace_ledger(home, session=session)
     return L.transact(lambda st: machine.issue_card(st, gate, kind=kind, labels=labels,
                                                     detail=detail))
 
@@ -524,7 +508,7 @@ def show(payload, ctx, lease):
             c = state["cards"].get(gate) or {}
             if c.get("status") != "issued" or c.get("epoch") != epoch:
                 raise machine.Refused("the %s card changed while it was being shown" % gate)
-            return machine.show_card(state, tid, hash=_sha(canon), artifacts=arts, gate=gate)
+            return machine.show_card(state, tid, hash=store.sha(canon), artifacts=arts, gate=gate)
         L.session, L.actor = sid, "main"
         try:
             L.transact(guard)
@@ -559,7 +543,7 @@ def capture(payload, ctx, lease):
         L.session, L.actor = payload.get("session_id"), "main"
         try:
             same = stored is not None and render.canonical(shown_input) == stored and \
-                _sha(stored) == rec.get("hash")
+                store.sha(stored) == rec.get("hash")
         except render.RenderError:
             same = False
         if not same:  # a question janus did not put on screen cannot pass a gate (7.3)

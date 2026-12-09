@@ -2,7 +2,7 @@
 import json
 import re
 
-from janus.readers import Unparsed, fact, register, unparsed
+from janus.readers import fact, register, unparsed
 
 NPM_DEPS = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
 
