@@ -54,6 +54,41 @@ class GitCheckTest(Base):
         self.assertIn("remote origin is now example.invalid/other", text)
 
 
+class StateAndConductorTest(Base):
+    def feature(self):
+        from janus import ledger, machine
+        L = machine.feature_ledger(self.home, "fix")
+        L.transact(lambda s: machine.intake_small(s, feature_id="f1", slug="fix", repo="app",
+                                                  checks_approved=True))
+        return L, ledger
+
+    def test_state_schema(self):
+        self.assertEqual(doctor.check_state_schema(self.env)[0], doctor.OK)
+        L, _ = self.feature()
+        self.assertEqual(doctor.check_state_schema(self.env)[0], doctor.OK)
+        ws = json.loads(self.home.workspace_json.read_text())
+        self.home.workspace_json.write_text(json.dumps(dict(ws, schema=99)))
+        status, text = doctor.check_state_schema(self.env)
+        self.assertEqual(status, doctor.FAIL)
+        self.assertIn("newer than this janus supports", text)
+        self.home.workspace_json.write_text(json.dumps(ws))
+        with open(L.path, "a") as f:  # an event a newer janus wrote
+            f.write(json.dumps({"seq": 99, "ts": "x", "ev": "noop", "code": "9.0.0",
+                                "data": {}}) + "\n")
+        status, text = doctor.check_state_schema(self.env)
+        self.assertEqual(status, doctor.FAIL)
+        self.assertIn("written by janus 9.0.0", text)
+
+    def test_conductor(self):
+        self.assertEqual(doctor.check_conductor(self.env)[0], doctor.OK)
+        L, ledger = self.feature()
+        L.transact(lambda s: ledger.event("value_set", {"field": "conductor_drift",
+                                                        "value": "model x (conductor is y)"}))
+        status, text = doctor.check_conductor(self.env)
+        self.assertEqual(status, doctor.WARN)
+        self.assertIn("default/fix: model x", text)
+
+
 class PermissionModeTest(Base):
     def bound(self, mode):
         b = PayloadBuilder(self.app.checkout, permission_mode=mode)

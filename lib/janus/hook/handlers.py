@@ -325,10 +325,16 @@ def _drift_once(ctx, home, lease, payload):
     if conductor.last_row(payload.get("transcript_path")) is None:
         return None  # no assistant row yet: the first Stop with one decides
     store.write_text(mark, text or "ok", durable=False)
-    if not text:
-        return None
     L = machine.feature_ledger(home, lease["feature"],
                       session=payload.get("session_id"))
+    if not text:  # this session matches: an older session's drift no longer holds
+        try:
+            L.transact(lambda s: ledger.event("value_set", {"field": "conductor_drift",
+                                                            "value": None})
+                       if s.get("conductor_drift") else None)
+        except Exception:
+            _logged(ctx)
+        return None
 
     def guard(s):
         evs = [ledger.event("value_set", {"field": "conductor_drift", "value": text})]

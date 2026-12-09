@@ -10,8 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from janus import MIN_PYTHON, cards, fetch, footprint, gitx, hostos, mainguard, meter, paths, \
-    profiles, provision, store, workspace
+from janus import MIN_PYTHON, __version__, cards, fetch, footprint, gitx, hostos, machine, \
+    mainguard, meter, paths, profiles, provision, store, workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 OK, WARN, FAIL = "ok", "warn", "fail"
@@ -445,6 +445,64 @@ def check_profiles(environ):
     return OK, "every captured model is priced"
 
 
+def _version(text):
+    return tuple(int(x) for x in re.findall(r"\d+", (text or "").split("-")[0])[:3])
+
+
+def _state_docs(home):
+    """(path, kind) of the schema-carrying documents of a state home."""
+    out = [(home.workspace_json, "workspace"), (home.workspace_local_json, "workspace_local")]
+    for sub, name, kind in (("features", "feature.json", "feature"),
+                            ("knowledge", "checks.json", "checks")):
+        try:
+            out += [(d / name, kind) for d in sorted((home.path / sub).iterdir()) if d.is_dir()]
+        except OSError:
+            continue
+    return out
+
+
+def check_state_schema(environ):
+    """18, Plugin: this code is older than the state it would read: a document's schema
+    is newer than this janus supports, or a ledger was written by a newer janus."""
+    newer, mine = [], _version(__version__)
+    for home in workspaces(environ):
+        for p, kind in _state_docs(home):
+            try:
+                store.read_json(p, kind)
+            except store.SchemaTooNew as e:
+                newer.append(str(e))
+            except (store.StoreError, ValueError, OSError):
+                continue
+        for led in sorted((home.path / "features").glob("*/ledger.jsonl")):
+            try:
+                codes = {r.get("code") for r in store.read_jsonl(led)}
+            except (OSError, ValueError, store.StoreError):
+                continue
+            ahead = sorted(c for c in codes if c and _version(c) > mine)
+            if ahead:
+                newer.append("%s: written by janus %s (this is %s)" % (led, ahead[-1], __version__))
+    if newer:
+        return FAIL, "code older than the state: %s; update the plugin" % "; ".join(newer[:3])
+    return OK, "state is at or below this janus's schemas (%s)" % __version__
+
+
+def check_conductor(environ):
+    """18, Conductor: an open feature's last bound session ran with another model or
+    effort than `conductor` (the drift recorded at its first Stop, 15)."""
+    drift = []
+    for home in workspaces(environ):
+        for led in sorted((home.path / "features").glob("*/ledger.jsonl")):
+            try:
+                st = machine.feature_ledger(home, led.parent.name).view().state
+            except Exception:
+                continue
+            if st.get("conductor_drift") and st.get("stage") not in machine.TERMINAL:
+                drift.append("%s/%s: %s" % (home.path.name, led.parent.name, st["conductor_drift"]))
+    if drift:
+        return WARN, "; ".join(drift[:3])
+    return OK, "no open feature reports conductor drift"
+
+
 def check_errors(environ, now=None):
     """Failures the hooks caught and logged in the last day, newest first."""
     now = time.time() if now is None else now
@@ -474,6 +532,8 @@ def run(environ=None, *, out=sys.stdout, rebaseline=False):
         if checks[0][1][0] == OK:
             checks.append(("Locking", check_locking(root)))
     checks = [("Python", check_python()), ("Plugin", check_plugin(environ=environ)),
+              ("State schema", check_state_schema(environ)),
+              ("Conductor", check_conductor(environ)),
               ("Heartbeats", check_heartbeats(environ)),
               ("Answer timeout", check_answer_timeout(environ)),
               ("Git", check_git(environ)),
