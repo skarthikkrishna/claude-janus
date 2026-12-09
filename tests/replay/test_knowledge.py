@@ -57,7 +57,8 @@ class Cards(unittest.TestCase):
         self.assertNotIn("Money is final", order)
         self.assertIn("RULES LEFT OUT (stale): rules.md src/main/java/com/acme/core/Money.java@", order)
         self.assertIn("Maven build", order)  # the derived command line is still current
-        self.assertEqual(knowledge.stale_count(self.home, "core-lib", self.co, new), 1)
+        self.assertEqual(sum(1 for c in knowledge.cards(self.home, "core-lib", self.co, new)
+                             if c["stale"]), 1)
 
 
 class Cartographer(unittest.TestCase):

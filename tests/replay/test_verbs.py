@@ -74,9 +74,6 @@ class NonOperatorPrompts(Base):
                 self.gate_unmoved()
         out = self.prompt("approve plan")
         self.assertIn("typed approve is off", out.output.get("reason", ""))
-        row = {"type": "user", "origin": {"kind": "human"}, "message": {"content": "approve plan"}}
-        self.prompt("approve plan", row=row)  # even an operator row: typed approve is off
-        self.gate_unmoved()
 
     def stepwise(self):
         self.machine_answer("Approve, stepwise", tid="tuS")
@@ -90,24 +87,6 @@ class NonOperatorPrompts(Base):
                 self.assertNotIn("verb", self.st()["cards"])  # wrapped: nothing at all
         self.prompt("go")  # scheduled, or a late row: absent at hook time
         self.assertEqual(self.st()["cards"]["verb"]["detail"]["verb"], "go")  # a card, not an act
-
-    def test_an_older_operator_row_does_not_vouch_for_a_new_prompt(self):
-        self.stepwise()
-        old = {"type": "user", "promptId": "earlier", "origin": {"kind": "human"},
-               "message": {"content": "go"}}
-        self.prompt("go", row=old)
-        self.assertEqual(self.st()["cards"]["verb"]["detail"]["verb"], "go")
-
-    def test_go_with_its_own_operator_row_acts_without_a_card(self):
-        self.stepwise()
-        p = self.b.user_prompt("go")
-        tp = self.ws.base / "t.jsonl"
-        tp.write_text(json.dumps({"type": "user", "promptId": p["prompt_id"],
-                                  "origin": {"kind": "human"}, "message": {"content": "go"}}) + "\n")
-        p["transcript_path"] = str(tp)
-        out = self.r.feed(p)
-        self.assertIn("go:", out.output.get("reason", ""))
-        self.assertNotIn("verb", self.st()["cards"])
 
     def test_go_without_a_stepwise_grant_raises_nothing(self):
         out = self.prompt("go")

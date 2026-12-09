@@ -56,10 +56,6 @@ class Pure(unittest.TestCase):
         self.assertTrue(any("does not come before" in p for p in out))
         self.assertTrue(any("not registered" in p for p in out))
 
-    def test_reopened_tests(self):
-        lines = slices.reopened_tests([task("t07", owns=["tests"])], {"tests/test_app.py"})
-        self.assertEqual(lines, ["t07 reopens tests/test_app.py"])
-
     def test_design_reopens(self):
         """Live P5-09: later tasks owning the test file an earlier task writes reopen it."""
         is_test = lambda p: p.startswith("tests/")

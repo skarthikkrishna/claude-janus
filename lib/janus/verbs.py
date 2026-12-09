@@ -1,17 +1,13 @@
-"""Typed verbs in a bound session, gated by provenance (spec 7.4, 7.5, 7.6; P3-07).
+"""Typed verbs in a bound session (spec 7.4, 7.5, 7.6).
 
 Whole message, exact grammar, no prefix matching. Read-only verbs (`status`,
-`why <id>`) and `stop` act at once. `go` acts only for an operator-origin prompt,
-else raises a confirm card. `scope: <text>`, `undo <id>`, `defer <id>` and
-`/janus leave` always raise a confirm card: the card is the commitment, and only
-the operator can answer a card the hook showed. `approve <gate>` is the typed
-fallback, off unless the doctor holds a passing provenance self-test for this
-surface and version (none does: probe 0.3). `set` is staging (intake.handle_set):
-the staged value is shown back on, and committed by, the card that consumes it.
-
-Operator origin (7.4): no agent id, no platform wrapper tag, and the transcript row
-for this prompt found at hook time with `origin.kind: human`. A missing or late row
-means not operator, which on every surface probed so far is every prompt.
+`why <id>`) and `stop` act at once. `go`, `scope: <text>`, `undo <id>`, `defer <id>`
+and `/janus leave` raise a confirm card: a hook cannot tell a typed prompt from a
+scheduled one (the transcript row that would say so is not written until after the
+hook runs, on every surface probed), so the card is the commitment, and only the
+operator can answer a card the hook showed. For the same reason typed `approve
+<gate>` is refused. `set` is staging (intake.handle_set): the staged value is
+shown back on, and committed by, the card that consumes it.
 """
 import json
 import re
@@ -43,37 +39,6 @@ def parse(prompt):
         if m:
             return verb, (m.group(1).strip() if m.groups() else None)
     return None
-
-
-def operator_origin(payload):
-    """7.4. True only with a positive transcript row for this very prompt: same
-    `promptId` as the payload's `prompt_id` (an older row with the same text is
-    another prompt), and `origin.kind: human`."""
-    if payload.get("agent_id"):
-        return False
-    prompt = payload.get("prompt") or ""
-    pid = payload.get("prompt_id")
-    if prompt.lstrip().startswith("<") or not pid:
-        return False
-    path = payload.get("transcript_path")
-    try:
-        with open(path, encoding="utf-8") as f:
-            lines = f.readlines()[-50:]
-    except (OSError, TypeError):
-        return False
-    for line in reversed(lines):
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if row.get("type") != "user" or row.get("promptId") != pid:
-            continue
-        content = (row.get("message") or {}).get("content")
-        text = content if isinstance(content, str) else "".join(
-            c.get("text", "") for c in content or [] if isinstance(c, dict))
-        return text.strip() == prompt.strip() and \
-            (row.get("origin") or {}).get("kind") == "human"
-    return False
 
 
 def _ledger(home, lease, sid):
@@ -115,27 +80,12 @@ def handle(environ, lease, payload):
             return show("janus: stop was NOT applied (%s); type stop again." % type(e).__name__)
         return show("janus: stopped; the feature is parked (operator_stop). Resume it on its card.")
     if verb == "approve":
-        from janus import doctor, render
-        surface = render.surface(environ, payload.get("transcript_path"))
-        if not doctor.provenance_ok(surface, doctor.claude_version()):
-            return show("janus: typed approve is off on this surface (the provenance self-test has "
-                        "no pass for it); answer the card instead.")
-        return show("janus: typed approve is not built: no surface has passed probe 0.3.")
+        return show("janus: typed approve is off: only an answer on a card approves.")
     if verb == "go" and (st.get("grant") or {}).get("kind") != "stepwise":
         return show("janus: go: no stepwise grant is running.")
-    if verb == "go" and operator_origin(payload) and not prompt.startswith("<"):
-        return show(go(L))
     if prompt.startswith("<"):  # a platform-wrapped prompt raises nothing
         return show("janus: ignored a %s from a platform message." % verb)
     return show(raise_confirm(L, verb, arg))
-
-
-def go(L):
-    try:
-        L.transact(lambda s: machine.go(s))
-    except machine.Refused as e:
-        return "janus: go: %s" % e
-    return "janus: go: the next task is authorised."
 
 
 CONFIRM_TEXT = {

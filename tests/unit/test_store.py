@@ -122,30 +122,6 @@ class StoreTest(Tmp):
             f.write(b'{"a": 3')
         self.assertEqual(store.read_jsonl(p), [{"a": 1}, {"a": 2}])
 
-    def test_noop_migration_runs_under_the_lock(self):
-        p, lockp = self.tmp / "feature.json", self.tmp / "ledger.lock"
-        p.write_text(json.dumps({"schema": 1, "id": "f1"}))
-        seen = []
-
-        def step(doc):
-            seen.append(hostos.is_locked(lockp))
-            return doc
-
-        with mock.patch.dict(store.SCHEMAS, {"feature": 2}):
-            self.assertEqual(store.migrate(p, "feature", lockp, migrations={1: step}), [2])
-            self.assertEqual(store.migrate(p, "feature", lockp, migrations={1: step}), [])
-        self.assertEqual(seen, [True])
-        self.assertEqual(json.loads(p.read_text()), {"schema": 2, "id": "f1"})
-        self.assertFalse(hostos.is_locked(lockp))
-
-    def test_missing_migration_step_refuses(self):
-        p = self.tmp / "feature.json"
-        p.write_text(json.dumps({"schema": 1}))
-        with mock.patch.dict(store.SCHEMAS, {"feature": 3}):
-            with self.assertRaises(store.StoreError):
-                store.migrate(p, "feature", self.tmp / "l", migrations={1: lambda d: d})
-        self.assertEqual(json.loads(p.read_text())["schema"], 1)
-
 
 class HostosTest(Tmp):
     def test_lock_excludes_other_process(self):

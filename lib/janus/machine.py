@@ -186,7 +186,7 @@ PARK_REASONS = frozenset((
     "check_failed", "check_hung", "env_blocked", "test_defect", "needs_decision",
     "needs_context", "judge_reject", "turn_cap", "obligation_armed", "irreversible",
     "fresh_unverified", "repo_missing", "artifact_edited", "budget_80", "budget_100",
-    "context_hard", "permission_mode", "conductor_drift", "resize", "operator_stop", "denials",
+    "conductor_drift", "resize", "operator_stop", "denials",
     "worktree_missing", "fetch_stale", "default_branch", "head_moved", "outside_ownership",
     "test_edited", "foreign_change", "in_place_moved", "in_place_foreign", "commit_failed",
     "changed_since_evaluation", "wrong_output", "answer_timeout"))
@@ -589,20 +589,6 @@ def grant_args(state):
     if preset(state).get("converge") and state["slice"] not in (state.get("converged") or []):
         conv = feature_token(state, "r")[len(scope) + 1:]  # the next reviewer token in this scope
     return {"grant": g.get("id"), "scope": scope, "judge": judge, "steps": steps, "converge": conv}
-
-
-def grant_tokens(args):
-    """The tokens slice.js asks for, from grant_args' compact form (tests and doctor)."""
-    out = []
-    for st in args["steps"]:
-        built, judged = st.startswith("="), st.endswith("-")
-        tid, n = st.strip("=-").rsplit(".", 1)
-        t, n = "%s.%s" % (args["scope"], tid), int(n)
-        out.append({"b": None if built else "%s.b%d" % (t, n),
-                    "j": "%s.j%d" % (t, n) if args["judge"] and not judged else None,
-                    "rb": "%s.b%d" % (t, n + 1) if args["judge"] else None,
-                    "rj": "%s.j%d" % (t, n + 1) if args["judge"] else None})
-    return out
 
 
 def _spawn_action(state, tok):
@@ -1461,15 +1447,6 @@ def answer_card(state, tool_use_id, option, *, answers=None, artifacts_now=None)
     return [answered, event("gate_passed", {"gate": gate, "option": option})]
 
 
-def answer_cause(gate, option):
-    """The TABLE cause for a card answer: every park option but Abandon resumes."""
-    if gate == "park" and option not in REDIRECTS:
-        return "card:Resume"
-    if gate == "challenge":
-        return "card:challenge"
-    return "card:%s" % option
-
-
 def _on_setup(state, option):
     if option == "Not now":
         return park(state, "operator_stop")
@@ -1897,11 +1874,6 @@ def stale_done(state):
     ship cards name them, so the operator approves knowing it or asks for changes."""
     done = set(state.get("tasks_done") or [])
     return [t for t in state.get("stale_tasks") or [] if t in done]
-
-
-def blocked_by(state, task):
-    """4.6: an open question blocks only the tasks that consume its topic."""
-    return sorted(set(task.get("consumes_topics") or ()) & open_topics(state))
 
 
 def _on_spec(state, option):

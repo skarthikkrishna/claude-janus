@@ -99,7 +99,3 @@ def rules_for_order(home, repo, checkout, commit):
         else:
             out.append(c)
     return out
-
-
-def stale_count(home, repo, checkout, commit):
-    return sum(1 for c in cards(home, repo, checkout, commit) if c["stale"])

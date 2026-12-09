@@ -1,9 +1,0 @@
-{
-  "note": "Probe 0.3 results (spec 7.4; P3-06): whether the transcript row for a prompt is present at UserPromptSubmit time with origin.kind human. Typed approve and acting on typed state-changing verbs need a passing row for this surface and this Claude Code version. Source: tests/probes/report.md, tests/probes/decisions.md row 0.3.",
-  "results": [
-    {"surface": "terminal", "version": "2.1.332", "row_at_hook_time": false, "probed": "2026-12-07"},
-    {"surface": "desktop", "version": "2.1.332", "row_at_hook_time": false, "probed": "2026-12-07"},
-    {"surface": "ide", "version": "2.1.332", "row_at_hook_time": false, "assumed": true,
-     "why": "the operator declined the IDE run; assumed as terminal"}
-  ]
-}

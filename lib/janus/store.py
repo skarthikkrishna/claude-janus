@@ -1,8 +1,7 @@
-"""Atomic JSON, JSONL append, schema versions, migration runner (spec 4, 5).
+"""Atomic JSON, JSONL append and schema versions (spec 4, 5).
 
 Every JSON document carries "schema": <int>. Code whose schema is lower than
-the data's refuses to write ("update the plugin"). Migrations are forward-only
-and run under the caller's lock.
+the data's refuses to write ("update the plugin").
 """
 import json
 import os
@@ -10,7 +9,7 @@ import tempfile
 
 from janus import hostos
 
-# Current schema per document kind. Bump with a migration in MIGRATIONS.
+# Current schema per document kind. The first bump brings a migration step with it.
 SCHEMAS = {
     "workspace": 1,
     "workspace_local": 1,
@@ -21,10 +20,6 @@ SCHEMAS = {
     "rounds": 1,      # P3-04: anchors per challenge scope (delta-only later rounds)
     "challenge": 1,   # P3-04: what a round dropped, auto-ruled, delegated, asked
 }
-
-# kind -> {from_version: fn(doc) -> doc at from_version + 1}
-MIGRATIONS = {kind: {} for kind in SCHEMAS}
-
 
 class StoreError(Exception):
     pass
@@ -95,7 +90,7 @@ def check_schema(path, kind, doc):
 
 def read_json(path, kind=None, default=None):
     """Read a JSON document. With `kind`, refuse a newer schema; an older one is
-    returned as is (run `migrate` under the lock to upgrade it)."""
+    returned as is."""
     try:
         with open(path, encoding="utf-8") as f:
             doc = json.load(f)
@@ -154,27 +149,3 @@ def read_jsonl(path):
             except ValueError as e:
                 raise StoreError("%s line %d: %s" % (path, n, e)) from None
     return out
-
-
-def migrate(path, kind, lock_path, *, migrations=None):
-    """Bring the document at `path` to the current schema under `lock_path`.
-
-    Returns the list of versions it stepped through ([] if already current).
-    """
-    table = MIGRATIONS[kind] if migrations is None else migrations
-    with hostos.lock(lock_path):
-        doc = read_json(path, kind)
-        if doc is None:
-            return []
-        version, target, steps = schema_of(path, doc), SCHEMAS[kind], []
-        while version < target:
-            step = table.get(version)
-            if step is None:
-                raise StoreError("%s: no migration for %s schema %d" % (path, kind, version))
-            doc = step(dict(doc))
-            version += 1
-            doc["schema"] = version
-            steps.append(version)
-        if steps:
-            write_bytes(path, dumps(doc).encode("utf-8"))
-        return steps

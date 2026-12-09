@@ -8,9 +8,7 @@ import time
 
 from janus import paths, store
 
-VERBS = ("order", "prepare", "commit", "ship", "clean", "leave", "recover", "restore",
-         "grep", "show")
-ARG = re.compile(r"^[A-Za-z0-9_.:/=-]+$")
+VERBS = ("order", "prepare", "commit", "ship", "clean", "recover", "restore", "grep", "show")
 # One `janus` command line and nothing else: literal spaces only (no tab, CR or
 # newline, which a shell treats as a separator), words from a charset with no shell
 # metacharacter, anchored at both ends (fullmatch, not `$`, which matches before a

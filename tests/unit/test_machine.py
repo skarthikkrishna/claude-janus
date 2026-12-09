@@ -11,6 +11,29 @@ from janus import ledger, machine, paths
 from janus.machine import Refused
 
 
+
+def grant_tokens(args):
+    """The tokens slice.js asks for, from grant_args' compact form (tests and doctor)."""
+    out = []
+    for st in args["steps"]:
+        built, judged = st.startswith("="), st.endswith("-")
+        tid, n = st.strip("=-").rsplit(".", 1)
+        t, n = "%s.%s" % (args["scope"], tid), int(n)
+        out.append({"b": None if built else "%s.b%d" % (t, n),
+                    "j": "%s.j%d" % (t, n) if args["judge"] and not judged else None,
+                    "rb": "%s.b%d" % (t, n + 1) if args["judge"] else None,
+                    "rj": "%s.j%d" % (t, n + 1) if args["judge"] else None})
+    return out
+
+
+def answer_cause(gate, option):
+    """The TABLE cause for a card answer: every park option but Abandon resumes."""
+    if gate == "park" and option not in machine.REDIRECTS:
+        return "card:Resume"
+    if gate == "challenge":
+        return "card:challenge"
+    return "card:%s" % option
+
 class Sim:
     """In-memory ledger: apply guard output with sequence numbers, keep the log."""
 
@@ -533,7 +556,7 @@ class Decisions(unittest.TestCase):
         self.assertEqual(machine.stale_done(built), ["t01"])
         again = machine.apply(built, {"ev": "task_started", "data": {"id": "t01", "slice": 1}})
         self.assertEqual(again["stale_tasks"], [])          # built again
-        self.assertEqual([machine.blocked_by(s.state, t) for t in tasks], [["retry"], [], []])
+        self.assertEqual(machine.open_topics(s.state), {"retry"})  # blocks t01, its consumer
         with self.assertRaises(Refused):
             s.do(machine.undo_decision, "d3")
 
@@ -581,7 +604,7 @@ class Grants(unittest.TestCase):
         args = machine.grant_args(s.state)
         self.assertEqual(args, {"grant": "g1", "scope": "f1.s1", "judge": True, "converge": "t00.r2",
                                 "steps": ["t01.1", "t02.1"]})
-        self.assertEqual(machine.grant_tokens(args), [
+        self.assertEqual(grant_tokens(args), [
             {"b": "f1.s1.t01.b1", "j": "f1.s1.t01.j1", "rb": "f1.s1.t01.b2", "rj": "f1.s1.t01.j2"},
             {"b": "f1.s1.t02.b1", "j": "f1.s1.t02.j1", "rb": "f1.s1.t02.b2", "rj": "f1.s1.t02.j2"}])
         tok = s.state["authorised"]
@@ -591,7 +614,7 @@ class Grants(unittest.TestCase):
 
     def test_every_stop_condition_ends_the_grant_with_its_reason(self):
         for reason in ("check_failed", "check_hung", "irreversible", "budget_80", "budget_100",
-                       "context_hard", "denials", "obligation_armed", "operator_stop"):
+                       "denials", "obligation_armed", "operator_stop"):
             with self.subTest(reason=reason):
                 s = self.build()
                 evs = s.do(machine.park, reason)
@@ -1033,7 +1056,7 @@ class PropertyTest(unittest.TestCase):
         # 4. every move is a row of TABLE
         b, after = self.where(before), self.where(st)
         ans = next((e["data"] for e in evs if e["ev"] == "card_answered"), None)
-        cause = (machine.answer_cause(ans["gate"], ans["option"]) if ans else "card:") \
+        cause = (answer_cause(ans["gate"], ans["option"]) if ans else "card:") \
             if name == "answer" else name
         if name in ("show", "reissue", "snap") or (name == "answer" and cause == "card:"):
             self.assertEqual(b, after, ctx)

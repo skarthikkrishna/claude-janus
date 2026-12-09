@@ -27,7 +27,6 @@ import os
 from janus import checks, fences, fresh, gitx, judge, ledger, machine, orders, paths, provision, reconcile, slices, store
 from janus.hook.decision import Decision
 
-BLOCK_STEPS = ("status", "reconcile", "checks")
 SECOND_TIME = {"outside_ownership", "test_edited"}  # verdicts that get the one block first
 
 
@@ -174,11 +173,6 @@ def spend(home, payload, role, state, tok):
     except Exception as e:  # the stop pipeline goes on; the tokens are on the ledger
         return dict(u, usd=None, meter_error=str(e)[:200])
     return dict(u, usd=m["usd"], over_step=m["over_step"])
-
-
-class Blocked(Exception):
-    def __init__(self, step, text):
-        self.step, self.text = step, text
 
 
 def run(environ, home, L, tok, payload):

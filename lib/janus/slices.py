@@ -226,16 +226,6 @@ def stamp_late(task, worktree):
     return dict(task, pointers=ptrs)
 
 
-def reopened_tests(tasks, locked):
-    """Plan-card lines for tasks whose `owns` reaches a locked test path (5.4)."""
-    lines = []
-    for t in tasks:
-        hit = sorted({lp for lp in locked for o in t.get("owns", []) if covers(o, lp)})
-        for lp in hit:
-            lines.append("%s reopens %s" % (t["id"], lp))
-    return lines
-
-
 def reopens(tasks, locked, is_test):
     """5.4: {task: [test paths]} a task's `owns` reaches that are locked: in the feature's
     test lock, or written by an earlier task of this design (locked once that task is

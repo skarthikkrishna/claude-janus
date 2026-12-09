@@ -76,7 +76,7 @@ def _bound_prompt(payload, ctx):
     said = None
     if prompt.startswith("<task-notification>") and lease.get("feature"):
         _workflow_may_have_ended(ctx, lease, sid)
-    from janus import verbs  # 7.5: whole-message verbs, gated by provenance (7.4); a verb
+    from janus import verbs  # 7.5: whole-message verbs; a verb
     # takes precedence over staging a note (type a longer sentence to say "stop" as a note)
     if verbs.parse(prompt) is not None:
         if verbs.parse(prompt)[0] != "stop":
