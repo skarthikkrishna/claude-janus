@@ -205,9 +205,10 @@ def _slice_detail(environ, home, state):
         findings = "Hygiene, by task: %s%s" % (" ".join(notes[:4]), "\n" + findings if findings else "")
     stale = machine.stale_done(state)
     if stale:  # 4.6: built on a decision undone since
-        findings = "Stale: %s built on a decision you have since undone. `Request changes` " \
-            "redesigns them.%s" % (", ".join(stale) + (" was" if len(stale) == 1 else " were"),
-                                   "\n" + findings if findings else "")
+        findings = "Stale: %s built before a decision was undone or its requirement changed. " \
+            "`Request changes` redesigns them.%s" % (
+                ", ".join(stale) + (" was" if len(stale) == 1 else " were"),
+                "\n" + findings if findings else "")
     if state.get("unresolved"):  # converge findings the redesign added no task for
         findings = ("Converge left this open: %s" % state["unresolved"]) + \
             ("\n" + findings if findings else "")

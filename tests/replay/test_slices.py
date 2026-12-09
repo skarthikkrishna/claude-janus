@@ -177,6 +177,36 @@ class ClickedRequestChanges(TwoSlices):
         self.staged("bye should take a name", "design_delta")
 
 
+class ScopeChange(TwoSlices):
+    """7.5: a spec delta marks the tasks whose requirements it changed; the ones already
+    built are named as stale."""
+
+    def test_a_changed_requirement_marks_its_tasks_stale(self):
+        self.to_plan()
+        self.card("Approve and run this slice")
+        self.prepare()
+        wt = self.home.worktree(self.st()["slug"], "app")
+        for path, text in (("app.py", "def greet():\n    return 'hello'\n"),
+                           ("bye.py", "def bye():\n    return 'bye'\n")):
+            b = self.agent("builder")
+            b.take()
+            b.edit(wt / "src" / path, text)
+            b.done()
+        self.prompt("scope: bye should say farewell")
+        self.card("Yes, do it")
+        st = self.st()
+        self.assertEqual((st["stage"], st["orders"][st["authorised"]]["kind"]), ("spec", "spec_delta"))
+        p = self.agent("planner")
+        p.take()
+        p.put("spec.md", "# Farewell\n\nSay bye.\n\nR1: greet says hello.\nR2: bye says farewell.\n")
+        p.done()
+        st = self.st()
+        self.assertEqual(st["stale_tasks"], ["t02", "t03"])        # R2's tasks; R1's is untouched
+        self.assertEqual(machine.stale_done(st), ["t02"])          # t03 is not built yet
+        stale = [e["data"] for e in self.L().events() if e["ev"] == "tasks_stale"]
+        self.assertEqual(stale[0]["requirements"], ["R2"])
+
+
 class WorkflowRule(TwoSlices):
     """P5-03: PreToolUse(Workflow) allows janus:slice with exactly the grant's args."""
 

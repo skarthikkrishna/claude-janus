@@ -152,3 +152,14 @@ def design_size(fdir):
     except (OSError, ValueError):
         return {}
     return {"tasks": len(tasks), "repos": len({s.get("repo") for s in sl if isinstance(s, dict)})}
+
+
+def stale_tasks(home, state, before):
+    """After a spec delta (7.5): the tasks whose requirements changed or went away.
+    `before` is {requirement id: text} as the spec stood; returns the event data, or
+    None when no planned task is touched."""
+    after = tasks_mod.requirement_texts(home, state)
+    changed = sorted(r for r, text in before.items() if after.get(r) != text)
+    stale = sorted(t["id"] for t in tasks_mod.rows(home, state)
+                   if set(t.get("requirement_ids") or []) & set(changed))
+    return {"stale": stale, "requirements": changed} if stale else None

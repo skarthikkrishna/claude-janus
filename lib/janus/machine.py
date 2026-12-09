@@ -131,8 +131,6 @@ def apply(state, ev):
                 r["undone"] = True
                 if d.get("deferred"):
                     r["deferred"] = True
-        state["stale_tasks"] = sorted(set(state.get("stale_tasks") or []) |
-                                      set(d.get("stale") or []))
     elif name == "order_authorised":
         if d.get("kind") == "decision":
             state["decision_note"] = d.get("note", "")
@@ -376,6 +374,8 @@ def apply(state, ev):
     elif name == "check_run":
         state.setdefault("checks_run", []).append(
             {k: d.get(k) for k in ("repo", "id", "tree", "exit", "timed_out", "phase")})
+    if d.get("stale"):  # tasks built on a decision undone, or a requirement changed, since
+        state["stale_tasks"] = sorted({*(state.get("stale_tasks") or []), *d["stale"]})
     if "stage" in d and name != "parked":
         state["stage"] = d["stage"]
         if d["stage"] == "diff_review":  # back to the diff card: its answer decides again

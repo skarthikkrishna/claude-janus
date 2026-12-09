@@ -486,8 +486,12 @@ def role_run(environ, home, L, tok, payload, role):
         if not _mine(seen, tok, "artifact_ingested"):
             fp = home.feature(st["slug"])
             kdir = home.knowledge(order.get("repo") or st["repo"]) if kind == "knowledge" else None
+            before = tasks_mod.requirement_texts(home, st) if kind == "spec_delta" else {}
             data = drafts.ingest(kind, files, feature_dir=fp.dir, knowledge_dir=kdir)
             L.transact(lambda s: ledger.event("artifact_ingested", dict(data, token=tok)))
+            stale = ingest.stale_tasks(home, st, before) if kind == "spec_delta" else None
+            if stale:  # 7.5: tasks whose requirements the delta changed or removed
+                L.transact(lambda s: ledger.event("tasks_stale", dict(stale, token=tok)))
         out = {k: doc[k] for k in ("note", "evidence") if k in doc}
         if kind in ("design", "design_delta"):  # 6.2: the first design sizes the feature
             out.update(ingest.design_size(home.feature(st["slug"]).dir))
