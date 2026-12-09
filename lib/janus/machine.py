@@ -314,7 +314,8 @@ def prepared(state, *, repo, ok, reason=None, detail=None, check_ids=None):
 
 
 def acceptance_vacuous(state, *, repo, checks):
-    """23.5 (G3): acceptance checks that already pass on the pristine tree test nothing.
+    """23.5 (G3): an `Observe:` check that already passes on the pristine tree tests
+    nothing, and a `Keep:` check that fails there keeps nothing.
     Nothing is built: the design goes back to the planner with their names, and the
     plan card comes again; `janus prepare` then guards the rewritten ones."""
     _require_stage(state, "prepare")
@@ -324,8 +325,8 @@ def acceptance_vacuous(state, *, repo, checks):
     out += [event("value_set", {"field": "reguard", "value": True}),
             event("acceptance_vacuous", {"repo": repo, "checks": list(checks), "stage": "design"})]
     return out + _role_order(_after(state, *out), "design_delta", note=(
-        "these acceptance checks already pass before anything is built, so they test nothing: "
-        "{}. Rewrite each so that it fails until its requirement is built".format("; ".join(checks)))[:1500])
+        "these acceptance checks are wrong on the tree before anything is built: {}. An `Observe:` "
+        "check must fail there; a `Keep:` check must pass there and after".format("; ".join(checks)))[:1500])
 
 
 def release_order(state, tok, agent_id):

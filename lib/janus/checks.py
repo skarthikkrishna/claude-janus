@@ -581,7 +581,8 @@ def excerpt(evidence, limit=600):
 
 # --- acceptance checks (23.5): a spec's `Observe:` examples as argv with an expectation ----
 
-ACCEPT_KEYS = {"requirement", "example", "repo", "argv", "expect", "start", "ready_s", "timeout_s", "prose"}
+ACCEPT_KEYS = {"requirement", "example", "repo", "argv", "expect", "start", "ready_s", "timeout_s", "prose",
+               "keep"}
 MAX_READY_S = 60
 
 
@@ -610,6 +611,8 @@ def acceptance_problem(e, repos):
     if not isinstance(x, dict) or not isinstance(x.get("exit", 0), int) or set(x) - {"exit", "stdout_contains"} \
             or not isinstance(x.get("stdout_contains", ""), str):
         return '`expect` must be {"exit": <code>} with an optional "stdout_contains": "<text>"'
+    if not isinstance(e.get("keep", False), bool):
+        return "`keep` is true or false"
     if not 1 <= e.get("timeout_s", DEFAULT_TIMEOUT_S) <= MAX_TIMEOUT_S or \
             not 1 <= e.get("ready_s", 1) <= MAX_READY_S:
         return f"`timeout_s` is 1 to {MAX_TIMEOUT_S} and `ready_s` 1 to {MAX_READY_S}"
@@ -666,7 +669,8 @@ def acceptance_text(e):
     return "{} `{}` exits {}{}{}".format(
         acceptance_id(e), " ".join(e.get("argv") or []), x.get("exit", 0),
         ' and prints "{}"'.format(x["stdout_contains"]) if x.get("stdout_contains") else "",
-        " (with `{}` running)".format(" ".join(e["start"])) if e.get("start") else "")
+        " (with `{}` running)".format(" ".join(e["start"])) if e.get("start") else "") + \
+        (" (already true; must still pass)" if e.get("keep") else "")
 
 
 # --- ctags (23.2): definitions of files that are not Python, when the tool is there -------

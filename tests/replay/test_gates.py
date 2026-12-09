@@ -341,7 +341,7 @@ class Gate1And3b(Flow):
     def test_every_observe_example_is_translated_and_must_fail_on_the_base(self):
         self.to_design()
         _, out, a = self.design(None, expect=2)
-        self.assertIn("acceptance.json is missing: one entry for each `Observe:` example of the spec "
+        self.assertIn("acceptance.json is missing: one entry for each `Observe:` and `Keep:` example of the spec "
                       "(R1 example 1)", out.stderr)
         a.put("acceptance.json", json.dumps(accept([sys.executable, "-c", "pass"])))  # passes today
         out = self.r.feed(self.b.subagent_stop(*a.ids, stop_hook_active=True))
@@ -353,7 +353,7 @@ class Gate1And3b(Flow):
         st = self.st()
         tok = st["authorised"]
         self.assertEqual((st["stage"], st["orders"][tok]["kind"], st["grant"]), ("design", "design_delta", None))
-        self.assertIn("already pass before anything is built, so they test nothing: R1.1", st["orders"][tok]["note"])
+        self.assertIn("wrong on the tree before anything is built: R1.1", st["orders"][tok]["note"])
         self.design(accept(SEES_MARK))                                  # rewritten: fails until built
         self.card("Approve and run this slice")
         self.assertEqual(self.st()["stage"], "prepare")                 # guarded again before any build
@@ -426,6 +426,30 @@ class Gate1And3b(Flow):
         again = closing._run(dict(os.environ), self.home, self.L(), st, "app", wt,  # a resumed close
                              st["evaluated"]["tree"], "close", remaining=lambda: 0)     # runs nothing twice
         self.assertEqual([r["met"] for _, r in again], [True])
+
+    def test_a_keep_check_must_pass_on_the_base_and_a_regression_goes_back_to_the_planner(self):
+        """`Keep:` is behaviour that exists and must still hold: its check passes on the
+        base (the guard), and red at close is a regression."""
+        self.spec = MARK_SPEC.replace("## Out of scope", "R3: the greeting module still says hi.\n"
+                                      "  Keep: src/app.py still returns 'hi'.\n\n## Out of scope")
+        says_hi = [sys.executable, "-c", "import sys; sys.exit(0 if \"'hi'\" in open('src/app.py').read() else 1)"]
+        keep = {"requirement": "R3", "example": 1, "repo": "app", "argv": says_hi, "expect": {"exit": 0}}
+        tasks = [MARK_TASKS[0], dict(MARK_TASKS[1], requirement_ids=["R2", "R3"])]
+        self.to_design()
+        _, out, a = self.design(accept(SEES_MARK) + [keep], tasks=tasks, expect=2)
+        self.assertIn('R3 example 1: a `Keep:` example\'s check says "keep": true', out.stderr)
+        a.put("acceptance.json", json.dumps(accept(SEES_MARK) + [dict(keep, keep=True)]))
+        self.assertEqual(self.r.feed(self.b.subagent_stop(*a.ids, stop_hook_active=True)).exit, 0)
+        card, _ = self.card("Approve and run this slice")
+        self.assertIn("(already true; must still pass)", card["questions"][0]["question"])
+        self.prepare()                                                  # R1.1 fails, R3.1 passes: as they should
+        self.assertEqual(self.st()["stage"], "build")
+        self.build("marker.py", "MARK = 2\n")
+        self.build("app.py", "def greet():\n    return 'hello'\n")   # breaks what R3 keeps
+        self.close()
+        st = self.st()
+        self.assertEqual(st["stage"], "design")
+        self.assertIn("is red (exit 1): a regression", st["orders"][st["authorised"]]["note"])
 
     def test_an_acceptance_file_changed_after_approval_does_not_run(self):
         self.to_built(2)

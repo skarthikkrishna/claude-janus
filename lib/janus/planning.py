@@ -33,8 +33,9 @@ MAP_SHAPE = ('owners.json: a JSON list of rows, at most %d, [] when there is no 
 SPEC_SHAPE = ("spec.md: a `# <title>` line, two or three sentences on why, then one "
               "requirement per line as `R<n>: <one testable statement>`, numbered from R1. Under "
               "each requirement, at least one example of it being met, on its own line: `Observe: "
-              "<a command, or a step in the running app, and what it shows>`, or `By eye: <what "
-              "to look at>` where no command can show it. Last, `## Out of scope` with what is "
+              "<a command, or a step in the running app, and what it shows>` for new behaviour, `Keep: "
+              "<the same>` for behaviour that exists today and must still hold (no regression), or "
+              "`By eye: <what to look at>` where no command can show it. Last, `## Out of scope` with what is "
               "left out, one per line (`- none` if nothing). Requirements are what the operator "
               "asked for, in their words: do not add others, such as clearing findings the repo's "
               "linters already report (those tools judge only what a change adds)")
@@ -58,12 +59,13 @@ DESIGN_SHAPE = (
     "\"checks\": [\"<approved check id>\"], \"consumes_topics\": [], \"depends_on\": []}. A task "
     "edits its owner's paths and its own test files, nothing else; add \"owns\": [...] only to "
     "narrow that. Tasks are small: one builder session each, a few files. "
-    "acceptance.json: a JSON list with one entry for each `Observe:` line of the spec, counted "
+    "acceptance.json: a JSON list with one entry for each `Observe:` and `Keep:` line of the spec, counted "
     "per requirement from 1: {\"requirement\": \"R1\", \"example\": 1, \"repo\": \"<repo id>\", "
     "\"argv\": [\"program\", \"arg\"], \"expect\": {\"exit\": 0, \"stdout_contains\": \"text\"}}, "
     "run without a shell in the repo; add \"start\": [argv] for an app that must be running "
-    "while it is checked. It must fail today and pass once the feature is built (a test a "
-    "task writes is a good argv). Where no command can show the example: {\"requirement\": "
+    "while it is checked. An `Observe:` check must fail today and pass once the feature is built "
+    "(a test a task writes is a good argv). A `Keep:` check adds \"keep\": true; it must pass "
+    "today and still pass when the feature is built: run the existing behaviour itself. Where no command can show the example: {\"requirement\": "
     "\"R1\", \"example\": 1, \"prose\": \"why\"}")
 MAP_ROWS, OTHER_REPO_ROWS = 20, 8
 

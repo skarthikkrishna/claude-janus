@@ -27,7 +27,8 @@ DELTA_FILE = "delta.json"  # a design's first file: what it changes in the map (
 KNOWLEDGE_MAX_LINES = 40
 CITATION = re.compile(r"\[([^\[\]@\s]+)@([0-9a-f]{7,64})\]\s*$")
 REQ_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**(R\d+)\**[:.)\s]")
-EXAMPLE = re.compile(r"^\s*(?:[-*]\s*)?(Observe|By eye):\s*(\S.*)$", re.I)
+EXAMPLE = re.compile(r"^\s*(?:[-*]\s*)?(Observe|Keep|By eye):\s*(\S.*)$", re.I)
+KINDS = {"observe": "observe", "keep": "keep", "by eye": "eye"}  # what the example asks of a check
 SCOPE_HEAD = re.compile(r"^##+\s+out of scope\b", re.I | re.M)
 ACCEPTANCE_FILE = "acceptance.json"  # a design's last file: the spec's examples as checks (23.5)
 NOTE_MAX = 2000
@@ -65,8 +66,9 @@ def requirement_ids(text):
 
 def examples(text):
     """[(requirement id, n, kind, text)]: the acceptance examples under each requirement
-    of a spec (23.5). kind is `observe` (a command or the running app can show it) or
-    `eye` (a person looks); n counts a requirement's examples from 1."""
+    of a spec (23.5). kind is `observe` (new behaviour a command or the running app can
+    show), `keep` (behaviour that exists and must still hold: no regression) or `eye` (a
+    person looks); n counts a requirement's examples from 1."""
     out, req, n = [], None, 0
     for line in _in_scope(text):
         m = REQ_LINE.match(line)
@@ -77,7 +79,7 @@ def examples(text):
         elif req and EXAMPLE.match(line):
             e = EXAMPLE.match(line)
             n += 1
-            out.append((req, n, "observe" if e.group(1).lower() == "observe" else "eye", e.group(2).strip()))
+            out.append((req, n, KINDS[e.group(1).lower()], e.group(2).strip()))
     return out
 
 
@@ -169,8 +171,9 @@ def validate_spec(draft, ctx):
     bare = sorted(set(ids) - {r for r, _, _, _ in examples(text)}, key=lambda r: (len(r), r))
     if bare:  # 23.5: what "done" looks like is written before any code is
         out.append("no acceptance example under {}: add a line `Observe: <a command, or a step "
-                   "in the running app, and what it shows>`, or `By eye: <what to look at>` "
-                   "where no command can show it".format(", ".join(bare)))
+                   "in the running app, and what it shows>`, `Keep: <the same, for behaviour that "
+                   "exists and must still hold>`, or `By eye: <what to look at>` where no command "
+                   "can show it".format(", ".join(bare)))
     if ids and not SCOPE_HEAD.search(text):
         out.append("spec.md has no `## Out of scope` section (write `- none` under it)")
     return {"spec.md": text}, out
@@ -271,12 +274,15 @@ def _ownership(draft, files, tasks, repo_of, ctx):
 
 
 def _acceptance(draft, files, repos, ctx):
-    """23.5: every `Observe:` example of the spec is translated: one entry each in
-    acceptance.json, a check (`argv`, `expect`) or `prose` saying why none can be."""
-    want = [(r, n) for r, n, kind, _ in ctx.get("examples") or () if kind == "observe"]
+    """23.5: every `Observe:` and `Keep:` example of the spec is translated: one entry each
+    in acceptance.json, a check (`argv`, `expect`) or `prose` saying why none can be. A
+    `Keep:` example's check says `"keep": true` and an `Observe:` one does not, so the
+    guard and the close know which must already pass."""
+    kinds = {(r, n): kind for r, n, kind, _ in ctx.get("examples") or () if kind != "eye"}
+    want = list(kinds)
     raw = _read(draft, ACCEPTANCE_FILE)
     if raw is None:
-        return [f"{ACCEPTANCE_FILE} is missing: one entry for each `Observe:` example of the "
+        return [f"{ACCEPTANCE_FILE} is missing: one entry for each `Observe:` and `Keep:` example of the "
                 f"spec ({', '.join(f'{r} example {n}' for r, n in want[:6])})"] if want else []
     try:
         entries = json.loads(raw)
@@ -288,12 +294,15 @@ def _acceptance(draft, files, repos, ctx):
     for i, e in enumerate(entries, 1):
         key = (e.get("requirement"), e.get("example")) if isinstance(e, dict) else None
         if key not in want:
-            out.append(f"{ACCEPTANCE_FILE} entry {i}: no `Observe:` example {key} in the spec")
+            out.append(f"{ACCEPTANCE_FILE} entry {i}: no `Observe:` or `Keep:` example {key} in the spec")
         elif key in seen:
             out.append("{} example {} is translated twice".format(*key))
         else:
             seen.add(key)
             why = checks.acceptance_problem(e, repos)
+            if not why and "argv" in e and bool(e.get("keep")) != (kinds[key] == "keep"):
+                why = ('a `Keep:` example\'s check says "keep": true' if kinds[key] == "keep"
+                       else 'only a `Keep:` example\'s check says "keep": true')
             out += ["{} example {}: {}".format(key[0], key[1], why)] if why else []
     out += ["{} example {} has no entry in {}: translate it into a check, or say in `prose` why "
             "no command can show it".format(r, n, ACCEPTANCE_FILE) for r, n in want if (r, n) not in seen]

@@ -93,16 +93,17 @@ def _record_acceptance(L, repo, tree, phase, got):
 
 
 def guard(environ, home, L, repo, worktree, tree):
-    """The fail-on-base guard (23.5, G3), on the pristine work tree during `janus
-    prepare`: the acceptance checks that already meet their `expect`, as lines; [] when
-    all fail as they should. Run once per approved acceptance.json."""
+    """The base guard (23.5, G3), on the pristine work tree during `janus prepare`: as
+    lines, the `Observe:` checks that already meet their `expect` (they test nothing) and
+    the `Keep:` checks that do not (there is nothing to keep); [] when every check is as
+    it should be. Run once per approved acceptance.json."""
     st = L.view().state
     approved = (st.get("approved") or {}).get(drafts.ACCEPTANCE_FILE, {}).get("hash")
     if any(e["ev"] == "acceptance_checked" and e["data"].get("phase") == "base"
            and e["data"].get("repo") == repo and e["data"].get("hash") == approved for e in L.events()):
         return []
-    return [checks.acceptance_text(e) for e, r in _run(environ, home, L, st, repo, worktree, tree, "base")
-            if r["met"]]
+    return [checks.acceptance_text(e) + (" fails" if e.get("keep") else " already passes")
+            for e, r in _run(environ, home, L, st, repo, worktree, tree, "base") if r["met"] != bool(e.get("keep"))]
 
 
 def _discharge(environ, home, L, st, ctx, tree, remaining=None):
@@ -227,7 +228,8 @@ def close_request(payload, ctx, args):
     try:
         _discharge(ctx.environ, home, L, st, c, tree, ctx.remaining)
         if machine.repo_last(st):  # 23.6: this repo is built; hold it to what the spec said
-            findings += ["{} is red (exit {})".format(checks.acceptance_text(e), r["exit"])
+            findings += ["{} is red (exit {}){}".format(checks.acceptance_text(e), r["exit"],
+                                                      ": a regression" if e.get("keep") else "")
                          for e, r in _run(ctx.environ, home, L, st, c["repo"], c["worktree"], tree,
                                           "close", ctx.remaining) if not r["met"]]
             findings += _ratchets(ctx.environ, home, L, st, c, tree, ctx.remaining)

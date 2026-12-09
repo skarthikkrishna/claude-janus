@@ -60,7 +60,7 @@ class Examples(unittest.TestCase):
                                 dict(ok[0], example=2, argv="tool export")])
         self.assertEqual(got[1], [
             "R1 example 1 is translated twice",
-            "acceptance.json entry 4: no `Observe:` example ('R2', 1) in the spec",   # R2's is By eye
+            "acceptance.json entry 4: no `Observe:` or `Keep:` example ('R2', 1) in the spec",   # R2's is By eye
             "R1 example 2 is translated twice"])
 
     def test_a_spec_without_observe_lines_needs_no_file(self):
