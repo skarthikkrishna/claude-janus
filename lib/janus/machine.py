@@ -233,6 +233,7 @@ def apply(state, ev):
         state["migration_note"] = d.get("note")
     elif name == "obligations_discharged":
         state.setdefault("discharges", {})["%s/%s" % (d["repo"], d["slice"])] = d.get("hits")
+        state.setdefault("discharged_by", {})["%s/%s" % (d["repo"], d["slice"])] = d.get("by")
     elif name == "mode_set":
         state.update(mode=d["mode"], in_place_branch=d.get("in_place_branch"))
         state.setdefault("repo_modes", {})[d.get("repo")] = d["mode"]

@@ -514,11 +514,13 @@ def role_run(environ, home, L, tok, payload, role):
                             for ns in (e["data"].get("inside") or {}).values() for n in ns})
             if names:
                 try:
-                    hits = compat.discharge(home, st, st["repo"], names)
+                    hits, by = compat.discharge_slice(L, home, st, repo_context(home, st), names,
+                                                      environ)
                 except Exception:
-                    hits = None
+                    hits, by = None, "search"
                 L.transact(lambda s: ledger.event("obligations_discharged", {
-                    "repo": st["repo"], "slice": st.get("slice"), "names": names, "hits": hits}))
+                    "repo": st["repo"], "slice": st.get("slice"), "names": names, "hits": hits,
+                    "by": by}))
         if kind == "converge":  # 4.10: what remains becomes delta tasks through the planner
             try:
                 found = json.loads((home.feature(st["slug"]).dir / "findings.json").read_text())

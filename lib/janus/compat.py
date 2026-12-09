@@ -7,11 +7,57 @@
 - arm(): in the stop pipeline, the task's real surface diff (base to work tree).
   Breaking changes inside acknowledged files pass and are recorded; anything beyond
   parks `obligation_armed`.
-- discharge(): per (repo, slice) at converge: `git grep` of each changed exported
-  name in each consumer at its base. Zero hits discharges; hits are listed. Unknown
+- discharge, per (repo, slice) at converge, in the order of spec 14: an ecosystem
+  compatibility checker the repo runs as an approved check (checks.is_checker); otherwise
+  `git grep` of each changed exported name in each consumer at its base (discharge);
+  otherwise the operator's consumer build, approved as a check whose id starts
+  `consumer` (checks.discharge_checks). Zero hits discharges; hits are listed. Unknown
   fan-out or external consumers are never discharged by search.
 """
-from janus import gitx, graph, planning, slices, surface, workspace
+from janus import checks, gitx, graph, planning, slices, surface, workspace
+
+
+def run_discharge_checks(L, home, repo, ids, worktree, *, tree, environ):
+    """Run each check (recorded, phase `discharge`). Returns [failed ids]."""
+    failed = []
+    for cid in ids:
+        try:
+            ev = checks.run_recorded(L, home, repo, cid, worktree, tree=tree, environ=environ,
+                                     phase="discharge")
+            if ev["timed_out"] or ev["exit"] != 0:
+                failed.append(cid)
+        except checks.CheckError:
+            failed.append(cid)
+    return failed
+
+
+def discharge_slice(L, home, st, ctx, names, environ):
+    """(hits, by) for this slice's changed names, in the order of spec 14. hits is {}
+    when discharged, {consumer: [lines]} when names are still used, None when nothing
+    could vouch either way (unknown fan-out, external consumers, unsearchable names)."""
+    repo, tree = st["repo"], st.get("last_tree")
+    ids, builds = checks.discharge_checks(home, repo)
+    if ids:
+        failed = run_discharge_checks(L, home, repo, ids, ctx["worktree"], tree=tree,
+                                      environ=environ)
+        if not failed:
+            return {}, "check: " + ", ".join(ids)
+        return {"(compatibility check)": ["%s failed" % c for c in failed]}, \
+            "check: " + ", ".join(ids)
+    try:
+        hits = discharge(home, st, repo, names)
+    except Exception:
+        hits = None
+    if hits == {}:
+        return hits, "search"
+    if builds:
+        failed = run_discharge_checks(L, home, repo, builds, ctx["worktree"], tree=tree,
+                                      environ=environ)
+        if not failed:
+            return {}, "consumer build: " + ", ".join(builds)
+        hits = dict(hits or {}, **{"(consumer build)": ["%s failed" % c for c in failed]})
+        return hits, "consumer build: " + ", ".join(builds)
+    return hits, "search"
 
 
 def _rec(home, repo):

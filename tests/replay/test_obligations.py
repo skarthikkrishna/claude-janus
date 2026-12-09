@@ -30,11 +30,15 @@ class Obligations(TwoRepos):
             git(self.ws.env_git, co, "fetch", "-q", "origin")
         self.before = self.ws.inventory()
 
-    def to_build(self, preset="Prototype", grant="Approve and run this slice", note=None):
+    def to_build(self, preset="Prototype", grant="Approve and run this slice", note=None,
+                 lib_checks=()):
         self.prompt("/janus change lib's greeting")
         self.card("Register these")
         for r in ("app", "lib"):
-            checks.stage(self.home, r, [checks.make(r, "test", ["node", "-e", "process.exit(0)"])])
+            extra = [checks.make(r, cid, ["node", "-e", "process.exit(%d)" % code])
+                     for cid, code in lib_checks] if r == "lib" else []
+            checks.stage(self.home, r, [checks.make(r, "test", ["node", "-e", "process.exit(0)"])]
+                         + extra)
             checks.approve(self.home, r, checks.proposal_hash(self.home, r))
         self.set_line("set repo: lib")
         self.card("Feature", Preset=preset, Delegation="Ask me")
@@ -86,6 +90,46 @@ class Obligations(TwoRepos):
                                                              "src/app.py:2:print(greet('x'))"]})
         card, _ = self.card("Park")
         self.assertIn("consumers still use changed names", card["questions"][0]["question"])
+
+    def converge(self, wt):
+        self.build(wt, "def greet(name, loud):\n    return 'HI ' + name\n")
+        j = self.agent("judge")
+        j.take()
+        j.put("status.json", json.dumps({"status": "approve", "note": "ok"}))
+        self.r.feed(self.b.subagent_stop(*j.ids))
+        self.role("reviewer", {"findings.json": "[]"})                       # converge
+        return self.st()
+
+    def test_an_approved_compatibility_check_discharges_before_search(self):
+        wt = self.to_build(preset="Standard", note="n", lib_checks=(("compat", 0),))
+        st = self.converge(wt)
+        self.assertEqual(st["discharges"]["lib/1"], {})                      # app's hits ignored
+        self.assertEqual(st["discharged_by"]["lib/1"], "check: compat")
+        card, _ = self.card("Park")
+        self.assertIn("Compatibility: discharged (check: compat)", card["questions"][0]["question"])
+
+    def test_a_red_compatibility_check_is_listed(self):
+        wt = self.to_build(preset="Standard", note="n", lib_checks=(("compat", 1),))
+        st = self.converge(wt)
+        self.assertEqual(st["discharges"]["lib/1"], {"(compatibility check)": ["compat failed"]})
+
+    def test_the_operators_consumer_build_discharges_what_search_found(self):
+        wt = self.to_build(preset="Standard", note="n", lib_checks=(("consumer-app", 0),))
+        st = self.converge(wt)
+        self.assertEqual(st["discharges"]["lib/1"], {})
+        self.assertEqual(st["discharged_by"]["lib/1"], "consumer build: consumer-app")
+        self.assertEqual(checks.discharge_checks(self.home, "lib"), ([], ["consumer-app"]))
+        self.assertEqual([c["id"] for c in checks.runnable(self.home, "lib")], ["test"])
+
+    def test_a_red_consumer_build_keeps_the_search_hits(self):
+        wt = self.to_build(preset="Standard", note="n", lib_checks=(("consumer-app", 1),))
+        st = self.converge(wt)
+        self.assertEqual(sorted(st["discharges"]["lib/1"]), ["(consumer build)", "app"])
+
+    def test_checkers_are_recognised_by_their_argv(self):
+        mk = lambda argv: {"id": "x", "argv": argv}
+        self.assertTrue(checks.is_checker(mk(["/usr/bin/buf", "breaking", "--against", "x"])))
+        self.assertFalse(checks.is_checker(mk(["npm", "test"])))
 
     def test_a_change_beyond_the_acknowledged_parks(self):
         self.beyond()

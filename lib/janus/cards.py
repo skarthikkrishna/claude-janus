@@ -190,7 +190,8 @@ def _slice_detail(environ, home, state):
     except Exception:
         branch = "?"
     done = [t for t in (state.get("tasks_done") or [])]
-    hits = (state.get("discharges") or {}).get("%s/%s" % (state.get("repo"), state.get("slice")), {})
+    key = "%s/%s" % (state.get("repo"), state.get("slice"))
+    hits = (state.get("discharges") or {}).get(key, {})
     findings = None
     if hits is None:  # 14: unknown fan-out or external consumers: never discharged by search
         findings = "Compatibility: consumers unknown; acknowledged with the note: %s" % (
@@ -199,6 +200,8 @@ def _slice_detail(environ, home, state):
         findings = "Compatibility: consumers still use changed names: %s. Note: %s" % (
             "; ".join("%s: %s" % (c, ", ".join(h[:3])) for c, h in sorted(hits.items())),
             state.get("migration_note") or "none")
+    elif (state.get("discharges") or {}).get(key) == {} and (state.get("discharged_by") or {}).get(key):
+        findings = "Compatibility: discharged (%s)." % state["discharged_by"][key]
     notes = ["%s: %s" % (t, hygiene.summary(f)[len("Hygiene: "):])
              for t, f in sorted((state.get("hygiene_notes") or {}).items())]
     if notes:

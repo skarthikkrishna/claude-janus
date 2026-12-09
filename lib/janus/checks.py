@@ -317,9 +317,41 @@ def approved(home, repo):
     return rec
 
 
+# argv words that make an approved check an ecosystem compatibility checker (spec 14); a
+# check the operator names `compat` counts too, and one whose id starts `consumer` is the
+# operator's consumer build. Both run only to discharge obligations at converge: a
+# breaking change acknowledged on the plan card is expected to turn them red until the
+# consumers move, so they never judge a single task.
+CHECKERS = (("buf", "breaking"), ("oasdiff", "breaking"), ("cargo", "semver-checks"),
+            ("cargo-semver-checks",), ("japicmp",), ("japicmp:cmp",), ("revapi:check",),
+            ("apiCheck",), ("griffe", "check"), ("api-extractor",))
+
+
+def _words(check):
+    argv = check.get("argv") or []
+    return {os.path.basename(argv[0])} | set(argv[1:]) if argv else set()
+
+
+def is_checker(check):
+    return check["id"] == "compat" or any(set(k) <= _words(check) for k in CHECKERS)
+
+
+def is_consumer_build(check):
+    return check["id"].startswith("consumer")
+
+
 def runnable(home, repo):
-    """The repo's approved checks that judge a change: all but `setup`, the recipe step."""
-    return [c for c in approved(home, repo)["checks"] if c["id"] != "setup"]
+    """The repo's approved checks that judge a change: all but `setup`, the recipe step,
+    and the discharge checks (compatibility checkers, consumer builds)."""
+    return [c for c in approved(home, repo)["checks"] if c["id"] != "setup"
+            and not is_checker(c) and not is_consumer_build(c)]
+
+
+def discharge_checks(home, repo):
+    """(checker ids, consumer build ids) among the repo's approved checks (spec 14)."""
+    rec = [c for c in approved(home, repo)["checks"] if c["id"] != "setup"]
+    return [c["id"] for c in rec if is_checker(c)], \
+        [c["id"] for c in rec if is_consumer_build(c) and not is_checker(c)]
 
 
 EVENT_FIELDS = ("repo", "id", "exit", "timed_out", "duration_s", "tree", "log_hash")
