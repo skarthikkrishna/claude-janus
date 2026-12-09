@@ -3,12 +3,15 @@
 `extract(path, text)` returns `(definitions, reliability)`. Each definition is
 `{name, kind, line, end, signature}`; a class's methods follow it as `Class.method`
 with kind `method`, so a map row can cite one. Python is read with the standard `ast`
-module, which is exact. A file that does not parse, or a language nothing here reads,
-yields `([], "unparsed")`: no definitions is never a guess. Pure: no I/O.
+module, which is exact. JavaScript, TypeScript, Java, Kotlin and Go are read by patterns
+over lines that start in the first column, where a formatter puts a top-level
+definition: `approximate`, and said so. A file that does not parse, or a language
+nothing here reads, yields `([], "unparsed")`: no definitions is never a guess. Pure.
 """
 import ast
+import re
 
-EXACT, UNPARSED = "exact", "unparsed"
+EXACT, APPROXIMATE, UNPARSED = "exact", "approximate", "unparsed"
 TOP_KINDS = ("function", "class")  # what "a new top-level definition" means (23.4)
 SIGNATURE_CHARS = 160
 
@@ -56,11 +59,95 @@ def python(text):
     return out
 
 
+_ID = r"([A-Za-z_$][\w$]*)"
+_JS_RULES = (
+    ("function", re.compile(rf"^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*{_ID}")),
+    ("class", re.compile(rf"^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+{_ID}")),
+    ("class", re.compile(rf"^(?:export\s+)?(?:declare\s+)?(?:interface|type|enum|namespace)\s+{_ID}")),
+    ("function", re.compile(rf"^(?:export\s+)?(?:const|let|var)\s+{_ID}\s*(?::[^=]+)?=\s*(?:async\s+)?"
+                            r"(?:function\b|\([^)]*\)\s*(?::[^=]+?)?=>|[A-Za-z_$][\w$]*\s*=>)")),
+)
+_JAVA_RULES = (("class", re.compile(
+    r"^(?:(?:public|protected|private|abstract|final|sealed|non-sealed|static|strictfp)\s+)*"
+    rf"(?:class|interface|enum|record|@interface)\s+{_ID}")),)
+_KOTLIN_RULES = (
+    ("class", re.compile(r"^(?:(?:public|internal|private|abstract|open|sealed|data|enum|annotation|"
+                         rf"value|inline|final)\s+)*(?:class|interface|object|typealias)\s+{_ID}")),
+    ("function", re.compile(r"^(?:(?:public|internal|private|inline|suspend|tailrec|operator|infix|"
+                            rf"override)\s+)*fun\s+(?:<[^>]+>\s+)?(?:[\w.<>?]+\.)?{_ID}\s*\(")),
+)
+_GO_RULES = (
+    ("function", re.compile(rf"^func\s+{_ID}\s*[(\[]")),
+    ("method", re.compile(r"^func\s+\(\s*\w*\s*\*?(\w+)(?:\[[^\]]*\])?\s*\)\s+(\w+)\s*\(")),
+    ("class", re.compile(rf"^type\s+{_ID}\b")),
+)
+_JAVA_MEMBER = re.compile(
+    r"^\s+(?:(?:public|protected|private|static|final|abstract|synchronized|native|default)\s+)*"
+    r"(?:<[^>]+>\s+)?(?:[\w.<>\[\],?]+\s+)?(\w+)\s*\([^;=]*$")
+_KOTLIN_MEMBER = re.compile(r"^\s+(?:(?:public|internal|private|protected|open|override|suspend|"
+                            r"inline|operator|infix|abstract)\s+)*fun\s+(?:<[^>]+>\s+)?(\w+)\s*\(")
+_NOT_A_NAME = frozenset("if for while switch catch return new synchronized else try do".split())
+PATTERNS = (  # (suffixes, top-level rules, member pattern or None)
+    ((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"), _JS_RULES, None),
+    ((".java",), _JAVA_RULES, _JAVA_MEMBER),
+    ((".kt", ".kts"), _KOTLIN_RULES, _KOTLIN_MEMBER),
+    ((".go",), _GO_RULES, None),
+)
+
+
+def _span_end(lines, i):
+    """The last line of the definition that starts at lines[i] (0-based): everything up
+    to the next line that opens something in the first column."""
+    j = i + 1
+    while j < len(lines) and (not lines[j].strip() or lines[j][0] in " \t})]"):
+        j += 1
+    while j - 1 > i and not lines[j - 1].strip():
+        j -= 1
+    return j - 1
+
+
+def _members(lines, first, last, owner, pattern):
+    body = [k for k in range(first + 1, last + 1) if lines[k].strip() and lines[k][0] in " \t"]
+    if not body:
+        return []
+    indent = min(len(lines[k]) - len(lines[k].lstrip()) for k in body)
+    out = []
+    for k in body:
+        m = pattern.match(lines[k]) if len(lines[k]) - len(lines[k].lstrip()) == indent else None
+        if m and m.group(1) not in _NOT_A_NAME:
+            out.append({"name": f"{owner}.{m.group(1)}", "kind": "method", "line": k + 1,
+                        "end": k + 1, "signature": lines[k].strip().rstrip("{ ")[:SIGNATURE_CHARS]})
+    return out
+
+
+def by_pattern(text, rules, member=None):
+    """Definitions by line patterns: top-level ones start in the first column."""
+    lines, out = text.splitlines(), []
+    for i, line in enumerate(lines):
+        if not line or line[0] in " \t/*#})]":
+            continue
+        for kind, rx in rules:
+            m = rx.match(line)
+            if not m:
+                continue
+            name = ".".join(m.groups()) if kind == "method" else m.group(1)
+            end = _span_end(lines, i)
+            out.append({"name": name, "kind": kind, "line": i + 1, "end": end + 1,
+                        "signature": line.strip().rstrip("{ ")[:SIGNATURE_CHARS]})
+            if member is not None and kind == "class":
+                out += _members(lines, i, end, name, member)
+            break
+    return out
+
+
 def extract(path, text):
     """(definitions, reliability) for one file's text."""
     if path.endswith((".py", ".pyi")):
         found = python(text)
         return (found, EXACT) if found is not None else ([], UNPARSED)
+    for suffixes, rules, member in PATTERNS:
+        if path.endswith(suffixes):
+            return by_pattern(text, rules, member), APPROXIMATE
     return [], UNPARSED
 
 

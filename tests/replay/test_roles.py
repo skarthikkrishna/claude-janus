@@ -6,7 +6,8 @@ import sys
 import unittest
 from pathlib import Path
 
-from janus import checks, drafts, fences, gitx, ledger, machine, orders, paths, provision
+from janus import checks, drafts, fences, gitx, ingest, knowledge, ledger, machine, orders, paths, provision, \
+    store
 from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, register, use_git_env
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -153,6 +154,7 @@ class Cartographer(Base):
     def test_line_without_citation_rejected_then_valid_ingested(self):
         blob = gitx.blob_at(self.app.checkout, "HEAD", "src/app.py")
         self.put("rules.md", "- greet returns a string\n")
+        self.put("owners.json", "[]")
         self.put("status.json", json.dumps({"status": "done"}))
         out = self.stop()
         self.assertEqual(out.exit, 2)
@@ -165,11 +167,61 @@ class Cartographer(Base):
         self.assertTrue((self.home.knowledge("app") / "rules.md").exists())
 
 
+class OwnershipMap(Base):
+    """23.1: the cartographer's third file is the map; its rows are checked at the base."""
+    role, kind, letter = "cartographer", "knowledge", "c"
+    ROW = {"concept": "Greeting", "paths": ["src/"], "does": "says hello", "not": "no I/O",
+           "surface": [{"name": "greet", "path": "src/app.py"}]}
+
+    def test_a_missing_map_and_a_made_up_surface_block_then_a_valid_map_lands(self):
+        self.put("status.json", json.dumps({"status": "done"}))
+        out = self.stop()
+        self.assertEqual(out.exit, 2)
+        self.assertIn("owners.json is missing", out.stderr)
+        bad = dict(self.ROW, surface=[{"name": "nowhere", "path": "src/app.py"}], paths=["src/", "lib/"])
+        self.put("owners.json", json.dumps([bad]))
+        ctx_problems = drafts.validate("knowledge", self.draft, self.ctx())[1]
+        self.assertEqual(ctx_problems, ["Greeting: path lib/ is not in the repository",
+                                        "Greeting: src/app.py does not define nowhere"])
+        self.put("owners.json", json.dumps([self.ROW]))
+        out = self.stop(active=True)
+        self.assertEqual(out.exit, 0, out.stderr)
+        self.assertEqual(self.completed()[0]["status"], "done")
+        rows = knowledge.read_map(self.home, "app")
+        self.assertEqual([r["concept"] for r in rows], ["Greeting"])
+        blob = gitx.blob_at(self.app.checkout, "HEAD", "src/app.py")
+        self.assertEqual(rows[0]["surface"], [{"name": "greet", "path": "src/app.py", "blob": blob}])
+        self.assertFalse((self.home.knowledge("app") / "reuse.md").exists())
+
+    def ctx(self):
+        return ingest.draft_context(self.home, self.st(), {"kind": "knowledge", "repo": "app"})
+
+    def test_a_second_order_adds_to_the_map_and_cannot_take_an_owned_path(self):
+        store.write_json(knowledge.map_path(self.home, "app"), "owners",
+                         {"rows": [dict(self.ROW, surface=[])]})
+        self.put("owners.json", json.dumps([{"concept": "Other", "paths": ["src"], "surface": []}]))
+        self.assertEqual(drafts.validate("knowledge", self.draft, self.ctx())[1],
+                         ["Other: path src is already owned by Greeting"])
+        self.put("owners.json", json.dumps([{"concept": "Readme", "paths": ["README.md"]}]))
+        files, problems = drafts.validate("knowledge", self.draft, self.ctx())
+        self.assertEqual(problems, [])
+        self.assertEqual([r["concept"] for r in json.loads(files["owners.json"])["rows"]],
+                         ["Greeting", "Readme"])
+
+    def test_the_order_lists_the_files_near_the_feature_with_their_definitions(self):
+        text = orders.order_file(self.home, self.tok).read_text()
+        self.assertIn("owners.json", text)
+        self.assertIn("--- files near this feature", text)
+        self.assertIn("src/app.py: greet", text)
+        self.assertNotIn("reuse.md", text)
+
+
 class ReviewFixes(Base):
     role, kind, letter = "cartographer", "knowledge", "c"
 
     def test_made_up_citation_and_bad_bytes_rejected(self):
         self.put("rules.md", "- greet returns a string [src/app.py@%s]\n" % ("ab" * 20))
+        self.put("owners.json", "[]")
         self.put("status.json", json.dumps({"status": "done"}))
         out = self.stop()
         self.assertEqual(out.exit, 2)

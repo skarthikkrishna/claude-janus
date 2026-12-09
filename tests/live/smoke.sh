@@ -89,7 +89,7 @@ session spawn "Use the Agent tool exactly once, with subagent_type janus:builder
 # what happened (and drop this run's leases: plugin data is shared machine-wide)
 PYTHONPATH="$plugin/lib" python3 - "$out" <<'PY'
 import json, os, sys
-from janus import ledger, machine, orders, paths
+from janus import drafts, ledger, machine, orders, paths
 out = sys.argv[1]
 home = paths.state_home("default")
 L = ledger.Ledger(home.feature("tracer"), fold=machine.FOLD)
@@ -97,7 +97,7 @@ evs = [(e["ev"], e["actor"], e["data"]) for e in L.events()]
 names = [e[0] for e in evs]
 wt = home.worktree("tracer", "work")
 first = open(os.path.join(wt, "README.md")).readline().rstrip("\n")
-status = orders.read_status(home, "f1.s0.t01.b1")
+status = drafts.read_status("builder", orders.draft_dir(home, "f1.s0.t01.b1"))[0]
 report = {"events": names, "readme_first_line": first, "status_json": status,
           "order_file": orders.order_file(home, "f1.s0.t01.b1").exists()}
 for name in ("bind", "spawn"):

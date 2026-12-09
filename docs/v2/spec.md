@@ -1026,7 +1026,7 @@ Folded in from [docs/design/gates.md](../design/gates.md) on 2026-12-09; that fi
 - `concept` matches `[A-Za-z][A-Za-z0-9_.-]{1,39}` and is unique in the file. `paths` are files or directory prefixes (the path rules of 5.4); no path is listed by two rows. `surface` has at most 12 entries, each a top-level name defined in `path`, cited by blob. `does` and `not` are at most 160 characters each.
 - **Who owns a file** is the row with the longest path prefix that covers it (`owners.owner_of`), found by walking a tree keyed on path parts: the cost is the path's depth. A file no row covers has no owner.
 - **Staleness, as for knowledge cards (13.4).** A row any of whose cited blobs no longer matches the commit an order works from is withheld from that order and named in it. It is never trusted and never deleted by time.
-- **It is built lazily and it grows.** The cartographer's order, authorised once per repo before the first design that touches it (and again on `refresh knowledge`), writes `owners.json` in place of `reuse.md`: at most 40 rows per order, for the concepts near the spec. Janus computes what "near" means and hands it over: the spec's anchor files (the scouting hits of 8.3), their definitions, and the files one or two import edges away, capped at 60 files. The cartographer names the concepts, groups the paths and writes `does` and `not`; rows for concepts the map already has are replaced, the rest are added. `style.md` and `rules.md` are unchanged.
+- **It is built lazily and it grows.** The cartographer's order writes `owners.json` in place of `reuse.md`. It is authorised before a design when the repo has no cartographer files yet, when fewer than half of the request's anchor files have an owner in the map, and on `refresh knowledge`: at most 40 rows per order, for the concepts near the spec. Janus computes what "near" means and hands it over: the anchor files (at most 12 source files holding the request's words at the base, tests aside), their definitions, and the files at most two import edges away, capped at 40 files. The cartographer names files and definitions; janus stamps each surface entry with the blob of the file that defines it, and refuses a name the file does not define. The cartographer names the concepts, groups the paths and writes `does` and `not`; rows for concepts the map already has are replaced, the rest are added. `style.md` and `rules.md` are unchanged.
 - **The delta lands at ship.** When a repo's ship record becomes `committed`, the approved delta's rows for that repo are written into its map, with surface blobs from the committed tree.
 - **Janus's own map** is `docs/v2/modules.md`, read by `tests/unit/test_hygiene.py` into the same row shape.
 
@@ -1049,7 +1049,7 @@ The planner's design draft is now `design.md`, `slices.json`, **`delta.json`**, 
 `delta.json`, a list:
 
 ```json
-{ "concept": "RetryBudget", "repo": "billing-api", "change": "new | changed",
+{ "concept": "RetryBudget", "repo": "billing-api", "change": "new | changed | mapped",
   "paths": ["src/retry/budget.py"], "surface": ["RetryBudget"],
   "does": "counts attempts, refuses past the limit", "not": "time or config code",
   "reason": "no owner counts attempts today" }
@@ -1071,7 +1071,7 @@ Checked at ingest, each failure one line the planner can act on:
 
 1. Every requirement is covered by a task or a slice gate (as before), and **every listed slice has tasks**: no slice is left to be designed later.
 2. Every task has exactly one `owner`, found in the map plus the delta; every `uses` entry likewise.
-3. No concept has two owners: a `new` row whose concept the map already has, or whose path another row lists, is refused; a `changed` row names a concept the map has.
+3. No concept has two owners: a `new` or `mapped` row whose concept the map already has, or whose path another row lists, is refused; a `changed` row names a concept the map has. `mapped` is for code that exists and has no row yet (the map grows a feature at a time): its paths are in the base tree.
 4. A `new` row has a `reason`.
 5. Task paths fall inside the owner's paths (above).
 6. Size: a task has at most 8 paths in `owns` plus `new`, and its `uses` surfaces fit their share of the order (below) **[assumed]**; a delta has at most 12 rows.
@@ -1087,7 +1087,7 @@ Checked at ingest, each failure one line the planner can act on:
 - The per-slice design loop. `slice_ready` no longer leads to `design`: approving a slice card opens the next slice's build directly (through `janus prepare` when its repo is new to the feature), under a new grant of the kind chosen on the plan card. The plan card is issued once per feature, and again only for a delta (a `Replan`, converge findings at 3b, `Request changes`, a scope change).
 - Slices order repositories (provider before consumer, `awaiting_external`); a single-repo feature normally has one.
 - Sizes M and L. A feature is `S` or `feature`. `Approve and run to ship prep` is offered when the design has at most 15 tasks **[assumed]**, whatever the number of repos.
-- `Replan` joins the park options of `outside_ownership`, `needs_context` and a second `judge_reject`: a planner delta order with the park's text, then the plan card.
+- `Replan` joins the park options of `outside_ownership` and a second `judge_reject`: the task goes back to the planner with the park's text and returns behind the plan card. `needs_context` (`Add pointers`) and `turn_cap` (`Split the task`) already do this.
 
 ### 23.4 Gate 3a: per task, automatic
 

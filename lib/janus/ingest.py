@@ -5,7 +5,10 @@ pipeline for non-builder roles.
 """
 import json
 
-from janus import checks, drafts, gitx, judge, planning, pushback, slices, store, workspace
+import re
+
+from janus import checks, definitions, drafts, gitx, judge, knowledge, planning, pushback, slices, \
+    store, workspace
 from janus import tasks as tasks_mod
 
 
@@ -56,19 +59,38 @@ def draft_context(home, state, order=None):
     else:
         ctx["citation_ok"] = lambda path, blob: False
 
-    def line_count(path):  # a reviewer's path:line anchor resolves at the base (10)
-        sha = kr[1](path) if kr else None
-        if not sha:
-            return None
-        try:
-            return len(gitx.run(["cat-file", "blob", sha], kr[2]).splitlines())
-        except gitx.GitError:
-            return None
-    ctx["line_count"] = line_count
+    # a reviewer's path:line anchor resolves at the base (10)
+    ctx["line_count"] = lambda path: len((_text_at(kr, path) or "").splitlines()) or None
+    if (order or {}).get("kind") == "knowledge" and krepo in recs:  # 23.1: rows checked at the base
+        ctx.update(map_rows=knowledge.read_map(home, krepo), defines=lambda p, n: _defines(kr, p, n),
+                   path_exists=lambda p: exists_in(krepo, p))
     rec = recs.get(krepo) or {}
     ctx["security_paths"] = list(rec.get("security_paths") or [])
     ctx["external_consumers"] = bool(rec.get("external_consumers"))
     return ctx
+
+
+def _text_at(reader, path):
+    """A file's text at the base a draft is checked against, or None."""
+    sha = reader[1](path) if reader else None
+    if not sha:
+        return None
+    try:
+        return gitx.run(["cat-file", "blob", sha], reader[2])
+    except gitx.GitError:
+        return None
+
+
+def _defines(reader, path, name):
+    """The blob of `path` at the base when it defines `name` (23.1's evidence rule), else
+    None. Where definitions are read by pattern, the name standing in the file is
+    enough: a pattern may miss a definition, and a missed one must not block a row."""
+    text = _text_at(reader, path)
+    if text is None:
+        return None
+    found, how = definitions.extract(path, text)
+    loose = how != definitions.EXACT and re.search(rf"\b{re.escape(name.split('.')[-1])}\b", text)
+    return reader[1](path) if loose or name in {d["name"] for d in found} else None
 
 
 def challenge_card(home, st, decision=None):

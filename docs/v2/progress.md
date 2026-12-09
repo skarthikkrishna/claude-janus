@@ -287,3 +287,13 @@ On the operator's word ("3% duplicated code is not the problem; duplicated funct
 - `docs/v2/trace.md`: spec to code to test, with the open items for the operator.
 - Hygiene: clones 18 -> 0 (function bodies only, table rows skipped, f-strings read alike on every Python), dead class members and tuple names caught, function size caps (60, twelve named exceptions at today's length), ownership greps (paths, transcripts, git), every broad except a named fail-safe, function-level imports 15 -> 11.
 - Lint: subprocess.run names `check`; 969 of 1,028 %-formats converted.
+
+### 2026-12-09 from ~06:00Z: Phase G, the gates (spec 23), one session, inline
+
+Budget per stage, wall clock: G0 30 min, G1 45, G2 90, G3 120, G4 75, G5 120; stop and report past 1.5 times. Live spend: the tracer smoke only (about 0.02 USD a run), inside the 15 USD cap. The suite runs one process per test module (about 2.5 minutes for each interpreter; serial is 11).
+
+| Stage | What landed | Proof |
+|---|---|---|
+| G0 | `gates.md` committed as agreed; folded into spec 23 with pointers from 5.4, 6.2, 8.4, 12, 13.4; Phase G rows in tasks.md | `129ff9a`, `2e8a503` |
+| G1 | `definitions.py` (Python by `ast`), `owners.py` (row rules, path tree). `modules.md` restored (the cleanup pass had dropped it) and made machine-readable; `test_hygiene` holds janus to it, including "a function or class added since the base lands only in an owner the change named" | `5bde9b8`; 691 green on 3.14 and 3.11; tracer PASS. Found on the way: `tests/live/smoke.sh` called a helper the cleanup removed; fixed |
+| G2 | Definitions by pattern for Java, Kotlin, TypeScript, JavaScript, Go; `imports.py` (edges per language, `unparsed` for unknown forms); `graph.neighbourhood` (anchors, forward edges, importers by `git grep -w`, same-package JVM mentions); `owners.json` with staleness; the cartographer writes the map instead of `reuse.md`, janus stamps and checks its surface entries; the cartographer runs again when a request's anchors are mostly unmapped | 714 green on both; tracer PASS |

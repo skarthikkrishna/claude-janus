@@ -52,7 +52,7 @@ Status:
 | 13.1 | Graph facts | `graph` | `unit/test_graph` | Built |
 | 13.2 | Readers | `readers/` | `unit/test_readers` | Built |
 | 13.3 | `fresh(scope)` and the stamp re-check at release | `fresh` | `replay/test_fresh`, `replay/test_fresh_graph` | Built |
-| 13.4 | Knowledge cards; re-derivation on request | `knowledge`, `machine.request_knowledge_refresh` | `replay/test_knowledge`, `unit/test_machine`, `replay/test_verbs` | Built |
+| 13.4 | Knowledge cards (`reuse` replaced by the ownership map, 23.1); re-derivation on request | `knowledge`, `machine.request_knowledge_refresh` | `replay/test_knowledge`, `unit/test_machine`, `replay/test_verbs` | Built |
 | 13.5 | Fetching: command, when, wait points | `fetch`, `prepare` | `unit/test_fetch`, `replay/test_multirepo`, `replay/test_small_path` | Built |
 | 14 | Exported surface per ecosystem | `surface` | `unit/test_surface` | Built |
 | 14 | Prediction, arming, discharge (checker, search, consumer build) | `compat`, `checks.discharge_checks` | `replay/test_obligations` | Built |
@@ -164,6 +164,24 @@ Status:
 | Hook errors | `check_errors` | `replay/test_doctor` (HookErrorsTest) | Built |
 | Provenance self-test | — | — | Cut (operator, 2026-12-08, with typed approval) |
 | Managed policy | — | — | Gap (Phase 7) |
+
+## 23 gates
+
+Built in the stages of tasks.md, Phase G; a row is added when its stage lands.
+
+| § | Requirement | Code | Tests | Status |
+|---|---|---|---|---|
+| 23.1 | Map rows and their rules; who owns a file is the longest path prefix | `owners.validate`, `owners.Tree` | `unit/test_owners` | Built (G1) |
+| 23.1 | Janus's own map is `modules.md`, and the code is held to it | `docs/v2/modules.md` | `unit/test_hygiene` (Ownership) | Built (G1) |
+| 23.1 | `owners.json` per repo in the state home; a row with a changed cited blob is stale | `knowledge.map_rows`, `owners.mark_stale` | `unit/test_map` | Built (G2) |
+| 23.1 | The cartographer writes the map in place of `reuse.md`; rows merge; janus stamps and checks surface entries | `planning.cartographer_spec`, `drafts.validate_knowledge`, `owners.stamped`, `owners.merge` | `replay/test_roles` (OwnershipMap) | Built (G2) |
+| 23.1 | The cartographer runs again when a request's anchors are mostly unmapped | `intake._unmapped`, `knowledge.map_misses` | `unit/test_map` | Built (G2); the trigger itself has no replay scenario |
+| 23.1 | The delta lands in the map at ship | — | — | G5 |
+| 23.2 | Definitions: Python by `ast`; Java, Kotlin, TypeScript, JavaScript, Go by pattern | `definitions` | `unit/test_owners`, `unit/test_map` (PatternDefinitions) | Built (G1, G2) |
+| 23.2 | Definitions through `ctags` when installed | — | — | G4 |
+| 23.2 | Import edges per language; `unparsed`, never a wrong edge | `imports` | `unit/test_imports` (corpus and property) | Built (G2) |
+| 23.2 | `git grep -w` for importers and same-package JVM mentions; the files near a feature | `graph.neighbourhood` | `unit/test_map` (Neighbourhood) | Built (G2) |
+| 23.2 | The planner's slice of the map: two hops, 20 rows | `owners.near` | `unit/test_map` | Built (G2); used by the planner's order from G3 |
 
 ## Open: build or cut (for the operator)
 

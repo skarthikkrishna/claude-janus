@@ -16,8 +16,8 @@ the confirmation 7.5 asks for.
 """
 import re
 
-from janus import cards, checks, discovery, fetch, footprint, knowledge, ledger, machine, paths, \
-    provision, recover, session, ship, store, verbs, workspace
+from janus import cards, checks, discovery, fetch, footprint, gitx, knowledge, ledger, machine, paths, \
+    planning, provision, recover, session, ship, store, verbs, workspace
 
 REGISTER_LABELS = ("Register these", "Not now")
 SIZE_LABELS = ("Small fix", "Feature")
@@ -206,12 +206,22 @@ def on_intake(environ, home, lease, option, answers, sid, rec):
     return f"feature {slug} created"
 
 
+def _unmapped(home, repo, text):
+    """23.1: the request's anchor files are mostly outside the repo's ownership map, so
+    the cartographer maps what is near them before the design."""
+    try:
+        checkout, commit = planning.base_commit(home, {}, repo)
+        return knowledge.map_misses(home, repo, planning.anchor_files(checkout, commit, text))
+    except (LookupError, gitx.GitError):
+        return False
+
+
 def _start_feature(environ, home, lease, answers, sid, text, repo):
     """`Feature` (6.2): the feature is created at `spec` and the planner's order is
     authorised. Its repos enter build only after the plan card (17.3), so nothing is
     prepared here; the base is read from the repo's base ref until then."""
     slug = slug_for(home, text)
-    missing = not knowledge.has_cartographer_cards(home, repo)
+    missing = not knowledge.has_cartographer_cards(home, repo) or _unmapped(home, repo, text)
     said = answers.get("Where") or ""
     where = "here" if said.startswith("Here") else "worktree" if said else None  # 9.1
     _create(environ, home, lease, answers, sid, slug, repo, "feature",

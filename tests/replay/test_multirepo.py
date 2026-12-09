@@ -4,7 +4,7 @@ builder that changes the feature's other work tree is caught by reconciliation."
 import json
 
 from janus import checks, machine
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git, use_git_env
+from support.replay import APP_MAP, FakeActor, git, PayloadBuilder, Replay, use_git_env, Workspace
 from tests.replay.test_slices import Agent
 from tests.replay.test_small_path import Base, FILES
 
@@ -48,7 +48,7 @@ class TwoRepos(Base):
         self.role("planner", {"spec.md": "# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n"})
         self.card("Approve")
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
-        self.role("cartographer", {"style.md": f"- strings [src/app.py@{blob[:12]}]\n"})
+        self.role("cartographer", {"style.md": f"- strings [src/app.py@{blob[:12]}]\n", "owners.json": APP_MAP})
         tasks = [{"id": "t01", "slice": 1, "title": "lib bye", "requirement_ids": ["R1"],
                   "owns": ["src/app.py"], "checks": ["test"]},
                  {"id": "t02", "slice": 2, "title": "app bye", "requirement_ids": ["R2"],
@@ -104,7 +104,7 @@ class ProviderFirst(TwoRepos):
         self.role("planner", {"spec.md": "# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n"})
         self.card("Approve")
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
-        self.role("cartographer", {"style.md": f"- strings [src/app.py@{blob[:12]}]\n"})
+        self.role("cartographer", {"style.md": f"- strings [src/app.py@{blob[:12]}]\n", "owners.json": APP_MAP})
         tasks = [{"id": "t01", "slice": 1, "title": "lib bye", "requirement_ids": ["R1"],
                   "owns": ["src/app.py"], "checks": ["test"]},
                  {"id": "t02", "slice": 2, "title": "app bye", "requirement_ids": ["R2"],

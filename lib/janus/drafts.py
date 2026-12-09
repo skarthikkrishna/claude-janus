@@ -12,7 +12,7 @@ import json
 import os
 import re
 
-from janus import pushback, slices, store
+from janus import owners, pushback, slices, store
 
 STATUS = {
     "builder": ("done", "needs_decision", "needs_context", "test_defect", "env_blocked"),
@@ -21,7 +21,8 @@ STATUS = {
     "reviewer": ("done", "needs_context"),
     "cartographer": ("done", "needs_context"),
 }
-KNOWLEDGE_KINDS = ("style", "rules", "reuse")  # commands and tests come from manifests (13.4)
+KNOWLEDGE_KINDS = ("style", "rules")  # commands and tests come from manifests (13.4)
+MAP_FILE = "owners.json"  # the cartographer's third file: the ownership map (23.1)
 KNOWLEDGE_MAX_LINES = 40
 CITATION = re.compile(r"\[([^\[\]@\s]+)@([0-9a-f]{7,64})\]\s*$")
 REQ_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**(R\d+)\**[:.)\s]")
@@ -217,8 +218,19 @@ def validate_knowledge(draft, ctx):
                 out.append(f"{kind}.md line {i} cites {m.group(1)}@{(m.group(2)[:12])}, which does "
                            f"not match the repo")
         files[kind + ".md"] = text
-    if not files:
-        out.append("no card files ({})".format(", ".join(k + ".md" for k in KNOWLEDGE_KINDS)))
+    raw = _read(draft, MAP_FILE)
+    if raw is None:
+        out.append(f"{MAP_FILE} is missing (write [] when there is no code to map)")
+        return files, out
+    try:
+        rows = json.loads(raw)
+    except ValueError:
+        return files, out + [f"{MAP_FILE} is not JSON"]
+    rows, problems = owners.stamped(rows, ctx.get("defines") or (lambda path, name: None),
+                                    ctx.get("path_exists") or (lambda path: False))
+    merged = owners.merge(ctx.get("map_rows") or [], rows)
+    out += problems or owners.validate(merged)
+    files[MAP_FILE] = store.dumps({"schema": store.SCHEMAS["owners"], "rows": merged})
     return files, out
 
 

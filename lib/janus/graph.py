@@ -9,12 +9,16 @@ objects at a commit (`ls-tree`, `cat-file`), never a working tree, and is a pure
 function of (path, blob content, the repo's remote), cached under `graph/blobs/` by
 that triple. Edges are the join of one repo's `requires.key` to another repo's
 `provides.key`, computed when asked.
+
+Inside one repo the edges are import edges between source files (spec 23.2), read
+lazily: `neighbourhood()` starts from a feature's anchor files and reads only the files
+a few edges away, so its cost follows the feature, not the repository.
 """
 import hashlib
 import json
 import re
 
-from janus import discovery, gitx, store
+from janus import definitions, discovery, gitx, imports, store
 from janus.readers import match, reader_versions
 
 KINDS = ("provides", "requires", "module", "contract", "declared_key", "unparsed")
@@ -278,3 +282,83 @@ def neighbours(facts_by_repo, repos):
         if p in want:
             out.add(c)
     return sorted(out - want)
+
+
+# --- inside one repo: source files, their definitions and import edges (23.2) ----------------
+
+NEAR_FILES, IMPORTER_CANDIDATES, NEAR_KEPT = 40, 10, 8
+
+
+def _blob_text(checkout, sha):
+    try:
+        return gitx.run(["cat-file", "blob", sha], checkout)
+    except gitx.GitError:
+        return None
+
+
+def go_modules(checkout, t):
+    """{directory: module path} for every go.mod in the tree."""
+    out = {}
+    for p in t:
+        if p == "go.mod" or p.endswith("/go.mod"):
+            m = re.search(r"^module\s+(\S+)", _blob_text(checkout, t[p]) or "", re.M)
+            if m:
+                out[p[:-len("go.mod")].rstrip("/")] = m.group(1)
+    return out
+
+
+def _importers(checkout, commit, path, files, mods, t):
+    """Edges into `path`: files that contain its name (`git grep -w`), kept when their
+    own import lines name it (exact); a JVM file of the same package that only mentions
+    the class needs no import, so that edge is approximate."""
+    word = imports.needle(path)
+    hits = gitx.run(["grep", "-l", "-w", "-F", "-e", word, commit, "--"], checkout, check=False)
+    found = [h.split(":", 1)[1] for h in hits.splitlines() if ":" in h]
+    out = []
+    for cand in [f for f in found if f != path and f.endswith(imports.LANGUAGES)][:IMPORTER_CANDIDATES]:
+        text = _blob_text(checkout, t[cand]) if cand in t else None
+        if text is None:
+            continue
+        if path in imports.edges(cand, text, files, mods)[0]:
+            out.append((cand, path, "exact"))
+        elif path.endswith(imports.JVM) and cand.endswith(imports.JVM) and \
+                cand.rsplit("/", 1)[0] == path.rsplit("/", 1)[0]:
+            out.append((cand, path, "approximate"))
+    return out
+
+
+def neighbourhood(home, repo, checkout, commit, anchors, *, hops=2, cap=NEAR_FILES):
+    """The files within `hops` import edges of `anchors` at `commit`, at most `cap`:
+    {"files": {path: {blob, definitions, reliability, unparsed}}, "edges": [[from, to,
+    reliability]]}. Importers are looked for around the anchors only (one grep each).
+    The last few answers are kept by (commit, anchors), like other facts."""
+    key = hashlib.sha256(json.dumps([commit, sorted(anchors), hops, cap]).encode()).hexdigest()[:16]
+    kept_path = home.graph / "near" / f"{repo}.json"
+    kept = store.read_json(kept_path, default={}) or {}
+    if key in kept:
+        return kept[key]
+    t = tree(checkout, commit)
+    files, mods = imports.Files(t), go_modules(checkout, t)
+    seen, edges_, frontier = {}, set(), [a for a in anchors if a in t]
+    for hop in range(hops + 1):
+        nxt = []
+        for path in frontier:
+            if path in seen or len(seen) >= cap:
+                continue
+            text = _blob_text(checkout, t[path]) or ""
+            defs, how = definitions.extract(path, text)
+            out, unparsed = imports.edges(path, text, files, mods)
+            seen[path] = {"blob": t[path], "reliability": how, "unparsed": unparsed,
+                          "definitions": [{k: d[k] for k in ("name", "kind", "line")} for d in defs
+                                          if d["kind"] != "constant"]}
+            found = [(path, o, "exact") for o in out]
+            if hop == 0:
+                found += _importers(checkout, commit, path, files, mods, t)
+            edges_ |= set(found)
+            nxt += [x for e in found for x in e[:2] if x not in seen]
+        frontier = list(dict.fromkeys(nxt))
+    result = {"files": seen, "edges": sorted([list(e) for e in edges_
+                                              if e[0] in seen and e[1] in seen])}
+    kept = dict(list(kept.items())[-(NEAR_KEPT - 1):], **{key: result})
+    store.write_text(kept_path, json.dumps(kept, sort_keys=True))
+    return result

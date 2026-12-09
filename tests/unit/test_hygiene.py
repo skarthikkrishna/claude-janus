@@ -44,16 +44,9 @@ MAX_FUNCTION_LINES = {"fold.py:apply": 305, "ship.py:_commit": 138, "stop.py:run
 # (module, name) pairs that are called from outside lib/, hooks/, bin/ and workflows/
 ENTRY_POINTS = {
     ("lib/janus/profiles.py", "record_calibration"),  # tests/calibration/harness.py
-    # the dogfood check below (Ownership) is their first caller; Phase G wires them into
-    # the plugin stage by stage, and each entry goes when lib/ calls the name
-    ("lib/janus/owners.py", "validate"), ("lib/janus/owners.py", "Tree"),
-    ("lib/janus/owners.py", "owner_of"),
-    ("lib/janus/definitions.py", "extract"), ("lib/janus/definitions.py", "added"),
 }
 # modules that are started, not imported
 STARTED = {"__main__.py", "__init__.py", "cli.py", "fetch.py"}
-# modules only this test imports so far (the same Phase G note); empty when G2 lands
-NOT_YET_WIRED = {"owners.py", "definitions.py"}
 
 
 def modules():
@@ -210,7 +203,7 @@ class Rules(unittest.TestCase):
         bad = []
         for p in sources:
             name = os.path.basename(p)[:-3]
-            if os.path.basename(p) in STARTED | NOT_YET_WIRED:
+            if os.path.basename(p) in STARTED:
                 continue
             others = "\n".join(s for q, s in sources.items() if q != p)
             if not re.search(rf"\bimport [^\n]*\b{name}\b|\bfrom janus(\.\w+)*\.{name} import\b", others):

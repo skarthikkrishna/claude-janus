@@ -3,7 +3,7 @@ the real hooks, to a commit janus makes; operator touches counted (target: 12-15
 import json
 
 from janus import checks, machine
-from support.replay import git
+from support.replay import APP_MAP, git
 from tests.replay.test_slices import TwoSlices
 
 ITEM = {"topic": "bye-word", "severity": "P1", "kind": "fork", "anchor": "R2",
@@ -34,7 +34,7 @@ class TwelveTasks(TwoSlices):
         self.role("planner", {"spec.md": "# Greetings\n\nMany.\n\nR1: hello.\nR2: bye (not goodbye).\n"})
         self.card("Approve")                                                   # touch: spec
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
-        self.role("cartographer", {"style.md": f"- returns strings [src/app.py@{blob[:12]}]\n"})
+        self.role("cartographer", {"style.md": f"- returns strings [src/app.py@{blob[:12]}]\n", "owners.json": APP_MAP})
         tasks = [{"id": f"t{i:02d}", "slice": 1 if i <= 6 else 2, "title": f"greeting {i}",
                   "requirement_ids": ["R1" if i <= 6 else "R2"], "owns": [], "new": [f"src/g{i:02d}.py"], "checks": ["test"]}
                  for i in range(1, 13)]

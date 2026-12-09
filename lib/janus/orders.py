@@ -90,7 +90,8 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
                                           home.feature(state["slug"]).dir),
                     previous=state.get("retry_note") if t["attempt"] > 1 else None, owns=[], new=[])
     elif t["role"] == "cartographer":
-        spec.update(planning.cartographer_spec(home, state, tok, draft_dir(home, tok)))
+        spec.update(planning.cartographer_spec(home, state, tok, draft_dir(home, tok),
+                                               home.feature(state["slug"]).dir))
     elif t["role"] == "reviewer":
         kind = (state["orders"].get(tok) or {}).get("kind") or "challenge"
         spec.update(planning.reviewer_spec(home, state, tok, draft_dir(home, tok),

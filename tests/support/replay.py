@@ -118,6 +118,10 @@ def hook_answer(r, b, option, **by_header):
     return card
 
 
+# what a replay's cartographer maps: the fixture repos keep their code under src/ (23.1)
+APP_MAP = '[{"concept": "App", "paths": ["src/"], "does": "the application\'s code"}]'
+
+
 class Workspace:
     """A temp workspace. Use as a context manager or call close()."""
 

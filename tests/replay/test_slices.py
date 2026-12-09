@@ -5,7 +5,7 @@ second slice's plan card, the last slice card with Approve and commit, ship prep
 import json
 
 from janus import checks, decisions, machine, orders
-from support.replay import FakeActor, git
+from support.replay import APP_MAP, FakeActor, git
 from tests.replay.test_small_path import Base
 
 
@@ -63,6 +63,7 @@ class TwoSlices(Base):
         self.assertIn("src/app.py@", order)
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
         c.put("style.md", f"- functions return strings [src/app.py@{blob[:12]}]\n")
+        c.put("owners.json", APP_MAP)
         c.done()
         p = self.agent("planner")
         order = p.take()

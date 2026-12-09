@@ -58,11 +58,12 @@ Change this file in the same commit as a change of ownership.
 
 | Concept | Owner | What only the owner does | Surface | Reason |
 |---|---|---|---|---|
-| `graph` | `lib/janus/graph.py`, `lib/janus/readers/`, `lib/janus/discovery.py` | Facts per repo, edges between repos, fan-out, neighbours; readers extract, discovery adds operator facts | `edges`, `fanout`, `neighbours` | |
+| `graph` | `lib/janus/graph.py`, `lib/janus/readers/`, `lib/janus/discovery.py` | Facts per repo, edges between repos, fan-out, neighbours; readers extract, discovery adds operator facts; inside a repo, the files near a feature | `edges`, `fanout`, `neighbours`, `neighbourhood` | |
 | `fresh` | `lib/janus/fresh.py` | Whether a feature's scope is current; work tree snapshots for it | `fresh`, `snapshot_tree` | |
-| `knowledge-cards` | `lib/janus/knowledge.py` | Deriving and reading cited cards, staleness | `cards`, `rules_for_order` | |
-| `ownership-map` | `lib/janus/owners.py` | The map's rows and their rules; who owns a file (longest path prefix) | `validate`, `Tree` | Spec 23.1: no module knew which concept owns which files |
+| `knowledge-cards` | `lib/janus/knowledge.py` | Deriving and reading cited cards, staleness; reading and writing a repo's `owners.json` | `cards`, `rules_for_order`, `map_rows` | |
+| `ownership-map` | `lib/janus/owners.py` | The map's rows and their rules; who owns a file (longest path prefix); merging, staleness, the rows near a set of files | `validate`, `Tree`, `merge`, `near` | Spec 23.1: no module knew which concept owns which files |
 | `definitions` | `lib/janus/definitions.py` | The top-level definitions of a source file, per language | `extract`, `added` | Spec 23.2: the conformance check and the map's surface both need them; the hygiene scan's one pattern could not say where a definition ends |
+| `import-edges` | `lib/janus/imports.py` | Which repository files a source file imports, per language; `unparsed` for a form it does not know | `edges`, `Files` | Spec 23.2: the graph had edges between repos only; planning needs the files a few imports away |
 | `compat` | `lib/janus/compat.py`, `lib/janus/surface.py` | Exported surface, prediction, arming, discharge | `predict`, `arm` | |
 | `pushback` | `lib/janus/pushback.py`, `lib/janus/decisions.py` | Reviewer items, admission, cards of questions, rulings | `compose`, `admit` | |
 | `planning` | `lib/janus/planning.py`, `lib/janus/ingest.py`, `lib/janus/drafts.py`, `lib/janus/slices.py`, `lib/janus/tasks.py` | Planner and reviewer order text, draft validation and ingest, tasks and slices | `planner_spec`, `validate_tasks`, `draft_context` | |
@@ -86,6 +87,7 @@ Base: `2e8a503`
 | Change | Owners it adds definitions to |
 |---|---|
 | G1: dogfood the ownership check | `definitions`, `ownership-map` |
+| G2: the map | `definitions`, `ownership-map`, `import-edges`, `graph`, `knowledge-cards`, `planning`, `intake` |
 
 ## How to use this map
 

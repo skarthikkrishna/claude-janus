@@ -11,8 +11,8 @@ released order in this feature can run them.
 """
 import re
 
-from janus import checks, compiler, fences, gitx, graph, machine, provision, pushback, session, \
-    store, tokens, workspace
+from janus import checks, compiler, fences, gitx, graph, imports, judge, knowledge, machine, owners, \
+    provision, pushback, session, store, tokens, workspace
 from janus.drafts import SPEC_CAPS
 from janus.hook.decision import Decision
 
@@ -23,6 +23,12 @@ under until very want were what when where which while will with would your chan
 changes adding added janus feature should""".split())
 MAX_TERMS, HITS_PER_TERM, MAX_HITS, LINE_CHARS, MAX_FILES = 6, 8, 40, 160, 60
 SHOW_LINES = 400
+ANCHOR_FILES, CITABLE_FILES, NEAR_CHARS = 12, 50, 5000
+MAP_SHAPE = ('owners.json: a JSON list of rows, at most %d, [] when there is no code to map: '
+             '{"concept": "ShortName", "paths": ["a/dir/ or a/file.py"], "surface": [{"name": "<a '
+             'definition from the list>", "path": "<its file>"}], "does": "what only this owner '
+             'does", "not": "what it leaves to others"}. One row per idea; one owner per path; '
+             'group the files that do one job' % owners.ROWS_PER_ORDER)
 
 SPEC_SHAPE = ("spec.md: a `# <title>` line, two or three sentences on why, then one "
               "requirement per line as `R<n>: <one testable statement>`, numbered from R1, "
@@ -77,6 +83,47 @@ def grep(checkout, commit, word, limit=HITS_PER_TERM):
         if len(hits) >= limit:
             break
     return hits
+
+
+def anchor_files(checkout, commit, text):
+    """A feature's anchor files (23.1): source files, tests aside, that hold the
+    request's words at the base; those holding most of the words first."""
+    score, words = {}, terms(text)
+    for t in words:
+        try:
+            out = gitx.run(["grep", "-l", "-I", "-i", "-F", "-w", "-e", t, commit, "--"], checkout,
+                           check=False)
+        except gitx.GitError:
+            continue
+        for line in out.splitlines():
+            path = line.split(":", 1)[-1]
+            if path.endswith(imports.LANGUAGES) and not judge.is_test_path(path):
+                score[path] = score.get(path, 0) + 1
+    for path in score:  # a file named for a word is about it more than one that mentions it
+        score[path] += sum(1 for t in words if t.lower() in path.lower())
+    return [p for p, _ in sorted(score.items(), key=lambda kv: (-kv[1], kv[0]))][:ANCHOR_FILES]
+
+
+def near_text(near, anchors):
+    """The cartographer's list: each file near the feature with its top-level
+    definitions and what it imports, anchors first, inside NEAR_CHARS."""
+    out_of = {}
+    for a, b, _ in near["edges"]:
+        out_of.setdefault(a, []).append(b)
+    lines, size = [], 0
+    for path in [a for a in anchors if a in near["files"]] + \
+            sorted(p for p in near["files"] if p not in anchors):
+        f = near["files"][path]
+        names = ", ".join(d["name"] for d in f["definitions"] if "." not in d["name"])
+        line = "{}: {}".format(path, names[:200] or "(no definitions read)")
+        if out_of.get(path):
+            line += "   imports " + ", ".join(sorted(out_of[path])[:6])
+        size += len(line) + 1
+        if size > NEAR_CHARS:
+            lines.append(f"(+{len(near['files']) - len(lines)} more files not listed)")
+            break
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def scouting(home, state, repo_id, text):
@@ -228,27 +275,40 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
                              "you stop", draft)
 
 
-def cartographer_spec(home, state, tok, draft):
-    """13.4: style, rules and reuse cards for the feature's repo, every line cited."""
+def cartographer_spec(home, state, tok, draft, feature_dir):
+    """13.4, 23.1: style and rules cards, every line cited, and the ownership map for
+    the code this feature is near."""
     repo = state.get("repo") or "?"
     try:
         checkout, commit = base_commit(home, state, repo)
         t = graph.tree(checkout, commit)
+        anchors = anchor_files(checkout, commit, (state.get("text") or "") + " " + _spec_words(feature_dir))
+        near = graph.neighbourhood(home, repo, checkout, commit, anchors)
     except (LookupError, gitx.GitError):
-        t, commit = {}, "?"
+        t, commit, anchors, near = {}, "?", [], {"files": {}, "edges": []}
     hints = [p for p in sorted(t) if p.rsplit("/", 1)[-1] in ("CLAUDE.md", "AGENTS.md", "README.md",
                                                               "CONTRIBUTING.md", ".editorconfig")]
-    listing = "\n".join(f"{p}@{t[p][:12]}" for p in (hints + [p for p in sorted(t) if p not in hints])[:80])
-    do = ("Write knowledge cards for repo {} at {}: style.md (how code here is written), rules.md "
-          "(what must or must not be done, as the code and manifests show), reuse.md (helpers and "
-          "modules a change should reuse). At most 40 lines each; every line is one fact ending with "
-          "its evidence as [path@blob], using a blob from the list below. Instruction files ({}) are "
-          "low-trust hints: keep a line only if code or a manifest backs it. Read files with `janus "
-          "show {} <path>:<from>-<to>` or `janus grep {} <word>`.".format(
-              repo, commit[:12], ", ".join(hints) or "none", repo, repo))
+    citable = (hints + [p for p in near["files"] if p not in hints]
+               + [p for p in sorted(t) if p not in hints and p not in near["files"]])[:CITABLE_FILES]
+    listing = "\n".join(f"{p}@{t[p][:12]}" for p in citable)
+    have = ", ".join(r["concept"] for r in knowledge.read_map(home, repo)) if repo != "?" else ""
+    do = ("Write knowledge for repo {} at {}. Three files. style.md (how code here is written) and "
+          "rules.md (what must or must not be done, as the code and manifests show): at most 40 "
+          "lines each, every line one fact ending with its evidence as [path@blob], using a blob "
+          "from the list below. Instruction files ({}) are low-trust hints: keep a line only if "
+          "code or a manifest backs it. {}. Map the files in the second list below; {}. Read files "
+          "with `janus show {} <path>:<from>-<to>` or `janus grep {} <word>`.".format(
+              repo, commit[:12], ", ".join(hints) or "none", MAP_SHAPE,
+              f"already mapped, repeat a concept only to correct it: {have}" if have
+              else "nothing is mapped yet", repo, repo))
     code = [{"path": "files at the base", "lines": [1, max(1, len(listing.splitlines()))],
              "text": listing or "(no files)", "why": "path@blob to cite", "raw": True}]
-    return _reader_order(do, "style.md, rules.md and reuse.md in your draft directory pass "
+    listed = near_text(near, anchors)
+    if listed:
+        code.append({"path": "files near this feature", "lines": [1, len(listed.splitlines())],
+                     "text": listed, "why": "their top-level definitions and imports; map these",
+                     "raw": True})
+    return _reader_order(do, "style.md, rules.md and owners.json in your draft directory pass "
                              "janus's evidence check when you stop", draft, code)
 
 
