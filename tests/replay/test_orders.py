@@ -6,7 +6,7 @@ import os
 import subprocess
 import unittest
 
-from janus import cli, gitx, ledger, machine, orders, paths, session, workspace
+from janus import cli, gitx, ledger, machine, orders, paths, workspace
 from support.replay import ROOT, PayloadBuilder, Replay, Workspace, git
 
 BUILDER = "janus:builder"

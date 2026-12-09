@@ -528,7 +528,7 @@ def show(payload, ctx, lease):
             text = ("askUserQuestionTimeout is set in %s: a card could close and answer itself. "
                     "Remove the setting, then choose Re-check." % where)
             L.session, L.actor = sid, "main"
-            L.transact(lambda s: machine.park(s, "answer_timeout", {"text": text})
+            L.transact(lambda s, text=text: machine.park(s, "answer_timeout", {"text": text})
                        if s["feature"] and s["park"] is None and s["stage"] not in machine.TERMINAL
                        else None)
             return Decision.deny("janus: the %s card is withheld: %s Run `janus next`." % (gate, text))
@@ -545,7 +545,7 @@ def show(payload, ctx, lease):
         arts = artifacts(gate, ctx.environ, home, st)
         epoch = rec["epoch"]
 
-        def guard(state, gate=gate, epoch=epoch):
+        def guard(state, gate=gate, epoch=epoch, canon=canon, arts=arts):
             c = state["cards"].get(gate) or {}
             if c.get("status") != "issued" or c.get("epoch") != epoch:
                 raise machine.Refused("the %s card changed while it was being shown" % gate)
@@ -601,8 +601,9 @@ def capture(payload, ctx, lease):
         by_header = {q["header"]: answers.get(q["question"]) for q in doc["questions"]}
         arts_now = artifacts(gate, ctx.environ, home, st)
         try:
-            evs = L.transact(lambda s: machine.answer_card(s, tid, option, answers=by_header,
-                                                           artifacts_now=arts_now))
+            evs = L.transact(lambda s, option=option, by_header=by_header, arts_now=arts_now:
+                             machine.answer_card(s, tid, option, answers=by_header,
+                                                 artifacts_now=arts_now))
         except machine.Refused as e:
             return Decision(status=_status(ctx, payload, "janus: answer not recorded: %s" % e))
         names = [e["ev"] for e in evs]
@@ -631,7 +632,7 @@ def reissue_on_prompt(environ, lease, session_id):
     """6.3: an unanswered, voided or dismissed card is issued again only when the
     operator sends a prompt. Returns the gate re-issued, or None."""
     home, lgs = ledgers(environ, lease)
-    for lid, L in lgs:
+    for _, L in lgs:
         L.session = session_id
         try:
             evs = L.transact(lambda s: machine.reissue_card(s))

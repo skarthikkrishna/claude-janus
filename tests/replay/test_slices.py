@@ -4,9 +4,9 @@ prepare, each task's builder (its own owns and its code inlined), the slice card
 second slice's plan card, the last slice card with Approve and commit, ship prep."""
 import json
 
-from janus import checks, decisions, gitx, machine, orders
+from janus import checks, decisions, machine, orders
 from support.replay import FakeActor, git
-from tests.replay.test_small_path import Base, FILES
+from tests.replay.test_small_path import Base
 
 
 

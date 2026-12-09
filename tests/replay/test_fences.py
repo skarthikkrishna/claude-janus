@@ -3,10 +3,9 @@ import json
 import os
 import re
 import unittest
-from pathlib import Path
 
 from janus import fences, gitx, ledger, machine, orders, paths, workspace
-from support.replay import ROOT, FakeActor, PayloadBuilder, Replay, Workspace, git
+from support.replay import ROOT, FakeActor, PayloadBuilder, Replay, Workspace
 
 TOK = "f1.s0.t01.b1"
 AGENT = ("a1111111111111111", "janus:builder")

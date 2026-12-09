@@ -1,7 +1,6 @@
 """P1-13 replay: an answer with no card_shown is discarded; an answer after an
 artifact edit is discarded; free text never approves; no answer leaves the gate
 pending and nothing re-asks."""
-import io
 import json
 import os
 import unittest

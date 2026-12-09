@@ -9,7 +9,6 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from janus import doctor, hook, paths
 from janus.hook import decision

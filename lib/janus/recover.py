@@ -85,8 +85,8 @@ def request(payload, ctx, args):
                              "Wait for it." % tok), ""
     choice = st.get("recover_choice")
     if choice == FINISH:
-        d = stop.run(ctx.environ, home, L, tok, {"stop_hook_active": True,
-                                                 "agent_transcript_path": None})
+        stop.run(ctx.environ, home, L, tok, {"stop_hook_active": True,
+                                             "agent_transcript_path": None})
         st = L.view().state
         L.transact(lambda s: ledger.event("recovered", {"token": tok, "how": "finish"})
                    if s.get("recover_choice") else None)

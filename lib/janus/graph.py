@@ -165,7 +165,7 @@ def resolve(facts_by_repo):
     file), version-catalog references, Maven `${...}` from the in-workspace parent
     chain, and proto imports no file of the repo provides. Pure; returns new lists."""
     props_of = {}  # maven coordinate -> (props, parent coordinate)
-    for repo, facts in facts_by_repo.items():
+    for facts in facts_by_repo.values():
         for f in facts:
             if f["kind"] == "module" and f["key"].startswith("maven-props:"):
                 props_of["maven:" + f["key"][len("maven-props:"):]] = (

@@ -232,7 +232,7 @@ def cartographer_spec(home, state, tok, draft):
     try:
         checkout, commit = base_commit(home, state, repo)
         t = graph.tree(checkout, commit)
-    except (LookupError, gitx.GitError) as e:
+    except (LookupError, gitx.GitError):
         t, commit = {}, "?"
     hints = [p for p in sorted(t) if p.rsplit("/", 1)[-1] in ("CLAUDE.md", "AGENTS.md", "README.md",
                                                               "CONTRIBUTING.md", ".editorconfig")]

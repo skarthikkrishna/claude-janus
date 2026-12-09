@@ -9,7 +9,7 @@ import os
 import sys
 import unittest
 
-from janus import (checks, gitx, inplace, ledger, machine, orders, paths, provision, stop, store,
+from janus import (checks, gitx, inplace, ledger, machine, orders, paths, provision, store,
                    workspace)
 from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git, inventory, \
     footprint_violations

@@ -231,7 +231,7 @@ def _create(environ, home, lease, answers, sid, slug, repo, size, intake, text):
     L = machine.feature_ledger(home, slug, session=sid)
     L.transact(lambda s: intake(s, feature_id=fid, slug=slug, repo=repo, text=text, preset=preset,
                                 delegation=delegation))
-    store.write_json(home.feature(slug).dir / "feature.json", "feature", {
+    store.write_json(home.feature(slug).feature_json, "feature", {
         "id": fid, "slug": slug, "size": size, "preset": preset, "repos": {},
         "delegation": {"standing": [] if delegation == "Ask me" else ["reversible"]}})
     L.transact(lambda s: ledger.event("bound", {"by": "intake"}))
@@ -242,11 +242,11 @@ def _create(environ, home, lease, answers, sid, slug, repo, size, intake, text):
 def record_repo(home, slug, repo, **fields):
     """feature.json's repo entry (5.2), written when the repo enters build."""
     fp = home.feature(slug)
-    doc = store.read_json(fp.dir / "feature.json", "feature") or {
+    doc = store.read_json(fp.feature_json, "feature") or {
         "id": None, "slug": slug, "size": "S", "preset": "standard", "repos": {},
         "delegation": {"standing": []}}
     doc["repos"][repo] = dict(doc["repos"].get(repo) or {}, **fields)
-    store.write_json(fp.dir / "feature.json", "feature", doc)
+    store.write_json(fp.feature_json, "feature", doc)
 
 
 # --- `set` routing (7.5) -------------------------------------------------------------
@@ -337,11 +337,9 @@ def apply_set(environ, lease, sid, prompt):
 
 def handle_note(environ, lease, sid, prompt):
     """After a `Request changes` click, the next operator prompt is the change text."""
-    if not lease.get("feature"):
+    home, L, st = session.bound_feature(environ, lease, sid)
+    if st is None:
         return None
-    home = session.home_of(lease, environ)
-    L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
-    st = L.view().state
     if not st.get("awaiting_note") or st["park"]:
         return None
     try:

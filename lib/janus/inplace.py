@@ -100,7 +100,7 @@ def operator_edited(home, state, worktree, rel):
 
 
 def excluded(home, state):
-    doc = store.read_json(home.feature(state["slug"]).dir / "feature.json", "feature") or {}
+    doc = store.read_json(home.feature(state["slug"]).feature_json, "feature") or {}
     return list(((doc.get("repos") or {}).get(state["repo"]) or {}).get("excluded") or [])
 
 
@@ -128,7 +128,7 @@ def foreign(ctx, base_tree, now_tree, owned_paths, excluded_paths):
 
 
 def exclude(home, state, paths_):
-    fp = home.feature(state["slug"]).dir / "feature.json"
+    fp = home.feature(state["slug"]).feature_json
     doc = store.read_json(fp, "feature") or {}
     rec = (doc.get("repos") or {}).get(state["repo"]) or {}
     intake.record_repo(home, state["slug"], state["repo"],

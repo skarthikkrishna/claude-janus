@@ -1,6 +1,5 @@
 """P1-15 replay: the worktree is under the state home; the footprint holds; a
 failing setup parks env_blocked."""
-import json
 import os
 import sys
 import unittest

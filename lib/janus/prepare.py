@@ -91,8 +91,9 @@ def _prepare(environ, home, L, st, lease):
     try:
         checkout = provision.checkout_of(home, repo_id)
     except provision.ProvisionError as e:
+        why = str(e)
         L.transact(lambda s: machine.prepared(s, repo=repo_id, ok=False, reason="env_blocked",
-                                              detail={"text": str(e)}))
+                                              detail={"text": why}))
         return _out(L, "janus: %s" % e)
     if provision.in_place(st):
         base = None  # 17.2: the operator's branch HEAD, taken by provision

@@ -303,6 +303,16 @@ def _record(home, slug, sid, ev, data):
         lambda st: ledger.event(ev, data))
 
 
+def bound_feature(environ, lease, sid):
+    """(home, ledger, folded state) of the lease's feature, as the main session acts on
+    it; (None, None, None) when no feature is bound."""
+    if not lease.get("feature"):
+        return None, None, None
+    home = home_of(lease, environ)
+    L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
+    return home, L, L.view().state
+
+
 def home_of(lease, environ):
     """The state home a lease was bound in (its recorded path; older leases: by name)."""
     if lease.get("home"):

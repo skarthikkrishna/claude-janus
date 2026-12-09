@@ -27,7 +27,6 @@ class Base(unittest.TestCase):
         # binding starts a background fetch (16.1) that would race these tests' own
         # ref changes ("cannot lock ref", spec 13.5); fresh() is what is under test
         ws["repos"][0]["fetch"]["enabled"] = False
-        from janus import store
         store.write_json(self.home.workspace_json, "workspace", ws)
         self.L = ledger.Ledger(self.home.feature("fix"), fold=machine.FOLD)
         self.L.transact(lambda st: machine.intake_small(st, feature_id="f1", slug="fix", repo="app",

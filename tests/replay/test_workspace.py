@@ -5,7 +5,7 @@ import os
 import shutil
 import unittest
 
-from janus import fetch, gitx, paths, session, store, workspace
+from janus import fetch, gitx, paths, workspace
 from janus.workspace import SetRefused
 from support.replay import PayloadBuilder, Replay, Workspace, git
 

@@ -132,10 +132,6 @@ class StateHome:
         return self.local("locks") / (check_name("lock", name) + ".lock")
 
     @property
-    def workspace_lock(self):
-        return self.lock_file("workspace")
-
-    @property
     def snapshot_cache(self):
         return self.local() / "snapshot.json"
 
@@ -144,9 +140,6 @@ class StateHome:
 
     def fetch_lock(self, repo):
         return self.local("fetch") / (check_name("repo", repo) + ".lock")
-
-    def env_file(self, repo):
-        return self.local("env") / (check_name("repo", repo) + ".json")
 
     def ship_message(self, feature, repo):
         return self.local("ship", feature) / (check_name("repo", repo) + ".msg")
@@ -187,9 +180,6 @@ class FeaturePaths:
     @property
     def snapshot_cache(self):
         return self.home.local("snapshots") / (self.slug + ".json")
-
-    def slice_dir(self, n):
-        return self.dir / "slices" / str(int(n))
 
 
 class WorkspaceLedgerPaths(FeaturePaths):

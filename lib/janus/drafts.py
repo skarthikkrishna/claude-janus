@@ -107,7 +107,7 @@ def _read(draft, name):
     except OSError:
         return None
     except UnicodeDecodeError:
-        raise NotText("%s is not UTF-8 text" % name)
+        raise NotText("%s is not UTF-8 text" % name) from None
 
 
 SPEC_CAPS = {"lines": 250, "requirements": 40}  # [assumed] P3-02; one cap for M and L

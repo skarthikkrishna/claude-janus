@@ -3,13 +3,11 @@ the feature branch parks as irreversible before ship and not after; upstream
 config parks; the operator committing on another branch, stashing, creating a
 branch, an editor's config key, and anyone's fetch do not park; a snapshot of an
 unchanged 5,000-file tree re-hashes nothing."""
-import json
 import os
 import re
 import shutil
 import time
 import unittest
-from pathlib import Path
 
 from janus import gitx, reconcile
 from support.replay import Workspace, git

@@ -1,13 +1,12 @@
 """P1-08b: the fetcher, against a local bare remote (never the network)."""
 import http.server
-import json
 import os
 import signal
 import threading
 import time
 import unittest
 
-from janus import fetch, gitx, ledger, machine, paths, store
+from janus import fetch, ledger, machine, paths, store
 from support.replay import PayloadBuilder, Replay, Workspace, git
 
 

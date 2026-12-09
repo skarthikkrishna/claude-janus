@@ -16,7 +16,6 @@ import time
 from dataclasses import dataclass
 
 NULL_DEVICE = os.devnull
-POSIX = os.name == "posix"
 
 
 class LockBusy(Exception):

@@ -4,8 +4,8 @@ stop the grant; a change beyond it parks; converge discharges by consumer search
 listing hits; unknown fan-out is never discharged by search."""
 import json
 
-from janus import checks, compat, graph, machine
-from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git
+from janus import checks, compat
+from support.replay import git
 from tests.replay.test_multirepo import TwoRepos
 
 LIB = {"README.md": "# lib\n", "pyproject.toml": '[project]\nname = "acme-lib"\n',

@@ -293,7 +293,7 @@ def run(environ, home, L, tok, payload):
     # 5. re-snapshot after checks (in place: the owned tree; checks' outputs are not owned)
     after = fresh.snapshot_tree(home, st["slug"], ctx["repo"], ctx["worktree"])
     if here:
-        full_after, after = after, inplace.snapshot(home, st, ctx)
+        after = inplace.snapshot(home, st, ctx)
     if not _mine(seen, tok, "reconciled", phase="after_checks"):
         added = [p for s_, p in gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"],
                                                 now["tree"], after) if s_ == "A"] \

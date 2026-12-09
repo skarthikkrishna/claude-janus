@@ -3,7 +3,6 @@ Size test per role file; an invalid draft blocks once, then `wrong_output`; a
 reviewer's non-`janus` shell command is denied."""
 import json
 import os
-import re
 import sys
 import unittest
 from pathlib import Path

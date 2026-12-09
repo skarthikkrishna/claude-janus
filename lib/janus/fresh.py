@@ -143,7 +143,7 @@ def fresh(home, state):
             done[repo] = update_base(home, r, path, base, index, declared)
         except gitx.GitError as e:
             return Verdict(UNVERIFIED, stamp, "%s: %s" % (repo, _git_error(e)))
-        tree, overlay = None, None
+        tree = None
         if repo in own:
             wt = _workdir(home, state, repo)
             if (wt / ".git").exists():
@@ -151,8 +151,8 @@ def fresh(home, state):
                     tree = snapshot_tree(home, state["slug"], repo, wt)
                     anchor = ((state.get("bases") or {}).get(repo) or {}).get("commit")
                     if anchor:
-                        overlay = update_overlay(home, state["slug"], r, path, anchor, tree,
-                                                 home.objects(repo), declared)[0]
+                        update_overlay(home, state["slug"], r, path, anchor, tree,
+                                       home.objects(repo), declared)
                 except gitx.GitError as e:
                     return Verdict(UNVERIFIED, stamp, "%s work tree: %s" % (repo, _git_error(e)))
         stamp[repo] = {"base": base, "tree": tree,

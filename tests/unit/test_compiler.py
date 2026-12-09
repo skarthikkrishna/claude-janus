@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from janus import compiler, gitx, slices
-from support.replay import Workspace, git
+from support.replay import Workspace
 
 GOLDEN = Path(__file__).resolve().parent.parent / "golden" / "orders"
 

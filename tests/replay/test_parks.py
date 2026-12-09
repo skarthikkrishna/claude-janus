@@ -6,7 +6,7 @@ import shutil
 import sys
 import unittest
 
-from janus import checks, gitx, ledger, machine, orders, paths, provision, stop, store, workspace
+from janus import checks, gitx, ledger, machine, orders, paths, provision, store, workspace
 from support.replay import FakeActor, PayloadBuilder, Replay, Workspace, git
 
 BUILDER = ("a1111111111111111", "janus:builder")
@@ -317,7 +317,7 @@ class HandEditAndArtifacts(Base):
         self.assertFalse(self.order().denied)
 
     def test_edited_approved_artifact_parks_and_restore(self):
-        from janus import cards, recover
+        from janus import recover
         fdir = self.home.feature("fix").dir
         (fdir / "spec.md").write_text("R1: greet says hello\n")
         recover.keep_approved(self.home, "fix", "spec", fdir / "spec.md")

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import time
 
-from janus import cli, doctor, fetch, footprint, hook, intake, paths, store, workspace
+from janus import cli, doctor, footprint, hook, intake, paths, store, workspace
 from support.replay import PayloadBuilder, Replay, Workspace, git
 
 

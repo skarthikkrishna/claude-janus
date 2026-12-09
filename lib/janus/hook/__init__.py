@@ -27,13 +27,6 @@ TIMEOUTS = {"PreToolUse": 15, "PreToolUse:Bash": 360, "PostToolUse": 15,
 HANDLERS = {}
 
 
-def handler(event):
-    def register(fn):
-        HANDLERS[event] = fn
-        return fn
-    return register
-
-
 def deadline_for(event, tool=None):
     """max(timeout - 5 s, timeout x 0.7): a hook that times out lets the action proceed."""
     t = TIMEOUTS.get("%s:%s" % (event, tool), TIMEOUTS.get(event, 15))

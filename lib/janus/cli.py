@@ -58,7 +58,7 @@ def _state(home, slug):
     try:
         fp = home.feature(slug)
     except paths.PathRefused as e:
-        raise SystemExit("janus: %s" % e)
+        raise SystemExit("janus: %s" % e) from None
     if not fp.ledger.exists():
         raise LookupError(slug)
     return machine.feature_ledger(home, slug).view().state

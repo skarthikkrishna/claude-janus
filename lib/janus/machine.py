@@ -382,7 +382,7 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     """The stop pipeline's verdict for the S task (spec 8.4, 6.1). `evidence` (the
     evaluated tree, diff size) rides on task_done for the diff card."""
     _require_stage(state, "build")
-    o = _require_released(state, tok)
+    _require_released(state, tok)
     if tokens.role_of(tok) != "builder":
         raise Refused("order %s is not a builder's" % tok)
     done = event("order_completed", {"token": tok, "status": status})
@@ -507,7 +507,7 @@ def judge_done(state, tok, *, verdict, note="", evidence=None, demoted=False):
     the diff card; a checkable reject: builder n+1 with the evidence, and the
     second reject parks judge_reject (6.3)."""
     _require_stage(state, "build")
-    o = _require_released(state, tok)
+    _require_released(state, tok)
     if verdict not in ("approve", "reject", "concern"):
         raise Refused("unknown verdict %r" % verdict)
     if tokens.role_of(tok) != "judge":
@@ -602,7 +602,7 @@ def order_parked(state, tok, reason, detail=None):
     """The stop pipeline ends an order on a park (8.4): order_completed with the
     reason as its status, then the park."""
     _require_stage(state, "build")
-    o = _require_released(state, tok)
+    _require_released(state, tok)
     if not (PARKS.get(reason) or {}).get("stop"):
         raise Refused("the stop pipeline cannot park %r" % reason)
     return [event("order_completed", {"token": tok, "status": reason})] + park(state, reason, detail)

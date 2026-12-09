@@ -1,6 +1,5 @@
 """Small text helpers used by the site generator."""
 import re
-import unicodedata
 
 
 def normalize_space(text):

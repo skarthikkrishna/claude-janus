@@ -8,7 +8,6 @@ main-thread context size seen at a Stop hook (input + cache read + cache write
 of the newest assistant row in the transcript tail), and the run's final text.
 """
 import json
-import os
 import re
 import sys
 from pathlib import Path

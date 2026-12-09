@@ -1,5 +1,4 @@
 """P1-06 replay: binding on /janus, leases, resume, detach, the unbound rule."""
-import json
 import os
 import time
 import unittest

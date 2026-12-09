@@ -408,7 +408,8 @@ def commit_request(payload, ctx, args):
             try:
                 c = box["c"] = stop.repo_context(home, s)
             except (KeyError, StopIteration, OSError) as e:
-                raise machine.Refused("repo %s is not set up on this machine (%s)" % (repo, e))
+                raise machine.Refused("repo %s is not set up on this machine (%s)" % (repo, e)) \
+                    from None
             if not (c["worktree"] / ".git").exists():
                 raise machine.Refused("the work tree %s is missing" % c["worktree"])
             b = gitx.head_branch(c["worktree"])
@@ -622,11 +623,9 @@ def detect(environ, lease, sid):
     """At the operator's prompt: has a commit appeared on the feature branch? Also
     while a commit_failed or changed_since_evaluation park is pending (a commit
     resolves it). Returns the line to show, or None. Never raises."""
-    if not lease.get("feature"):
+    home, L, st = session.bound_feature(environ, lease, sid)
+    if st is None:
         return None
-    home = session.home_of(lease, environ)
-    L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
-    st = L.view().state
     if st["feature"] is None or st["stage"] != "ship_prep":
         return None
     if st["park"] and st["park"]["reason"] not in parks.SHIP_PARKS:
@@ -782,7 +781,8 @@ def _clean_repo(home, L, st, abandon, lines):
         try:
             gitx.worktree_remove(c["checkout"], wt, force=abandon)
         except gitx.GitError as e:
-            L.transact(lambda s: ledger.event("clean_failed", {"repo": c["repo"], "why": str(e)}))
+            why = str(e)
+            L.transact(lambda s: ledger.event("clean_failed", {"repo": c["repo"], "why": why}))
             return None, "janus: could not remove %s: %s\nnothing removed; commit or discard " \
                          "what is there, then run `janus clean %s` again\n" % (wt, e, st["slug"])
         lines.append("removed the work tree %s" % wt)
@@ -859,11 +859,9 @@ def release_check(environ, lease, sid):
     provider's base ref? By ancestry (a merge or fast-forward), by patch-id (a rebase
     merge, `git cherry`), or by tree (a squash merge of exactly that change). Starts a
     background fetch of the provider first (never waits). Returns a line, or None."""
-    if not lease.get("feature"):
+    home, L, st = session.bound_feature(environ, lease, sid)
+    if st is None:
         return None
-    home = session.home_of(lease, environ)
-    L = machine.feature_ledger(home, lease["feature"], session=sid, actor="main")
-    st = L.view().state
     if st.get("stage") != "awaiting_external" or st.get("park") or not st.get("awaiting"):
         return None
     try:

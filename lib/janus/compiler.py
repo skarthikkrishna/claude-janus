@@ -156,7 +156,7 @@ def inline(task, *, repo_dir, worktree):
                 with open(path, encoding="utf-8", errors="replace") as f:
                     text = f.read()
             except OSError:
-                raise CompileError("pointer %s is missing from the work tree" % p["path"])
+                raise CompileError("pointer %s is missing from the work tree" % p["path"]) from None
         else:
             if not p.get("blob"):
                 raise CompileError("pointer %s was never stamped" % p["path"])
@@ -164,7 +164,7 @@ def inline(task, *, repo_dir, worktree):
                 text = gitx.run(["cat-file", "blob", p["blob"]], repo_dir)
             except gitx.GitError:
                 raise CompileError("pointer %s names blob %s, which is gone"
-                                   % (p["path"], p["blob"][:12]))
+                                   % (p["path"], p["blob"][:12])) from None
         lines = text.splitlines()
         if first > len(lines):
             raise CompileError("pointer %s lines %d-%d are past the end (%d lines)"
