@@ -54,6 +54,45 @@ class ProposeTest(Tmp):
     def test_nothing_found(self):
         self.assertEqual(checks.propose("app", self.repo), [])
 
+    def ids(self):
+        return {c["id"]: c["argv"] for c in checks.propose("app", self.repo)}
+
+    def test_a_repos_own_quality_tools_are_proposed(self):
+        """Only what the build files show is configured; nothing is installed."""
+        (self.repo / "pom.xml").write_text(
+            "<project><build><plugins><plugin><artifactId>maven-pmd-plugin</artifactId></plugin>"
+            "<plugin><artifactId>maven-checkstyle-plugin</artifactId></plugin></plugins></build></project>")
+        self.assertEqual(self.ids(), {
+            "test": ["mvn", "-q", "test", "{slot}"], "duplication": ["mvn", "-q", "pmd:cpd-check"],
+            "pmd": ["mvn", "-q", "pmd:check"], "checkstyle": ["mvn", "-q", "checkstyle:check"]})
+        (self.repo / "pom.xml").unlink()
+        (self.repo / "gradlew").write_text("")
+        (self.repo / "build.gradle.kts").write_text(
+            'plugins {\n    java\n    pmd\n    id("de.aaschmid.cpd") version "3.5"\n'
+            '    id("com.github.spotbugs") version "6.0.0"\n}\n')
+        self.assertEqual(self.ids(), {
+            "test": ["./gradlew", "test", "{slot}"], "duplication": ["./gradlew", "cpdCheck"],
+            "pmd": ["./gradlew", "pmdMain"], "spotbugs": ["./gradlew", "spotbugsMain"]})
+        (self.repo / "gradlew").unlink()
+        (self.repo / "build.gradle.kts").unlink()
+        (self.repo / "package.json").write_text(json.dumps(
+            {"scripts": {"test": "jest", "dupes": "jscpd src"}}))
+        self.assertEqual(self.ids()["duplication"], ["npm", "run", "dupes"])
+        (self.repo / "package.json").unlink()
+        (self.repo / "pyproject.toml").write_text("[tool.ruff]\nline-length = 100\n[tool.vulture]\npaths = ['src']\n")
+        self.assertEqual(self.ids(), {"ruff": ["ruff", "check", "."], "unused": ["vulture"]})
+
+    def test_sonar_is_named_and_not_run(self):
+        self.assertEqual(checks.tool_notes(self.repo), [])
+        (self.repo / "sonar-project.properties").write_text("sonar.projectKey=x\n")
+        self.assertIn("janus does not run it", checks.tool_notes(self.repo)[0])
+        self.assertNotIn("sonar", " ".join(self.ids()))
+
+    def test_the_repos_own_duplication_check_replaces_the_built_in_scan(self):
+        self.assertFalse(checks.has_duplication_check(self.home, "app"))
+        self.approve(checks.make("app", "duplication", ["mvn", "-q", "pmd:cpd-check"]))
+        self.assertTrue(checks.has_duplication_check(self.home, "app"))
+
 
 class SlotTest(Tmp):
     def test_slot_with_a_shell_metacharacter_is_rejected(self):

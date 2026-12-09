@@ -196,6 +196,17 @@ class HygieneTest(Base):
         self.assertIn("Hygiene: duplicated code: src/invoice.py:2-7 repeats src/app.py:6",
                       out.updated_input["questions"][0]["question"])
 
+    def test_the_repos_own_duplication_check_stands_in_for_the_scan(self):
+        checks.stage(self.home, "app", [
+            checks.make("app", "test", [sys.executable, "-c", "pass"]),
+            checks.make("app", "duplication", [sys.executable, "-c", "pass"])])
+        checks.approve(self.home, "app", checks.proposal_hash(self.home, "app"))
+        self.copies()
+        self.assertEqual(self.stop().exit, 0)                    # its verdict, not the scan's
+        self.assertEqual(self.evs("hygiene_checked"), [])
+        self.assertEqual([c["id"] for c in self.evs("check_run") if c["phase"] == "stop"],
+                         ["test", "duplication"])
+
     def test_a_repo_can_turn_the_scan_off(self):
         ws = store.read_json(self.home.workspace_json, "workspace")
         ws["repos"][0]["hygiene"] = False

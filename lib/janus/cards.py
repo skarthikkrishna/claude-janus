@@ -41,7 +41,9 @@ def _setup_detail(environ, home, state):
             checks.MAX_TIMEOUT_S
     doc = checks.ensure_staged(home, repo, workspace.repo_paths(home).get(repo))
     out = {"repo": repo, "checks": [c["argv"] for c in doc["checks"]], "copy": doc["copy"],
-           "hygiene": (workspace.repo(home, repo) or {}).get("hygiene") is not False,
+           "hygiene": (workspace.repo(home, repo) or {}).get("hygiene") is not False and
+           not any(c["id"] == checks.DUPLICATION for c in doc["checks"]),
+           "tool_notes": checks.tool_notes(workspace.repo_paths(home).get(repo) or ""),
            "timeouts": [c["timeout_s"] for c in doc["checks"]]}
     if note:
         out["note"] = note
@@ -319,8 +321,9 @@ def _setup_card(d, state, labels):
     if d.get("copy"):
         lines.append("Copied into each work tree from your checkout: " + ", ".join(d["copy"]))
     if d.get("hygiene"):
-        lines.append("Built in: a scan of each task's added code for copies of code already in "
-                     "the repository (the builder is sent back once) and for names nothing uses.")
+        lines.append("No duplicate-code check is configured here, so janus's own plain-text scan "
+                     "stands in: copies of existing code send the builder back once.")
+    lines += d.get("tool_notes") or []
     return [_ask("Setup", "Checks janus will run for %s:\n%s\nApprove?" % (
         d.get("repo") or state.get("repo") or "?", "\n".join(lines)), labels, d)]
 

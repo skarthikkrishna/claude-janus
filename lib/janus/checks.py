@@ -21,6 +21,7 @@ import os
 import re
 import shlex
 import time
+import tomllib
 
 from janus import gitx, hostos, ledger, paths, store
 
@@ -121,12 +122,83 @@ def propose(repo, path):
         out.append(make(repo, "test", ["./gradlew", "test", SLOT]))
     if os.path.exists(p("pytest.ini")) or _pyproject_has_pytest(p("pyproject.toml")):
         out.append(make(repo, "test", ["python3", "-m", "pytest", "-q", SLOT]))
+    out += quality_tools(repo, path)
     seen, uniq = set(), []
     for c in out:  # one check per id: the first manifest wins
         if c["id"] not in seen:
             seen.add(c["id"])
             uniq.append(c)
     return uniq
+
+
+DUPLICATION = "duplication"  # the id of a repo's own duplicate-code check
+# (text that shows the tool is configured in a Maven build, check id, goals)
+MAVEN_TOOLS = (("maven-pmd-plugin", DUPLICATION, ["pmd:cpd-check"]),
+               ("maven-pmd-plugin", "pmd", ["pmd:check"]),
+               ("maven-checkstyle-plugin", "checkstyle", ["checkstyle:check"]),
+               ("spotbugs-maven-plugin", "spotbugs", ["compile", "spotbugs:check"]))
+# (pattern for the plugin in a Gradle build, check id, task)
+GRADLE_TOOLS = ((r"de\.aaschmid\.cpd", DUPLICATION, "cpdCheck"),
+                (r"""(?:id\s*\(?\s*|apply\s+plugin:\s*)['"]pmd['"]|^\s*pmd\s*$""", "pmd", "pmdMain"),
+                (r"""(?:id\s*\(?\s*|apply\s+plugin:\s*)['"]checkstyle['"]|^\s*checkstyle\s*$""",
+                 "checkstyle", "checkstyleMain"),
+                (r"com\.github\.spotbugs", "spotbugs", "spotbugsMain"))
+SONAR = re.compile(r"sonar-maven-plugin|org\.sonarqube|sonarqube")
+
+
+def _text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def quality_tools(repo, path):
+    """Checks for the quality tools a repo has already configured: its own linters and
+    duplicate-code detector are better judges of its code than anything built in (a
+    token-based detector such as PMD's CPD sees a copy whose names were changed). Only
+    what the build files show is proposed; janus installs nothing."""
+    p = lambda *x: os.path.join(path, *x)
+    out = []
+    pom = _text(p("pom.xml"))
+    mvn = "./mvnw" if os.path.exists(p("mvnw")) else "mvn"
+    for mark, cid, goals in MAVEN_TOOLS:
+        if mark in pom:
+            out.append(make(repo, cid, [mvn, "-q"] + goals))
+    gradle = _text(p("build.gradle")) + _text(p("build.gradle.kts"))
+    if gradle and os.path.exists(p("gradlew")):
+        for pattern, cid, task in GRADLE_TOOLS:
+            if re.search(pattern, gradle, re.M):
+                out.append(make(repo, cid, ["./gradlew", task]))
+    try:
+        scripts = json.loads(_text(p("package.json")) or "{}").get("scripts") or {}
+        name = next((n for n, cmd in sorted(scripts.items()) if "jscpd" in str(cmd)), None)
+        if name:
+            out.append(make(repo, DUPLICATION, ["npm", "run", name]))
+    except (ValueError, AttributeError):
+        pass
+    tool = _pyproject_tools(p("pyproject.toml"))
+    if "ruff" in tool or os.path.exists(p("ruff.toml")):
+        out.append(make(repo, "ruff", ["ruff", "check", "."]))
+    if "vulture" in tool:
+        out.append(make(repo, "unused", ["vulture"]))
+    return out
+
+
+def tool_notes(path):
+    """Lines for the setup card about tools janus found and does not run."""
+    p = lambda *x: os.path.join(path, *x)
+    builds = _text(p("pom.xml")) + _text(p("build.gradle")) + _text(p("build.gradle.kts"))
+    if os.path.exists(p("sonar-project.properties")) or SONAR.search(builds):
+        return ["Sonar is configured here. janus does not run it: a scan needs your server and "
+                "token. If you have a local command for it, add it with `set check: <argv>`."]
+    return []
+
+
+def has_duplication_check(home, repo):
+    """True when the repo's approved checks include its own duplicate-code detector."""
+    return any(c["id"] == DUPLICATION for c in runnable(home, repo))
 
 
 SETUP_BY_LOCKFILE = (  # first match wins
@@ -152,13 +224,17 @@ def propose_recipe(repo, path):
     return setup, copy
 
 
-def _pyproject_has_pytest(path):
-    import tomllib
+def _pyproject_tools(path):
+    """The `[tool.*]` tables of a pyproject.toml; {} if it has none or cannot be read."""
     try:
         with open(path, "rb") as f:
-            return "pytest" in ((tomllib.load(f).get("tool") or {}))
+            return tomllib.load(f).get("tool") or {}
     except (OSError, tomllib.TOMLDecodeError):
-        return False
+        return {}
+
+
+def _pyproject_has_pytest(path):
+    return "pytest" in _pyproject_tools(path)
 
 
 # --- staging, `set check:`, approval ------------------------------------------------

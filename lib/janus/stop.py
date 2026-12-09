@@ -327,8 +327,9 @@ def hygiene_scan(home, L, st, tok, ctx, tree):
     """Run the built-in scan on what this task added (hygiene.py) and record it. Off for
     a repo whose record says `hygiene: false`. A scan that cannot run finds nothing and
     says so: it is advice beside the approved checks, not one of them."""
-    if (workspace.repo(home, ctx["repo"]) or {}).get("hygiene") is False:
-        return {}
+    if (workspace.repo(home, ctx["repo"]) or {}).get("hygiene") is False or \
+            checks.has_duplication_check(home, ctx["repo"]):
+        return {}  # turned off, or the repo's own detector is one of its approved checks
     try:
         base = task_base_tree(st, ctx)
         added = gitx.changed_lines(ctx["worktree"], ctx["objdir"], ctx["index"], base, tree)
