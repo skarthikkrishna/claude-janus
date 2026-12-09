@@ -42,8 +42,8 @@ class Cards(unittest.TestCase):
         knowledge.derive(self.home, "core-lib", self.co, self.base)
         blob = gitx.run(["rev-parse", self.base + ":src/main/java/com/acme/core/Money.java"], self.co).strip()
         store.write_text(knowledge.card_path(self.home, "core-lib", "rules"),
-                         "- Money is final; never subclass it [src/main/java/com/acme/core/Money.java@%s]\n"
-                         % blob[:12])
+                         f"- Money is final; never subclass it "
+                         f"[src/main/java/com/acme/core/Money.java@{blob[:12]}]\n")
         # the base moves: Money.java changes
         with open(os.path.join(self.co, "src/main/java/com/acme/core/Money.java"), "w") as f:
             f.write("package com.acme.core;\npublic class Money {}\n")

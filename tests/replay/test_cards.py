@@ -159,7 +159,7 @@ class KindTest(Base):
     def test_every_kind_builds_within_the_limits(self):
         recs = [
             {"kind": "register", "labels": ["Register these", "Not now"],
-             "detail": {"rows": [{"id": "r%d" % i, "remote": "github.com/a/r%d" % i,
+             "detail": {"rows": [{"id": f"r{i}", "remote": f"github.com/a/r{i}",
                                   "default_branch": "main", "role": "service", "needs": []}
                                  for i in range(40)]}},
             {"kind": "intake", "labels": ["Small fix", "Feature"],

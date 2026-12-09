@@ -49,52 +49,52 @@ def validate(raw):
         return [], ["items.json must be a list of items (an empty list is fine)"]
     out = []
     if len(items) > MAX_ITEMS:
-        out.append("items.json has %d items, over %d: raise only what matters" % (len(items), MAX_ITEMS))
+        out.append(f"items.json has {len(items)} items, over {MAX_ITEMS}: raise only what matters")
     for i, it in enumerate(items, 1):
-        where = "item %d" % i
+        where = f"item {i}"
         if not isinstance(it, dict):
-            out.append("%s is not an object" % where)
+            out.append(f"{where} is not an object")
             continue
         for k in sorted(set(it) - KEYS):
-            out.append("%s: unknown key %r" % (where, k))
+            out.append(f"{where}: unknown key {k!r}")
         for k in ("topic", "severity", "kind", "anchor", "question", "why"):
             if not isinstance(it.get(k), str) or not it.get(k).strip():
-                out.append("%s: %s must be a non-empty string" % (where, k))
+                out.append(f"{where}: {k} must be a non-empty string")
         if isinstance(it.get("topic"), str) and not TOPIC.match(it["topic"]):
-            out.append("%s: topic must be a short lower-case slug like retry-semantics" % where)
+            out.append(f"{where}: topic must be a short lower-case slug like retry-semantics")
         if it.get("severity") not in SEVERITIES:
-            out.append("%s: severity must be one of %s" % (where, ", ".join(SEVERITIES)))
+            out.append("{}: severity must be one of {}".format(where, ", ".join(SEVERITIES)))
         if it.get("kind") not in KINDS:
-            out.append("%s: kind must be one of %s" % (where, ", ".join(KINDS)))
+            out.append("{}: kind must be one of {}".format(where, ", ".join(KINDS)))
         if not isinstance(it.get("outcomes"), list) or not all(isinstance(o, str) for o in it["outcomes"]):
-            out.append("%s: outcomes must be a list of strings" % where)
+            out.append(f"{where}: outcomes must be a list of strings")
         opts = it.get("options")
         if not isinstance(opts, list) or not opts:
-            out.append("%s: options must be a non-empty list" % where)
+            out.append(f"{where}: options must be a non-empty list")
         else:
             if len(opts) > MAX_OPTIONS:
-                out.append("%s has %d options; at most %d (janus adds `You decide` itself)"
-                           % (where, len(opts), MAX_OPTIONS))
+                out.append(f"{where} has {len(opts)} options; at most {MAX_OPTIONS} (janus adds "
+                           f"`You decide` itself)")
             if len(opts) < MIN_OPTIONS:
-                out.append("%s has one option; give at least two real alternatives" % where)
+                out.append(f"{where} has one option; give at least two real alternatives")
             labels = []
             for o in opts:
                 if not isinstance(o, dict) or not isinstance(o.get("label"), str) or not o["label"].strip():
-                    out.append("%s: each option needs a label" % where)
+                    out.append(f"{where}: each option needs a label")
                     continue
                 labels.append(o["label"].strip())
                 if len(o["label"].strip()) > MAX_LABEL:
                     out.append("%s: option label over %d characters: %r" % (where, MAX_LABEL,
                                                                             o["label"][:30]))
             if len(set(labels)) != len(labels):
-                out.append("%s: option labels repeat" % where)
+                out.append(f"{where}: option labels repeat")
             if YOU_DECIDE in labels:
-                out.append("%s: do not offer `You decide`; janus adds it" % where)
+                out.append(f"{where}: do not offer `You decide`; janus adds it")
             rec = it.get("recommend")
             if not isinstance(rec, int) or isinstance(rec, bool) or not 0 <= rec < len(opts):
-                out.append("%s: recommend must be the index of one option" % where)
+                out.append(f"{where}: recommend must be the index of one option")
         if not isinstance(it.get("reversible"), bool):
-            out.append("%s: reversible must be true or false" % where)
+            out.append(f"{where}: reversible must be true or false")
     return (items if not out else []), out
 
 
@@ -187,15 +187,15 @@ def _rank(it):
 
 def _question(it, n):
     rec = it["options"][it["recommend"]]["label"].strip()
-    text = "%s\n%s Recommended: %s.%s" % (it["question"].strip(), it["why"].strip(), rec,
-                                         " Cannot be undone easily (%s)." % it["irreversible"]
+    text = "{}\n{} Recommended: {}.{}".format(it["question"].strip(), it["why"].strip(), rec,
+                                         " Cannot be undone easily ({}).".format(it["irreversible"])
                                          if it.get("irreversible") else "")
-    desc = {o["label"].strip(): ("%s %s" % (("+ " + o["pros"]) if o.get("pros") else "",
+    desc = {o["label"].strip(): ("{} {}".format(("+ " + o["pros"]) if o.get("pros") else "",
                                            ("- " + o["cons"]) if o.get("cons") else "")).strip()[:200]
             for o in it["options"]}
     if it.get("reversible"):
         desc[YOU_DECIDE] = "Janus takes the recommendation and records it as delegated."
-    return {"header": "Q%d" % n, "question": text[:900], "options": card_options(it),
+    return {"header": f"Q{n}", "question": text[:900], "options": card_options(it),
             "descriptions": desc, "topic": it["topic"], "anchor": it["anchor"],
             "recommended": rec, "reversible": bool(it.get("reversible"))}
 
@@ -302,7 +302,7 @@ def rulings_from(detail, answers, option):
         for q in unanswered:
             if q["header"] != MORE_HEADER:
                 n += 1
-                q = dict(q, header="Q%d" % n)
+                q = dict(q, header=f"Q{n}")
             renumbered.append(q)
         queue.insert(0, {"labels": renumbered[0]["options"],
                          "detail": {"questions": renumbered,

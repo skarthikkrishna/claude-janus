@@ -63,7 +63,7 @@ class Budgets(unittest.TestCase):
         self.assertIn("nothing is truncated", str(cm.exception))
 
     def test_code_over_budget(self):
-        big = "\n".join("line %d" % i for i in range(2000))
+        big = "\n".join(f"line {i}" for i in range(2000))
         with self.assertRaises(compiler.CompileError) as cm:
             compiler.compile_order(builder_spec(code=[{"path": "a.py", "lines": [1, 2000],
                                                         "text": big}]))
@@ -76,7 +76,7 @@ class Budgets(unittest.TestCase):
             compiler.compile_order(dict(spec, cpt=2.5))  # 3,750: does not
 
     def test_rules_capped_and_stale_named(self):
-        rules = [{"text": "r%d" % i, "path": "p", "blob": "c" * 40} for i in range(20)]
+        rules = [{"text": f"r{i}", "path": "p", "blob": "c" * 40} for i in range(20)]
         rules.append({"text": "s", "path": "q.md", "blob": "d" * 40, "stale": True})
         text = compiler.compile_order(builder_spec(rules=rules))
         self.assertEqual(text.count("[p@"), compiler.MAX_RULES)

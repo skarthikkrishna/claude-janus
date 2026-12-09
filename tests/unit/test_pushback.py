@@ -22,7 +22,7 @@ CTX = {"requirement_ids": ["R1", "R2", "R3"], "line_count": lambda p: {"src/a.py
 
 class Shape(unittest.TestCase):
     def test_four_options_rejected(self):
-        opts = [{"label": "o%d" % i} for i in range(4)]
+        opts = [{"label": f"o{i}"} for i in range(4)]
         items, problems = pushback.validate(json.dumps([item(options=opts)]))
         self.assertEqual(items, [])
         self.assertTrue(any("4 options" in p for p in problems), problems)
@@ -88,7 +88,7 @@ if __name__ == "__main__":
 
 
 def many(n, **kw):
-    return [dict(item(topic="t%d" % i, **kw)) for i in range(n)]
+    return [dict(item(topic=f"t{i}", **kw)) for i in range(n)]
 
 
 class Round(unittest.TestCase):
@@ -109,7 +109,7 @@ class Round(unittest.TestCase):
     def test_irreversible_never_behind_accept_all(self):
         items = many(4) + many(4, question="Delete the old rows?")
         for i, it in enumerate(items):
-            it["topic"] = "x%d" % i
+            it["topic"] = f"x{i}"
         card, rec = pushback.compose(self.admitted(items))
         asked = [q for c in [card] + card["detail"]["next_cards"] for q in c["detail"]["questions"]
                  if q["header"] != "More"]

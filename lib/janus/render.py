@@ -40,25 +40,25 @@ def validate(doc):
     """The tool's limits [probed from its schema, 2.1.332] plus janus's own caps."""
     qs = doc.get("questions")
     if not isinstance(qs, list) or not 1 <= len(qs) <= MAX_QUESTIONS:
-        raise RenderError("a card has 1 to %d questions" % MAX_QUESTIONS)
+        raise RenderError(f"a card has 1 to {MAX_QUESTIONS} questions")
     texts = set()
     for q in qs:
         h, t, opts = q.get("header", ""), q.get("question", ""), q.get("options")
         if not h or len(h) > MAX_HEADER:
-            raise RenderError("header %r must be 1 to %d characters" % (h, MAX_HEADER))
+            raise RenderError(f"header {h!r} must be 1 to {MAX_HEADER} characters")
         if not t or len(t) > MAX_QUESTION_CHARS:
-            raise RenderError("question text must be 1 to %d characters" % MAX_QUESTION_CHARS)
+            raise RenderError(f"question text must be 1 to {MAX_QUESTION_CHARS} characters")
         if t in texts:
             raise RenderError("question texts must differ (answers are keyed by them)")
         texts.add(t)
         if not isinstance(opts, list) or not MIN_OPTIONS <= len(opts) <= MAX_OPTIONS:
-            raise RenderError("%s: %d to %d options" % (h, MIN_OPTIONS, MAX_OPTIONS))
+            raise RenderError(f"{h}: {MIN_OPTIONS} to {MAX_OPTIONS} options")
         labels = [o.get("label", "") for o in opts]
         if len(set(labels)) != len(labels) or not all(labels):
-            raise RenderError("%s: labels must be unique and non-empty" % h)
+            raise RenderError(f"{h}: labels must be unique and non-empty")
         for o in opts:
             if len(o["label"]) > MAX_LABEL_CHARS or len(o.get("description", "")) > MAX_DESCRIPTION_CHARS:
-                raise RenderError("%s: option %r too long" % (h, o["label"]))
+                raise RenderError("{}: option {!r} too long".format(h, o["label"]))
         if q.get("multiSelect"):
             raise RenderError("janus cards are single-choice")
     return doc
@@ -91,11 +91,11 @@ def digest_diff(files, branch, message_first_line, *, max_files=6, checks=None, 
         lines.append("  … and %d more" % (len(files) - max_files))
     lines.append("Commit message: %s" % (message_first_line or "(none drafted)"))
     if checks:
-        lines.append("Checks at this tree: %s" % checks)
+        lines.append(f"Checks at this tree: {checks}")
     if drift:
-        lines.append("Base: %s" % drift)
+        lines.append(f"Base: {drift}")
     for n in notes or []:
-        lines.append("Compatibility: %s" % n)
+        lines.append(f"Compatibility: {n}")
     return "\n".join(lines)
 
 
@@ -109,7 +109,7 @@ def digest_repos(rows):
             bits.append("set: " + ", ".join(r["set_fields"]))
         line = " · ".join(bits)
         if r.get("needs"):
-            line += "  NEEDS " + " ".join("`set %s: <repo> <value>`" % n for n in r["needs"])
+            line += "  NEEDS " + " ".join(f"`set {n}: <repo> <value>`" for n in r["needs"])
         lines.append(line)
     return "\n".join(lines) or "No repositories found. Stage one with `set path: <dir>`."
 
@@ -127,15 +127,15 @@ PARK_TEXT = {
 
 
 def digest_park(reason, stage, detail=""):
-    text = "Parked at %s: %s" % (stage, PARK_TEXT.get(reason, reason.replace("_", " ") + "."))
+    text = "Parked at {}: {}".format(stage, PARK_TEXT.get(reason, reason.replace("_", " ") + "."))
     return text + ("\n" + detail if detail else "")
 
 
 # --- the eval card (plan 4.10, spec 11.5, 17.4, 17.5) ------------------------------
 
 def weak_tests_line(paths):
-    return "Tripwire: fewer assertions than tests in %s%s" % (
-        ", ".join(paths[:3]), " +%d more" % (len(paths) - 3) if len(paths) > 3 else "")
+    return "Tripwire: fewer assertions than tests in {}{}".format(
+        ", ".join(paths[:3]), f" +{len(paths) - 3} more" if len(paths) > 3 else "")
 
 
 def eval_card(d):
@@ -148,7 +148,7 @@ def eval_card(d):
     added = sum(a for _, a, _ in files)
     removed = sum(r for _, _, r in files)
     branch = d.get("branch") or "?"
-    lines = ["janus eval, for the operator · %s %s · repo %s" % (
+    lines = ["janus eval, for the operator · {} {} · repo {}".format(
                  d.get("feature") or "?", d.get("slug") or "?", d.get("repo") or "?"),
              "Landed: %d file%s, +%d −%d, on %s" % (len(files), "" if len(files) == 1 else "s",
                                                     added, removed, branch)]
@@ -157,31 +157,31 @@ def eval_card(d):
     if len(files) > 6:
         lines.append("  … and %d more" % (len(files) - 6))
     if d.get("checks"):
-        lines.append("Checks at this tree: %s" % d["checks"])
+        lines.append("Checks at this tree: {}".format(d["checks"]))
     wt = d.get("worktree")
     for cmd in (d.get("try") or [])[:3]:  # the operator's, in their own terminal
-        lines.append("To try it yourself, in your terminal: cd '%s' && %s" % (wt, cmd))
+        lines.append(f"To try it yourself, in your terminal: cd '{wt}' && {cmd}")
     if wt:
-        lines.append("Work tree: %s" % wt)
+        lines.append(f"Work tree: {wt}")
     if d.get("commit"):
-        lines.append("Committed as %s on %s: %s (by %s)" % (
+        lines.append("Committed as {} on {}: {} (by {})".format(
             d.get("committer") or "your git identity", branch, d["commit"][:12],
             d.get("by") or "operator"))
         if d.get("remote"):
-            lines.append("Janus never pushes; when ready: git push -u %s %s" % (d["remote"], branch))
+            lines.append("Janus never pushes; when ready: git push -u {} {}".format(d["remote"], branch))
     else:
         lines.append("Not committed yet.")
     if d.get("checkout_changed"):
         ch = d["checkout_changed"]
-        lines.append("Your main checkout changed while the builder worked: %s%s" % (
+        lines.append("Your main checkout changed while the builder worked: {}{}".format(
             ", ".join(ch[:8]), " …" if len(ch) > 8 else ""))
     if d.get("uncalibrated"):
-        lines.append("Uncalibrated: %s" % ", ".join(d["uncalibrated"]))
+        lines.append("Uncalibrated: {}".format(", ".join(d["uncalibrated"])))
     if d.get("weak_tests"):
         lines.append(weak_tests_line(d["weak_tests"]))
     if wt and not d.get("cleaned"):
-        lines.append("While the work tree exists, %s cannot be checked out in your main "
-                     "checkout; `janus clean %s` removes it (the branch stays)." % (
+        lines.append("While the work tree exists, {} cannot be checked out in your main "
+                     "checkout; `janus clean {}` removes it (the branch stays).".format(
                          branch, d.get("slug") or "<feature>"))
     return "\n".join(lines)
 
@@ -213,8 +213,8 @@ def verbs_for(state):
 
 def where(state):
     """Where a feature stands, in one phrase: its stage, and its park if any."""
-    park = " (parked: %s)" % state["park"]["reason"] if state.get("park") else ""
-    return "%s%s" % (state.get("stage"), park)
+    park = " (parked: {})".format(state["park"]["reason"]) if state.get("park") else ""
+    return "{}{}".format(state.get("stage"), park)
 
 
 def status_line(state, next_text):
@@ -222,20 +222,19 @@ def status_line(state, next_text):
     if state.get("feature") is None:
         head = "janus: no feature"
     else:
-        head = "janus %s · %s · next: %s" % (state["slug"], where(state), next_text)
-    return "%s  |  %s" % (head, " · ".join(verbs_for(state)))
+        head = "janus {} · {} · next: {}".format(state["slug"], where(state), next_text)
+    return "{}  |  {}".format(head, " · ".join(verbs_for(state)))
 
 
 def status_text(features, workspace_name, next_of, pending=None):
     """`janus status`. features: [(slug, state)]; next_of(state) -> text; pending: the
     workspace ledger's next action (a register or intake card), if any."""
     if not features:
-        nxt = "next: %s\n" % pending if pending else ""
-        return "no open feature in workspace %s\n%sverbs: /janus <what to change>\n" % (
-            workspace_name, nxt)
+        nxt = f"next: {pending}\n" if pending else ""
+        return f"no open feature in workspace {workspace_name}\n{nxt}verbs: /janus <what to change>\n"
     out = []
     for slug, st in features:
-        out.append("%s (%s)  stage %s\n  next: %s\n  verbs: %s\n" % (
+        out.append("{} ({})  stage {}\n  next: {}\n  verbs: {}\n".format(
             slug, st["feature"], where(st), next_of(st), " · ".join(verbs_for(st))))
     return "".join(out)
 

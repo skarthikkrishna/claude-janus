@@ -34,9 +34,9 @@ class TwelveTasks(TwoSlices):
         self.role("planner", {"spec.md": "# Greetings\n\nMany.\n\nR1: hello.\nR2: bye (not goodbye).\n"})
         self.card("Approve")                                                   # touch: spec
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
-        self.role("cartographer", {"style.md": "- returns strings [src/app.py@%s]\n" % blob[:12]})
-        tasks = [{"id": "t%02d" % i, "slice": 1 if i <= 6 else 2, "title": "greeting %d" % i,
-                  "requirement_ids": ["R1" if i <= 6 else "R2"], "owns": [], "new": ["src/g%02d.py" % i], "checks": ["test"]}
+        self.role("cartographer", {"style.md": f"- returns strings [src/app.py@{blob[:12]}]\n"})
+        tasks = [{"id": f"t{i:02d}", "slice": 1 if i <= 6 else 2, "title": f"greeting {i}",
+                  "requirement_ids": ["R1" if i <= 6 else "R2"], "owns": [], "new": [f"src/g{i:02d}.py"], "checks": ["test"]}
                  for i in range(1, 13)]
         self.role("planner", {"design.md": "Twelve files.\n",
                               "slices.json": json.dumps([{"n": 1, "repo": "app", "title": "a"},
@@ -49,10 +49,10 @@ class TwelveTasks(TwoSlices):
         wt = self.home.worktree(self.st()["slug"], "app")
         for n in range(1, 13):
             tok = self.st()["authorised"]
-            self.assertEqual(tok, "f1.s%d.t%02d.b1" % (1 if n <= 6 else 2, n))
+            self.assertEqual(tok, f"f1.s{(1 if n <= 6 else 2)}.t{n:02d}.b1")
             b = self.agent("builder")
             b.take()
-            b.edit(wt / "src" / ("g%02d.py" % n), "def g():\n    return 'hi %d'\n" % n)
+            b.edit(wt / "src" / (f"g{n:02d}.py"), f"def g():\n    return 'hi {n}'\n")
             b.done()
             self.role("judge", {}, status="approve")
             if n in (6, 12):
@@ -61,10 +61,10 @@ class TwelveTasks(TwoSlices):
         self.assertEqual((st["stage"], machine.current_gate(st)), ("ship_prep", "ship"))
         self.assertNotIn("Slice", self.cards_seen)                             # one-shot: no slice cards
         self.card("Commit for me")                                             # touch: ship
-        pre, _ = self.main.bash("janus commit %s app" % st["slug"])
+        pre, _ = self.main.bash("janus commit {} app".format(st["slug"]))
         self.assertFalse(pre.denied, pre.stderr)
         self.assertEqual(self.st()["stage"], "done")
         touches = self.touches - base_touches + 1                              # + the first prompt
         self.assertLessEqual(touches, 15)
-        print("\n[12-task M feature, one-shot: %d operator touches]" % touches)
+        print(f"\n[12-task M feature, one-shot: {touches} operator touches]")
         self.assertEqual(self.ws.violations(self.before), [])

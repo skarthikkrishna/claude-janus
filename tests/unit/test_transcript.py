@@ -11,7 +11,7 @@ def row(mid, out, *, stop_reason="end_turn", tool=None, side=False, typ="assista
     msg = {"id": mid, "model": "m", "usage": {"input_tokens": 1, "output_tokens": out},
            "stop_reason": stop_reason,
            "content": [{"type": "tool_use", "name": tool}] if tool else []}
-    return json.dumps({"type": typ, "message": msg, "isSidechain": side, "timestamp": "t%s" % out})
+    return json.dumps({"type": typ, "message": msg, "isSidechain": side, "timestamp": f"t{out}"})
 
 
 class Reader(unittest.TestCase):

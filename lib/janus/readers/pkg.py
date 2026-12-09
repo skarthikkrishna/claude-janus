@@ -17,7 +17,7 @@ def read_json(path, text, ctx):
     try:
         doc = json.loads(text)
     except ValueError as e:
-        return unparsed(path, "not JSON: %s" % e)
+        return unparsed(path, f"not JSON: {e}")
     if not isinstance(doc, dict):
         return unparsed(path, "not a JSON object")
     base = path.rsplit("/", 1)[-1]
@@ -28,7 +28,7 @@ def read_json(path, text, ctx):
         for sect in NPM_DEPS:
             deps = doc.get(sect) or {}
             if not isinstance(deps, dict):
-                return unparsed(path, "%s is not an object" % sect)
+                return unparsed(path, f"{sect} is not an object")
             for name, spec in sorted(deps.items()):
                 out.append(fact("requires", "npm:" + name, {"spec": spec, "section": sect}))
         ws = doc.get("workspaces")
@@ -73,6 +73,6 @@ def read_requirements(path, text, ctx):
             continue
         m = REQ_LINE.match(line)
         if not m:
-            return unparsed(path, "cannot read requirement %r" % line[:60])
+            return unparsed(path, f"cannot read requirement {line[:60]!r}")
         out.append(fact("requires", pypi(m.group(1)), {"spec": m.group(3).strip()}))
     return out

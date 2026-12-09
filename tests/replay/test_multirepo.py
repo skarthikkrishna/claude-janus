@@ -48,7 +48,7 @@ class TwoRepos(Base):
         self.role("planner", {"spec.md": "# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n"})
         self.card("Approve")
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
-        self.role("cartographer", {"style.md": "- strings [src/app.py@%s]\n" % blob[:12]})
+        self.role("cartographer", {"style.md": f"- strings [src/app.py@{blob[:12]}]\n"})
         tasks = [{"id": "t01", "slice": 1, "title": "lib bye", "requirement_ids": ["R1"],
                   "owns": ["src/app.py"], "checks": ["test"]},
                  {"id": "t02", "slice": 2, "title": "app bye", "requirement_ids": ["R2"],
@@ -83,7 +83,7 @@ class TwoRepos(Base):
         b = self.agent("builder")
         b.take()
         b.edit(app_wt / "src" / "app.py", "def greet():\n    return 'bye'\n")
-        pre, _ = b.actor.bash("cd '%s' && echo x >> ../lib/src/app.py" % app_wt)
+        pre, _ = b.actor.bash(f"cd '{app_wt}' && echo x >> ../lib/src/app.py")
         self.assertFalse(pre.denied, pre.stderr)                          # the shell is not parsed
         b.put("status.json", json.dumps({"status": "done", "note": "ok"}))
         self.r.feed(self.b.subagent_stop(*b.ids))
@@ -104,7 +104,7 @@ class ProviderFirst(TwoRepos):
         self.role("planner", {"spec.md": "# Bye\n\nBoth.\n\nR1: lib says bye.\nR2: app says bye.\n"})
         self.card("Approve")
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
-        self.role("cartographer", {"style.md": "- strings [src/app.py@%s]\n" % blob[:12]})
+        self.role("cartographer", {"style.md": f"- strings [src/app.py@{blob[:12]}]\n"})
         tasks = [{"id": "t01", "slice": 1, "title": "lib bye", "requirement_ids": ["R1"],
                   "owns": ["src/app.py"], "checks": ["test"]},
                  {"id": "t02", "slice": 2, "title": "app bye", "requirement_ids": ["R2"],
@@ -150,7 +150,7 @@ class ProviderFirst(TwoRepos):
                 git(self.ws.env_git, self.lib, "commit", "-qm", "squashed")
             target = git(self.ws.env_git, self.lib, "rev-parse", "HEAD").strip()
             git(self.ws.env_git, self.lib, "checkout", "-q", "main")
-        git(self.ws.env_git, self.lib, "push", "-q", "origin", "%s:refs/heads/main" % target)
+        git(self.ws.env_git, self.lib, "push", "-q", "origin", f"{target}:refs/heads/main")
 
     def test_consumer_waits_and_each_merge_kind_confirms_without_a_click(self):
         for how in ("merge", "squash", "rebase"):

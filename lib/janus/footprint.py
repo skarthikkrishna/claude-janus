@@ -53,9 +53,9 @@ def _entry(p, st, exact):
     if stat.S_ISREG(st.st_mode):
         x = "x" if st.st_mode & 0o111 else "f"
         if exact:
-            return "%s:%s" % (x, _hash_file(p))
-        return "%s:%d:%d" % (x, st.st_size, st.st_mtime_ns)
-    return "special:%o" % stat.S_IFMT(st.st_mode)  # never opened
+            return f"{x}:{_hash_file(p)}"
+        return f"{x}:{st.st_size}:{st.st_mtime_ns}"
+    return f"special:{stat.S_IFMT(st.st_mode):o}"  # never opened
 
 
 def tree(top, *, exact=True, deadline=None):
@@ -88,7 +88,7 @@ def tree(top, *, exact=True, deadline=None):
     groups = {}
     for path in sorted(flat):
         key = "/".join(path.split("/")[:2])
-        groups.setdefault(key, []).append("%s\0%s" % (path, flat[path]))
+        groups.setdefault(key, []).append(f"{path}\0{flat[path]}")
     return {k: _digest("\n".join(v).encode("utf-8", "surrogateescape")) for k, v in groups.items()}
 
 
@@ -163,16 +163,16 @@ def violations(before, after, *, branch_pattern, remote_name, default_branch, in
             continue
         if fb.get(p) != fa.get(p):
             kind = "added" if p not in fb else "removed" if p not in fa else "changed"
-            out.append("path %s %s" % (p, kind))
+            out.append(f"path {p} {kind}")
     for key in ("config", "exclude", "fetch_head", "head", "index"):
         if key == "index" and allowed and allow_index:  # only after janus's own commit
             continue
         if before[key] != after[key]:
-            out.append("%s changed" % key)
+            out.append(f"{key} changed")
     if before["hooks"] != after["hooks"]:
         out.append("hooks changed")
     allowed_branch = pattern_regex(branch_pattern)
-    tracking = "refs/remotes/%s/%s" % (remote_name, default_branch)
+    tracking = f"refs/remotes/{remote_name}/{default_branch}"
     rb, ra = before["refs"], after["refs"]
     for ref in sorted(set(rb) | set(ra)):
         if rb.get(ref) == ra.get(ref) or ref == tracking and ref in rb and ref in ra:
@@ -180,10 +180,10 @@ def violations(before, after, *, branch_pattern, remote_name, default_branch, in
         if ref.startswith("refs/heads/") and allowed_branch.match(ref[len("refs/heads/"):]):
             continue
         kind = "created" if ref not in rb else "deleted" if ref not in ra else "moved"
-        out.append("ref %s %s" % (ref, kind))
+        out.append(f"ref {ref} {kind}")
     gone = set(before["worktrees"]) - set(after["worktrees"])
     if gone:
-        out.append("worktree registrations removed: %s" % ", ".join(sorted(gone)))
+        out.append("worktree registrations removed: {}".format(", ".join(sorted(gone))))
     return out
 
 

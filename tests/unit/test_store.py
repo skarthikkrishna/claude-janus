@@ -168,9 +168,9 @@ class HostosTest(Tmp):
         self.addCleanup(f.close)
         fd = f.fileno()
         os.set_inheritable(fd, True)
-        out = self.tmp / ("probe-%s" % force_fallback)
-        code = ("import os\ntry:\n os.fstat(%d); r = 'open'\nexcept OSError:\n r = 'closed'\n"
-                "open(%r, 'w').write(r)" % (fd, str(out)))
+        out = self.tmp / (f"probe-{force_fallback}")
+        code = (f"import os\ntry:\n os.fstat({fd}); r = 'open'\nexcept OSError:\n r = "
+                f"'closed'\nopen({str(out)!r}, 'w').write(r)")
         argv = [sys.executable, "-c", code]
         if force_fallback:
             with mock.patch("os.posix_spawn", side_effect=NotImplementedError("setsid")):

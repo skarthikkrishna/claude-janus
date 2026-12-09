@@ -46,7 +46,7 @@ class Base(unittest.TestCase):
         provision.provision(self.env, self.home, self.L, "app",
                             gitx.rev(self.app.checkout, "refs/remotes/origin/main"))
         # test-only: authorise this role's order directly (stages that do it come later)
-        self.tok = "f1.s1.t01.%s1" % self.letter
+        self.tok = f"f1.s1.t01.{self.letter}1"
         self.L.transact(lambda st: [ledger.event("order_authorised",
                                                  {"token": self.tok, "kind": self.kind})])
         self.r = Replay(self.ws)
@@ -157,7 +157,7 @@ class Cartographer(Base):
         out = self.stop()
         self.assertEqual(out.exit, 2)
         self.assertIn("no [path@blob] citation", out.stderr)
-        self.put("rules.md", "- greet returns a string [src/app.py@%s]\n" % blob)
+        self.put("rules.md", f"- greet returns a string [src/app.py@{blob}]\n")
         out = self.stop(active=True)
         self.assertEqual(out.exit, 0, out.stderr)
         # the one block was used: a second failure would be wrong_output; this one passed

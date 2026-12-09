@@ -93,8 +93,8 @@ class SnapshotTest(Base):
 
     def test_repository_object_store_gains_nothing(self):
         before = objects_listing(self.c)
-        (self.wt / "src" / "new.py").write_text("x = %d\n" % time.time_ns())
-        (self.wt / "README.md").write_text("changed %d\n" % time.time_ns())
+        (self.wt / "src" / "new.py").write_text(f"x = {time.time_ns()}\n")
+        (self.wt / "README.md").write_text(f"changed {time.time_ns()}\n")
         tree = self.snap()
         self.assertEqual(objects_listing(self.c), before)
         self.assertTrue(any(self.objdir.rglob("*")))

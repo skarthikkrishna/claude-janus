@@ -17,7 +17,7 @@ def read_toml(path, text, ctx):
     try:
         doc = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
-        return unparsed(path, "tomllib rejects it: %s" % e)
+        return unparsed(path, f"tomllib rejects it: {e}")
     if path.endswith(".versions.toml"):
         return _catalog(path, doc)
     out = []
@@ -54,13 +54,13 @@ def _catalog(path, doc):
         if isinstance(lib, str):
             parts = lib.split(":")
             if len(parts) < 2:
-                return unparsed(path, "library %s is not group:name[:version]" % alias)
+                return unparsed(path, f"library {alias} is not group:name[:version]")
             g, a = parts[0], parts[1]
         elif isinstance(lib, dict) and isinstance(lib.get("module"), str) and ":" in lib["module"]:
             g, a = lib["module"].split(":", 1)
         elif isinstance(lib, dict) and lib.get("group") and lib.get("name"):
             g, a = lib["group"], lib["name"]
         else:
-            return unparsed(path, "library %s has no module or group and name" % alias)
-        out.append(fact("module", "gradle-catalog:" + alias, "maven:%s:%s" % (g, a), "medium"))
+            return unparsed(path, f"library {alias} has no module or group and name")
+        out.append(fact("module", "gradle-catalog:" + alias, f"maven:{g}:{a}", "medium"))
     return out

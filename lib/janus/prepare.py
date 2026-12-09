@@ -46,10 +46,10 @@ def _registration(ctx, lease, home, sid):
         d["resolved"] = True
     workspace.save_draft(home, draft)
     intake.ensure_register_card(home, sid)
-    found = ", ".join("%s: %s" % (d["id"], d["default_branch"] or "unknown, set base:")
+    found = ", ".join("{}: {}".format(d["id"], d["default_branch"] or "unknown, set base:")
                       for d in draft["detected"]) or "no repositories"
-    return Decision(), "janus: default branches read (%s).\nnext: call AskUserQuestion " \
-                       "(janus shows the register card)\n" % found
+    return Decision(), f"janus: default branches read ({found}).\nnext: call AskUserQuestion " \
+                       "(janus shows the register card)\n"
 
 
 def _answer_time(ts):
@@ -68,7 +68,7 @@ def _release_wait(environ, home, L, st, lease):
     chose_old = (st.get("park_choice") or "").startswith("Use the base fetched")
     if spec is None or not spec.enabled or chose_old:
         L.transact(lambda s: machine.release_fetched(s, used_old=chose_old))
-        return requests.outcome(L, "janus: release of %s taken%s" % (
+        return requests.outcome(L, "janus: release of {} taken{}".format(
             repo_id, " on the older base" if chose_old else " (fetching is off; base as on disk)"))
     res = fetch.wait(home, lease.get("workspace"), [spec], environ=environ)[repo_id]
     v, age = fetch.verdict(res, max_age_s=fetch.settings(home)["max_age_s"],
@@ -77,9 +77,9 @@ def _release_wait(environ, home, L, st, lease):
         L.transact(lambda s: machine.park(s, "fetch_stale", {
             "age": fetch.human_age(age) if age is not None else "an unknown time",
             "repo": repo_id, "text": res.get("err") or "no fetch finished after your answer"}))
-        return requests.outcome(L, "janus: no fetch of %s finished after the release answer" % repo_id)
+        return requests.outcome(L, f"janus: no fetch of {repo_id} finished after the release answer")
     L.transact(lambda s: machine.release_fetched(s, fetched_at=res.get("last_ok")))
-    return requests.outcome(L, "janus: release of %s fetched %s ago" % (repo_id, fetch.human_age(age)))
+    return requests.outcome(L, f"janus: release of {repo_id} fetched {fetch.human_age(age)} ago")
 
 
 def _prepare(environ, home, L, st, lease):
@@ -93,7 +93,7 @@ def _prepare(environ, home, L, st, lease):
         why = str(e)
         L.transact(lambda s: machine.prepared(s, repo=repo_id, ok=False, reason="env_blocked",
                                               detail={"text": why}))
-        return requests.outcome(L, "janus: %s" % e)
+        return requests.outcome(L, f"janus: {e}")
     if provision.in_place(st):
         base = None  # 17.2: the operator's branch HEAD, taken by provision
     elif repo_id not in st.get("bases", {}):
@@ -108,16 +108,16 @@ def _prepare(environ, home, L, st, lease):
                     s, repo=repo_id, ok=False, reason="fetch_stale",
                     detail={"age": fetch.human_age(age) if age is not None else "an unknown time",
                             "text": res.get("err") or ""}))
-                return requests.outcome(L, "janus: no successful fetch of %s within the allowed age" % repo_id)
-            lines.append("base fetched %s ago" % fetch.human_age(age))
+                return requests.outcome(L, f"janus: no successful fetch of {repo_id} within the allowed age")
+            lines.append(f"base fetched {fetch.human_age(age)} ago")
         ref = workspace.base_ref(r)
         base = gitx.rev(checkout, ref)
         if base is None:
             reason = "fetch_stale" if spec is not None and spec.enabled else "env_blocked"
             L.transact(lambda s: machine.prepared(s, repo=repo_id, ok=False, reason=reason,
-                                                  detail={"text": "%s does not resolve" % ref,
+                                                  detail={"text": f"{ref} does not resolve",
                                                           "age": "?"}))
-            return requests.outcome(L, "janus: base %s does not resolve in %s" % (ref, repo_id))
+            return requests.outcome(L, f"janus: base {ref} does not resolve in {repo_id}")
     else:
         base = st["bases"][repo_id]["commit"]
     provision.provision(environ, home, L, repo_id, base, fetched_at=fetched_at)
@@ -135,13 +135,13 @@ def _prepare(environ, home, L, st, lease):
             branch = after.get("in_place_branch")
             intake.record_repo(home, after["slug"], repo_id, mode="in_place", branch=branch,
                                base_commit=b.get("commit"), excluded=[])
-            lines.append("in place in %s on %s at %s" % (checkout, branch,
+            lines.append("in place in {} on {} at {}".format(checkout, branch,
                                                          (b.get("commit") or "")[:12]))
         else:
             intake.record_repo(home, after["slug"], repo_id, mode="worktree",
                                worktree=str(home.worktree(after["slug"], repo_id)), branch=branch,
                                base_commit=b.get("commit"), base_fetched_at=b.get("fetched_at"),
                                excluded=[])
-            lines.append("work tree %s on %s at %s" % (home.worktree(after["slug"], repo_id),
+            lines.append("work tree {} on {} at {}".format(home.worktree(after["slug"], repo_id),
                                                        branch, (b.get("commit") or "")[:12]))
-    return requests.outcome(L, "janus: prepared %s: %s" % (repo_id, "; ".join(lines) or "done"))
+    return requests.outcome(L, "janus: prepared {}: {}".format(repo_id, "; ".join(lines) or "done"))

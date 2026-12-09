@@ -28,14 +28,14 @@ class ProvisionError(Exception):
 def branch_for(home, repo, slug):
     r = workspace.repo(home, repo)
     if r is None:
-        raise ProvisionError("repo %s is not registered" % repo)
+        raise ProvisionError(f"repo {repo} is not registered")
     return workspace.branch_name(r, slug), r
 
 
 def checkout_of(home, repo):
     p = workspace.repo_paths(home).get(repo)
     if not p or not gitx.is_checkout(p):
-        raise ProvisionError("repo %s has no checkout on this machine" % repo)
+        raise ProvisionError(f"repo {repo} has no checkout on this machine")
     return p
 
 
@@ -71,7 +71,7 @@ def in_place_eligible(home, repo):
     listed = gitx.run(["worktree", "list", "--porcelain"], checkout).split("\n\n")
     for block in listed:
         if block.startswith("worktree " + wt_root) and ("branch refs/heads/" + branch) in block:
-            return None, "a janus worktree has %s checked out" % branch
+            return None, f"a janus worktree has {branch} checked out"
     if gitx.run(["status", "--porcelain"], checkout).strip():
         return None, "uncommitted"
     if not gitx.rev(checkout, workspace.base_ref(r)):
@@ -83,7 +83,7 @@ def in_place_eligible(home, repo):
         if rec.get("mode") == "in_place" and not doc.get("closed"):
             st = machine.feature_ledger(home, f.parent.name).view().state
             if st["stage"] not in machine.TERMINAL:
-                return None, "feature %s is already in place there" % f.parent.name
+                return None, f"feature {f.parent.name} is already in place there"
     return branch, None
 
 
@@ -109,8 +109,8 @@ def hooks_path_ok(checkout, wt):
     resolved = hp if os.path.isabs(hp) else os.path.join(wt, hp)
     if os.path.isdir(resolved):
         return True, None
-    return False, "core.hooksPath %s does not exist in the work tree; the recipe must " \
-                  "recreate it" % hp
+    return False, f"core.hooksPath {hp} does not exist in the work tree; the recipe must " \
+                  "recreate it"
 
 
 def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
@@ -130,11 +130,11 @@ def provision(environ, home, L, repo, base_commit, *, fetched_at=None):
                                                              "fetched_at": fetched_at}))
         if gitx.is_work_tree(wt):
             if gitx.head_branch(wt) != branch:
-                raise ProvisionError("work tree %s is not on %s" % (wt, branch))
+                raise ProvisionError(f"work tree {wt} is not on {branch}")
         else:
             if gitx.rev(checkout, "refs/heads/" + branch):
-                raise ProvisionError("branch %s already exists in %s; pick another slug or "
-                                     "remove it" % (branch, repo))
+                raise ProvisionError(f"branch {branch} already exists in {repo}; pick another slug or "
+                                     "remove it")
             gitx.worktree_add(checkout, wt, branch, base_commit)
         rec = checks.approved(home, repo)
         _copy_files(checkout, wt, rec.get("copy", []))
@@ -169,9 +169,9 @@ def move_to_worktree(environ, home, L, st, tree):
     branch, _ = branch_for(home, repo, slug)
     wt = home.worktree(slug, repo)
     if gitx.is_work_tree(wt):
-        raise ProvisionError("work tree %s already exists" % wt)
+        raise ProvisionError(f"work tree {wt} already exists")
     if gitx.rev(checkout, "refs/heads/" + branch):
-        raise ProvisionError("branch %s already exists in %s" % (branch, repo))
+        raise ProvisionError(f"branch {branch} already exists in {repo}")
     gitx.worktree_add(checkout, wt, branch, base)
     rec = checks.approved(home, repo)
     _copy_files(checkout, wt, rec.get("copy", []))
@@ -190,7 +190,7 @@ def _prove(environ, home, L, repo, cid, where, tree, phase, name):
     """Run one check of the recipe; a failure is a ProvisionError carrying its excerpt."""
     ev = checks.run_recorded(L, home, repo, cid, where, tree=tree, environ=environ, phase=phase)
     if ev["exit"] != 0 or ev["timed_out"]:
-        raise ProvisionError("%s failed in %s:\n%s" % (cid, name, checks.excerpt(ev)))
+        raise ProvisionError(f"{cid} failed in {name}:\n{checks.excerpt(ev)}")
 
 
 def _blocked(L, repo, text):
@@ -210,7 +210,7 @@ def _provision_in_place(environ, home, L, repo, st):
         checkout = checkout_of(home, repo)
         branch = gitx.head_branch(checkout)
         if branch is None or branch != st.get("in_place_branch"):
-            raise ProvisionError("the checkout is on %s, not %s" % (branch, st.get("in_place_branch")))
+            raise ProvisionError("the checkout is on {}, not {}".format(branch, st.get("in_place_branch")))
         head = gitx.rev(checkout, "HEAD")
         if repo not in st.get("bases", {}):
             L.transact(lambda s: ledger.event("base_taken", {"repo": repo, "mode": "in_place",

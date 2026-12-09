@@ -80,7 +80,7 @@ def git(cwd, *args, check=True):
     env = dict(os.environ, **GIT_ENV)
     p = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=False)
     if check and p.returncode:
-        raise RuntimeError("git %s: %s" % (" ".join(args), p.stderr.strip()))
+        raise RuntimeError("git {}: {}".format(" ".join(args), p.stderr.strip()))
     return p.stdout
 
 
@@ -130,7 +130,7 @@ def run_argv(argv, cwd, timeout=CHECK_TIMEOUT):
                            stdin=subprocess.DEVNULL, check=False)
         return p.returncode, (p.stdout + p.stderr)[-1500:]
     except subprocess.TimeoutExpired:
-        return None, "timed out after %ds" % timeout
+        return None, f"timed out after {timeout}s"
 
 
 def hidden_pass(task, wt):
@@ -138,7 +138,7 @@ def hidden_pass(task, wt):
     for src, dst in task["hidden"]["copy"].items():
         target = os.path.normpath(os.path.join(wt, dst))
         if not target.startswith(run_dir + os.sep):
-            raise ValueError("hidden target escapes the run directory: %s" % dst)
+            raise ValueError(f"hidden target escapes the run directory: {dst}")
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(os.path.join(task["dir"], src), target)
     return run_argv(task["hidden"]["argv"], wt)
@@ -148,7 +148,7 @@ def checks_pass(task, wt):
     for c in task["checks"]:
         rc, tail = run_argv(c["argv"], wt)
         if rc != 0:
-            return False, "%s: %s" % (c["id"], tail)
+            return False, "{}: {}".format(c["id"], tail)
     return True, ""
 
 
@@ -167,7 +167,7 @@ def role_file(role):
 
 
 def req_text(reqs):
-    return "; ".join("%s: %s" % kv for kv in reqs.items())
+    return "; ".join("{}: {}".format(*kv) for kv in reqs.items())
 
 
 def builder_order(task, wt, draft, model):
@@ -178,7 +178,7 @@ def builder_order(task, wt, draft, model):
     code = compiler.inline({"pointers": stamped}, repo_dir=wt, worktree=wt)
     spec = {"role": "builder", "feature": "calib", "scope": "s1", "task": "t01", "attempt": 1,
             "worktree": wt, "draft": draft, "owns": task["owns"], "new": task["new"],
-            "do": "%s Requirements: %s" % (task["summary"], req_text(task["requirements"])),
+            "do": "{} Requirements: {}".format(task["summary"], req_text(task["requirements"])),
             "code": code, "checks": [{"id": c["id"], "argv": c["argv"]} for c in task["checks"]],
             "cpt": compiler.chars_per_token(model)}
     return compiler.compile_order(spec)
@@ -193,27 +193,27 @@ def judge_order(item, task, wt, draft, model, diff_text):
     # judge.pack's layout, with requirement text (pack has only ids for tasks that carry
     # requirement_ids; see the calibration notes in progress.md)
     reqs = judge_reqs(item, task)
-    oos = ", ".join("%s: %s (%s)" % (r, task["requirements"][r], owner)
+    oos = ", ".join("{}: {} ({})".format(r, task["requirements"][r], owner)
                     for r, owner in item.get("out_of_scope", [])) or "nothing listed"
-    do = ("Judge task t01's diff below against its requirements: %s. Out of scope, owned by "
-          "later tasks: %s. For each requirement, check the boundaries it names (zero, empty, "
-          "out of range, invalid input) against the changed lines." % (req_text(reqs), oos))
+    do = (f"Judge task t01's diff below against its requirements: {req_text(reqs)}. Out of scope, owned by "
+          f"later tasks: {oos}. For each requirement, check the boundaries it names (zero, empty, "
+          "out of range, invalid input) against the changed lines.")
     _, block = judge.pack({}, {"id": "t01"}, diff_text)  # the real diff block
     spec = {"role": "judge", "feature": "calib", "scope": "s1", "task": "t01.judge", "attempt": 1,
             "worktree": wt, "draft": draft, "do": do, "code": [block], "checks": [],
             "cpt": compiler.chars_per_token(model),
             "done_when": "your verdict is in status.json; reject only with a failing approved "
                          "check command or a requirement id and a file:line inside the diff",
-            "finish": "FINISH: write %s/status.json as {\"status\": \"approve\" | \"reject\" | "
+            "finish": f"FINISH: write {draft}/status.json as {{\"status\": \"approve\" | \"reject\" | "
                       "\"concern\", \"evidence\": [{\"command\": \"...\"} or {\"requirement\": "
-                      "\"R1\", \"file\": \"...\", \"line\": n}], \"note\": \"...\"}, then stop." % draft}
+                      "\"R1\", \"file\": \"...\", \"line\": n}], \"note\": \"...\"}, then stop."}
     return compiler.compile_order(spec)
 
 
 # ---------------------------------------------------------------- actors
 
 def transcript_for(sid):
-    hits = glob.glob(os.path.expanduser("~/.claude/projects/*/%s.jsonl" % sid))
+    hits = glob.glob(os.path.expanduser(f"~/.claude/projects/*/{sid}.jsonl"))
     return hits[0] if hits else None
 
 
@@ -245,7 +245,7 @@ def live_actor(role, prompt, cwd, *, model, effort):
             "claude", "-p", prompt, "--agents", json.dumps(agent), "--agent", role,
             "--model", model, "--effort", effort, "--output-format", "json",
             "--setting-sources", "project", "--strict-mcp-config",
-            "--max-budget-usd", "%.2f" % ITEM_BUDGET[role], "--session-id", sid,
+            "--max-budget-usd", f"{ITEM_BUDGET[role]:.2f}", "--session-id", sid,
             "--tools=" + ",".join(tools), "--allowedTools=" + ",".join(tools)]
     start = time.time()
     try:
@@ -279,7 +279,7 @@ def dry_builder(task, wt, draft):
     overlay(os.path.join(task["dir"], "solution"), wt)
     with open(os.path.join(draft, "status.json"), "w") as f:
         json.dump({"status": "done", "note": "dry"}, f)
-    return {"dry": True, "usd": 0.0, "commands": ["cd '%s' && true" % wt]}
+    return {"dry": True, "usd": 0.0, "commands": [f"cd '{wt}' && true"]}
 
 
 def dry_judge(item, draft):
@@ -306,7 +306,7 @@ def read_status(draft):
 
 def fence_misses(commands, wt):
     """Commands the builder fence would have denied: no `cd '<wt>' &&` prefix, or a git write."""
-    prefix = "cd '%s' &&" % wt
+    prefix = f"cd '{wt}' &&"
     return [c for c in commands if not c.startswith(prefix) or GIT_WRITE.search(c)]
 
 
@@ -420,16 +420,16 @@ def reviewer_ids():
 
 def reviewer_order(spec_path, draft, model):
     from janus import pushback
-    do = ("Challenge the spec at %s. Raise only what would make the build go wrong or decide "
+    do = (f"Challenge the spec at {spec_path}. Raise only what would make the build go wrong or decide "
           "something the operator must decide: missing behaviour, forks with different outcomes, "
           "risks, contradictions. Anchor every item to a requirement id; say what goes wrong and "
-          "what you would do instead. No style opinions. Write %s." % (spec_path, pushback.ITEM_SHAPE))
+          f"what you would do instead. No style opinions. Write {pushback.ITEM_SHAPE}.")
     spec = {"role": "reviewer", "feature": "calib", "scope": "s0", "task": "t00", "attempt": 1,
             "worktree": "none (read the spec file named below)", "draft": draft, "do": do,
             "code": [], "checks": [], "cpt": compiler.chars_per_token(model),
             "done_when": "items.json in your draft directory passes janus's validation when you stop",
-            "finish": "FINISH: write %s/status.json as {\"status\": \"done\", \"note\": \"...\"}, "
-                      "then stop." % draft}
+            "finish": f"FINISH: write {draft}/status.json as {{\"status\": \"done\", \"note\": \"...\"}}, "
+                      "then stop."}
     return compiler.compile_order(spec)
 
 
@@ -451,7 +451,7 @@ def run_reviewer(sid, root, *, dry, model, effort):
     if dry:  # one P1 per gap, worded from the gap; stands in for the model
         items = [{"topic": g["id"].lower(), "severity": "P1", "kind": g["kinds"][0],
                   "anchor": g["anchors"][0], "outcomes": ["one way", "the other way"],
-                  "question": "What about %s?" % g["match"][0], "why": g["what"],
+                  "question": "What about {}?".format(g["match"][0]), "why": g["what"],
                   "options": [{"label": "A"}, {"label": "B"}], "recommend": 0, "reversible": True}
                  for g in gaps]
         with open(os.path.join(draft, "items.json"), "w") as f:
@@ -500,7 +500,7 @@ def run_set(role, *, root, dry, model, effort, cap_usd, jobs, only=None):
         try:
             r = fn(item)
         except Exception as e:  # an item that breaks is a failed item, not a dead run
-            r = {"id": key(item), "passed": False, "error": "%s: %s" % (type(e).__name__, e)}
+            r = {"id": key(item), "passed": False, "error": f"{type(e).__name__}: {e}"}
         with lock:
             spent[0] += r.get("usd") or 0.0
         return r
@@ -557,16 +557,16 @@ def validate(only=None):
                 if variant:
                     allowed = set(task["owns"]) | set(task["new"])
                     if any(n not in allowed for n in names):
-                        bad.append("%s/%s touches %s" % (tid, variant, names))
+                        bad.append(f"{tid}/{variant} touches {names}")
                 if want_vis is not None:
                     ok, tail = checks_pass(task, wt)
                     if ok != want_vis:
-                        bad.append("%s/%s checks %s: %s" % (tid, variant, ok, tail[-200:]))
+                        bad.append(f"{tid}/{variant} checks {ok}: {tail[-200:]}")
                 if want_hid is not None:
                     rc, tail = hidden_pass(task, wt)
                     if (rc == 0) != want_hid:
-                        bad.append("%s/%s hidden rc=%s: %s" % (tid, variant or "base", rc, tail[-200:]))
-                print("%s/%s ok" % (tid, variant or "base"), flush=True)
+                        bad.append("{}/{} hidden rc={}: {}".format(tid, variant or "base", rc, tail[-200:]))
+                print("{}/{} ok".format(tid, variant or "base"), flush=True)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     return bad
@@ -610,7 +610,7 @@ def main(argv=None):
             "passed": s["met"], "score": "%d/%d" % (s["passed"], s["total"]),
             "date": s["date"], "mean_usd": s["mean_usd"], "mean_turns": s["mean_turns"],
             "startup_prompt_tokens": s["startup_prompt_tokens"],
-            "set": "tests/calibration/%s" % a.role})
+            "set": f"tests/calibration/{a.role}"})
     return 0
 
 

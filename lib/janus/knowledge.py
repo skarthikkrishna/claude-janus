@@ -20,7 +20,7 @@ MAX_LINES = 40
 
 
 def card_path(home, repo, kind):
-    return home.knowledge(repo) / ("%s.md" % kind)
+    return home.knowledge(repo) / (f"{kind}.md")
 
 
 def has_cartographer_cards(home, repo):
@@ -33,25 +33,25 @@ def derive(home, repo, checkout, commit):
     cmds, tests = [], []
 
     def cite(p):
-        return "[%s@%s]" % (p, t[p][:12])
+        return f"[{p}@{t[p][:12]}]"
     if "package.json" in t:
         try:
             doc = json.loads(gitx.run(["cat-file", "blob", t["package.json"]], checkout))
         except (ValueError, gitx.GitError):
             doc = {}
         for name, script in sorted((doc.get("scripts") or {}).items())[:20]:
-            cmds.append("- `npm run %s` runs `%s` %s" % (name, str(script)[:120], cite("package.json")))
+            cmds.append("- `npm run {}` runs `{}` {}".format(name, str(script)[:120], cite("package.json")))
     if "pom.xml" in t:
-        cmds.append("- Maven build: `mvn -q -B verify` %s" % cite("pom.xml"))
+        cmds.append("- Maven build: `mvn -q -B verify` {}".format(cite("pom.xml")))
     for s in ("settings.gradle", "settings.gradle.kts"):
         if s in t:
-            cmds.append("- Gradle build: `gradle -q check` %s" % cite(s))
+            cmds.append(f"- Gradle build: `gradle -q check` {cite(s)}")
     if "pyproject.toml" in t:
-        cmds.append("- Python tests: `python3 -m pytest` (or the repo's approved check) %s"
-                    % cite("pyproject.toml"))
+        cmds.append("- Python tests: `python3 -m pytest` (or the repo's approved check) {}".format(
+                cite("pyproject.toml")))
     for root in workspace.test_roots(sorted(t)):
         first = next(p for p in sorted(t) if p.startswith(root))
-        tests.append("- tests live under `%s` %s" % (root, cite(first)))
+        tests.append(f"- tests live under `{root}` {cite(first)}")
     written = {}
     for kind, lines in (("commands", cmds), ("tests", tests)):
         if lines:
@@ -89,7 +89,7 @@ def rules_for_order(home, repo, checkout, commit):
     out = []
     for c in cards(home, repo, checkout, commit):
         if c["stale"]:
-            out.append(dict(c, path="%s.md %s" % (c["kind"], c["path"])))
+            out.append(dict(c, path="{}.md {}".format(c["kind"], c["path"])))
         else:
             out.append(c)
     return out

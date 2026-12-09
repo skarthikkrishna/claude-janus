@@ -44,7 +44,7 @@ class Base(unittest.TestCase):
     def prompt(self, text, row=None):
         p = self.b.user_prompt(text)
         if row is not None:  # a transcript row present at hook time
-            tp = self.ws.base / ("%s.jsonl" % self.b.session_id)
+            tp = self.ws.base / (f"{self.b.session_id}.jsonl")
             tp.write_text(json.dumps(row) + "\n")
             p["transcript_path"] = str(tp)
         return self.r.feed(p)

@@ -67,7 +67,7 @@ class Base(unittest.TestCase):
 
     def answer(self, option):
         self.n += 1
-        tid = "tu%d" % self.n
+        tid = f"tu{self.n}"
         st = self.st()
         self.assertIn(option, st["cards"]["park"]["labels"])
         machine_answer(self.L, tid, option)
@@ -278,7 +278,7 @@ class HandEditAndArtifacts(Base):
 
     def answer_gate(self, gate, option):
         self.n += 1
-        tid = "tu%d" % self.n
+        tid = f"tu{self.n}"
         machine_answer(self.L, tid, option, gate=gate)
         from janus import cards
         (cards.hook(gate, "after_answer") or (lambda *a: None))(self.env, self.home, None,
@@ -344,7 +344,7 @@ class Budget(Base):
         from janus import meter
         mp = self.home.meter_month(meter.month_of())
         mp.parent.mkdir(parents=True, exist_ok=True)
-        store.append_jsonl(mp, {"id": "x%s" % usd, "usd": usd})
+        store.append_jsonl(mp, {"id": f"x{usd}", "usd": usd})
 
     def order(self):
         pre, _ = FakeActor(self.r, self.b, agent=BUILDER).bash("janus order " + self.st()["authorised"])

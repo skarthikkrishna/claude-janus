@@ -90,7 +90,7 @@ class ReviewerScorer(unittest.TestCase):
             if not os.path.isdir(os.path.join(rdir, spec)):
                 continue
             gaps = json.load(open(os.path.join(rdir, spec, "gaps.json")))["gaps"]
-            items = [{"anchor": "R%d" % r, "kind": k, "severity": sev, "question": "Is this right?"}
+            items = [{"anchor": f"R{r}", "kind": k, "severity": sev, "question": "Is this right?"}
                      for r in range(1, 8) for k in ("gap", "risk", "contradiction", "fork")
                      for sev in ("P1", "P2")]
             found, unseeded = harness.score_reviewer(items, gaps)

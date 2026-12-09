@@ -38,7 +38,7 @@ def argv(remote, default):
     return ["-c", "gc.auto=0", "-c", "maintenance.auto=false",
             "fetch", "--no-tags", "--no-prune", "--no-recurse-submodules",
             "--no-write-fetch-head", "--refmap=", remote,
-            "+refs/heads/%s:refs/remotes/%s/%s" % (default, remote, default)]
+            f"+refs/heads/{default}:refs/remotes/{remote}/{default}"]
 
 
 def settings(home):
@@ -82,7 +82,7 @@ def run_fetch(home, spec, requested_at, *, timeout_s=None, now=time.time):
             prev = read_result(home, spec.id)
             if prev.get("started") is not None and prev["started"] >= requested_at:
                 return None  # served by a fetch that started after this request
-            ref = "refs/remotes/%s/%s" % (spec.remote, spec.default_branch)
+            ref = f"refs/remotes/{spec.remote}/{spec.default_branch}"
             doc = dict(prev, started=now(), finished=None, exit=None, err=None, pid=os.getpid(),
                        old=gitx.rev(spec.path, ref), runs=prev.get("runs", 0) + 1)
             doc["new"] = doc["old"]
@@ -93,7 +93,7 @@ def run_fetch(home, spec, requested_at, *, timeout_s=None, now=time.time):
                          ssh_command_set=ssh_set)
                 doc["exit"] = 0
             except gitx.GitTimeout:
-                doc.update(exit=124, err="timed out after %ss" % timeout_s)
+                doc.update(exit=124, err=f"timed out after {timeout_s}s")
             except gitx.GitError as e:
                 first = (e.stderr.strip().splitlines() or ["git failed"])[0]
                 doc.update(exit=e.exit if e.exit is not None else 1, err=first[:300])
@@ -171,8 +171,8 @@ def start(home, workspace, spec, *, force=False, now=None, environ=None):
         if running(home, spec.id) or in_flight or \
                 (not force and now - last < cfg["min_interval_s"]):
             return None
-        store.write_text(req, "%.6f\n" % now, durable=False)  # only start() writes this file
-    gitx.detach_janus("fetch", [workspace, spec.id, "%.6f" % now], environ=environ)
+        store.write_text(req, f"{now:.6f}\n", durable=False)  # only start() writes this file
+    gitx.detach_janus("fetch", [workspace, spec.id, f"{now:.6f}"], environ=environ)
     return now
 
 
@@ -224,8 +224,8 @@ def human_age(seconds):
         return "never"
     for unit, n in (("d", 86400), ("h", 3600), ("m", 60)):
         if seconds >= n:
-            return "%d%s" % (seconds // n, unit)
-    return "%ds" % seconds
+            return f"{seconds // n}{unit}"
+    return f"{seconds}s"
 
 
 def main(argv_=None):

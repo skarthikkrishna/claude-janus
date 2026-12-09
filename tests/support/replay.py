@@ -42,7 +42,7 @@ def git(env, cwd, *args, check=True):
     r = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True,
                        timeout=60, stdin=subprocess.DEVNULL, check=False)
     if check and r.returncode:
-        raise RuntimeError("git %s: %s" % (" ".join(args), r.stderr.strip()))
+        raise RuntimeError("git {}: {}".format(" ".join(args), r.stderr.strip()))
     return r.stdout
 
 
@@ -146,7 +146,7 @@ class Workspace:
         git(self.env_git, self.base, "init", "-q", "--bare", "-b", "main", str(remote))
         git(self.env_git, checkout, "init", "-q", "-b", "main")
         for rel, text in (files or {
-            "README.md": "# %s\n" % name,
+            "README.md": f"# {name}\n",
             "src/app.py": "def greet():\n    return 'hi'\n",
             "tests/test_app.py": "from src.app import greet\n\ndef test_greet():\n"
                                  "    assert greet() == 'hi'\n",
@@ -185,7 +185,7 @@ class Workspace:
         after = self.inventory() if after is None else after
         out = []
         for name, r in self.repos.items():
-            out += ["%s: %s" % (name, v) for v in footprint_violations(before[name], after[name], r)]
+            out += [f"{name}: {v}" for v in footprint_violations(before[name], after[name], r)]
         return out
 
 
@@ -225,21 +225,21 @@ def shape_diff(ref, got, where="$"):
     out = []
     if where in MAP_PATHS:
         if not isinstance(got, dict):
-            return ["%s: must be an object keyed by question text" % where]
+            return [f"{where}: must be an object keyed by question text"]
         return []
     if _type(ref) != _type(got):
         if {_type(ref), _type(got)} != {"int", "float"}:
-            return ["%s: type %s, fixture has %s" % (where, _type(got), _type(ref))]
+            return [f"{where}: type {_type(got)}, fixture has {_type(ref)}"]
         return []
     if isinstance(ref, dict):
         for k in sorted(set(ref) - set(got)):
-            if "%s.%s" % (where, k) not in OPTIONAL_KEYS:
-                out.append("%s.%s: missing" % (where, k))
+            if f"{where}.{k}" not in OPTIONAL_KEYS:
+                out.append(f"{where}.{k}: missing")
         for k in sorted(set(got) - set(ref)):
-            if "%s.%s" % (where, k) not in OPTIONAL_KEYS:
-                out.append("%s.%s: not in fixture" % (where, k))
+            if f"{where}.{k}" not in OPTIONAL_KEYS:
+                out.append(f"{where}.{k}: not in fixture")
         for k in sorted(set(ref) & set(got)):
-            out += shape_diff(ref[k], got[k], "%s.%s" % (where, k))
+            out += shape_diff(ref[k], got[k], f"{where}.{k}")
     elif isinstance(ref, list) and ref and got:
         out += shape_diff(ref[0], got[0], where + "[0]")
     return out
@@ -265,7 +265,7 @@ def reference_for(payload, payloads=None):
             ref.update({k: agents[0].data[k] for k in ("agent_id", "agent_type")})
             return ref
     if not cands:
-        raise LookupError("no fixture for %s agent=%s tool=%s" % (ev, agent, tool))
+        raise LookupError(f"no fixture for {ev} agent={agent} tool={tool}")
     return cands[0].data
 
 
@@ -298,7 +298,7 @@ class PayloadBuilder:
 
     def _base(self, event, *, prompt=True, mode=True, effort=True, agent=None):
         d = {"session_id": self.session_id,
-             "transcript_path": "/home/USER/.claude/projects/PROJECT/%s.jsonl" % self.session_id,
+             "transcript_path": f"/home/USER/.claude/projects/PROJECT/{self.session_id}.jsonl",
              "cwd": self.cwd}
         if prompt:
             d["prompt_id"] = self.prompt_id
@@ -313,7 +313,7 @@ class PayloadBuilder:
 
     def tool_use_id(self):
         self._n += 1
-        return "toolu_replay%014d" % self._n
+        return f"toolu_replay{self._n:014d}"
 
     def session_start(self, source="startup"):
         return dict(self._base("SessionStart", prompt=False, mode=False, effort=False), source=source)
@@ -340,8 +340,7 @@ class PayloadBuilder:
     def subagent_stop(self, agent_id, agent_type, *, last_message="", stop_hook_active=False):
         d = self._base("SubagentStop", agent=(agent_id, agent_type))
         d.update(stop_hook_active=stop_hook_active,
-                 agent_transcript_path="/home/USER/.claude/projects/PROJECT/%s/subagents/agent-%s.jsonl"
-                 % (self.session_id, agent_id),
+                 agent_transcript_path=f"/home/USER/.claude/projects/PROJECT/{self.session_id}/subagents/agent-{agent_id}.jsonl",
                  last_assistant_message=last_message,
                  background_tasks=[{"id": agent_id, "type": "subagent", "status": "running",
                                     "description": "replay", "agent_type": agent_type}],
@@ -395,7 +394,7 @@ class Replay:
         if self.check:
             drift = conformance(payload)
             if drift:
-                raise AssertionError("built payload drifted from fixtures: %s" % drift)
+                raise AssertionError(f"built payload drifted from fixtures: {drift}")
         r = subprocess.run(["sh", str(SHIM), payload["hook_event_name"]], input=json.dumps(payload),
                            env=self.env, capture_output=True, text=True, timeout=400,
                            cwd=payload.get("cwd") if os.path.isdir(payload.get("cwd", "")) else None, check=False)
@@ -480,4 +479,4 @@ class FakeActor:
         return self.write(self.replay.ws.repos[repo].checkout / rel, content)
 
     def commit_in(self, path, message="wip"):
-        return self.bash("cd '%s' && git add -A && git commit -q -m '%s'" % (path, message))
+        return self.bash(f"cd '{path}' && git add -A && git commit -q -m '{message}'")

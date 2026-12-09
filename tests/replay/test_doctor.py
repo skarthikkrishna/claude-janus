@@ -190,7 +190,7 @@ class FootprintTest(Base):
         deep = self.app.checkout / "build" / "pkg" / "lib"
         deep.mkdir(parents=True)
         for i in range(50):
-            (deep / ("m%d.js" % i)).write_text("x\n")
+            (deep / (f"m{i}.js")).write_text("x\n")
         inv = footprint.inventory(self.app.checkout, exact=False)
         self.assertIn("build/pkg", inv["files"])  # one digest per group, not per file
         self.assertEqual([k for k in inv["files"] if k.startswith("build/pkg")], ["build/pkg"])

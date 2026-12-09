@@ -96,7 +96,7 @@ def challenge_card(home, st, decision=None):
     if not decision:  # a builder's question is not a round of the spec's challenge
         rounds["rounds"][scope] = {it["anchor"]: texts.get(it["anchor"]) for it in items}
         store.write_json(fdir / "rounds.json", "rounds", rounds)
-    store.write_json(fdir / ("challenge-%s.json" % (decision or scope)), "challenge", record)
+    store.write_json(fdir / (f"challenge-{decision or scope}.json"), "challenge", record)
     return card, record
 
 

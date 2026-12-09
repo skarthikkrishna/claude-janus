@@ -28,7 +28,7 @@ class GitError(Exception):
     def __init__(self, argv, exit_code, stderr):
         self.argv, self.exit, self.stderr = argv, exit_code, stderr
         first = (stderr.strip().splitlines() or [""])[0]
-        super().__init__("git %s: exit %s: %s" % (" ".join(argv[1:4]), exit_code, first))
+        super().__init__("git {}: exit {}: {}".format(" ".join(argv[1:4]), exit_code, first))
 
 
 class GitTimeout(GitError):
@@ -60,7 +60,7 @@ def run(args, cwd, *, timeout=DEFAULT_TIMEOUT, extra_env=None, check=True, grace
                timeout, grace)
     err = r.stderr.decode("utf-8", "replace")
     if r.timed_out:
-        raise GitTimeout(argv, r.exit, "timed out after %ss" % timeout)
+        raise GitTimeout(argv, r.exit, f"timed out after {timeout}s")
     if check and r.exit != 0:
         raise GitError(argv, r.exit, err)
     return r.stdout.decode("utf-8", "surrogateescape")
@@ -119,7 +119,7 @@ def rev(cwd, name):
 
 def blob_at(cwd, commit, path):
     """The object name at `commit:path` (a blob, or a tree for a directory), or None."""
-    out = run(["rev-parse", "--verify", "--quiet", "%s:%s" % (commit, path)], cwd,
+    out = run(["rev-parse", "--verify", "--quiet", f"{commit}:{path}"], cwd,
               check=False).strip()
     return out or None
 
@@ -206,14 +206,14 @@ def diff_text(worktree, objdir, index, old, new, *, context=3):
     """Unified diff between two trees (janus's own object directory)."""
     env = _object_env(worktree, objdir, index)
     return run(["-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff",
-                "--src-prefix=a/", "--dst-prefix=b/", "-U%d" % context, old, new], worktree,
+                "--src-prefix=a/", "--dst-prefix=b/", f"-U{context}", old, new], worktree,
                extra_env=env)
 
 
 def blob_in_tree(worktree, objdir, index, tree, path):
     """The blob at `tree:path` from janus's own object directory, or None."""
     env = _object_env(worktree, objdir, index)
-    out = run(["rev-parse", "--verify", "--quiet", "%s:%s" % (tree, path)], worktree,
+    out = run(["rev-parse", "--verify", "--quiet", f"{tree}:{path}"], worktree,
               extra_env=env, check=False).strip()
     return out or None
 
@@ -356,8 +356,8 @@ def worktree_remove(checkout, path, *, force=False):
 def ref_digest(cwd, branches, remotes):
     """The feature's own branch refs, the remote-tracking refs named after them,
     and the config keys branch.<b>.* and remote.*. Others' refs are not read."""
-    names = ["refs/heads/%s" % b for b in branches] + \
-        ["refs/remotes/%s/%s" % (r, b) for r in remotes for b in branches]
+    names = [f"refs/heads/{b}" for b in branches] + \
+        [f"refs/remotes/{r}/{b}" for r in remotes for b in branches]
     refs = dict.fromkeys(names)
     if names:
         out = run(["for-each-ref", "--format=%(refname) %(objectname)"] + names, cwd)
@@ -365,11 +365,11 @@ def ref_digest(cwd, branches, remotes):
             name, obj = line.split(" ", 1)
             if name in refs:
                 refs[name] = obj
-    keys = ["^remote\\."] + ["^branch\\.%s\\." % _re_escape(b) for b in branches]
-    cfg = run(["config", "--local", "--get-regexp", "|".join("(%s)" % k for k in keys)], cwd,
+    keys = ["^remote\\."] + [f"^branch\\.{_re_escape(b)}\\." for b in branches]
+    cfg = run(["config", "--local", "--get-regexp", "|".join(f"({k})" for k in keys)], cwd,
               check=False)
     return {"refs": refs, "config": hashlib.sha256(cfg.encode("utf-8", "surrogateescape")).hexdigest(),
-            "upstream": {b: config_get(cwd, "branch.%s.remote" % b) for b in branches}}
+            "upstream": {b: config_get(cwd, f"branch.{b}.remote") for b in branches}}
 
 
 def _re_escape(s):

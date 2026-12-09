@@ -21,7 +21,7 @@ CONFIRM_LABELS = ("Yes, do it", "No")
 ID = r"[A-Za-z0-9_.-]{1,40}"
 GRAMMAR = [
     ("status", re.compile(r"status")),
-    ("why", re.compile(r"why (%s)" % ID)),
+    ("why", re.compile(rf"why ({ID})")),
     ("stop", re.compile(r"stop")),
     ("go", re.compile(r"go")),
     # short enough that the confirm card shows all of it (900 characters a question)
@@ -72,16 +72,16 @@ def handle(environ, lease, payload):
         try:
             L.transact(lambda s: machine.stop_grant(s))
         except machine.Refused as e:
-            return show("janus: stop: %s" % e)
+            return show(f"janus: stop: {e}")
         except Exception as e:  # noqa: BLE001 - fail-safe: say plainly that nothing was parked
-            return show("janus: stop was NOT applied (%s); type stop again." % type(e).__name__)
+            return show(f"janus: stop was NOT applied ({type(e).__name__}); type stop again.")
         return show("janus: stopped; the feature is parked (operator_stop). Resume it on its card.")
     if verb == "approve":
         return show("janus: typed approve is off: only an answer on a card approves.")
     if verb == "go" and (st.get("grant") or {}).get("kind") != "stepwise":
         return show("janus: go: no stepwise grant is running.")
     if prompt.startswith("<"):  # a platform-wrapped prompt raises nothing
-        return show("janus: ignored a %s from a platform message." % verb)
+        return show(f"janus: ignored a {verb} from a platform message.")
     return show(raise_confirm(L, verb, arg))
 
 
@@ -105,8 +105,8 @@ def raise_confirm(L, verb, arg):
                                                 labels=CONFIRM_LABELS,
                                                 detail={"verb": verb, "arg": arg, "text": text}))
     except machine.Refused as e:
-        return "janus: %s: %s" % (verb, e)
-    return "janus: %s needs your confirmation on a card; the session will show it." % verb
+        return f"janus: {verb}: {e}"
+    return f"janus: {verb} needs your confirmation on a card; the session will show it."
 
 
 def on_confirm(environ, home, lease, option, answers, sid, rec):
@@ -133,8 +133,8 @@ def on_confirm(environ, home, lease, option, answers, sid, rec):
         elif verb == "refresh":
             L.transact(lambda s: machine.request_knowledge_refresh(s))
     except machine.Refused as e:
-        return "%s refused: %s" % (verb, e)
-    return "%s done" % verb
+        return f"{verb} refused: {e}"
+    return f"{verb} done"
 
 
 def consumers_of(home, st, topic):
@@ -150,13 +150,13 @@ def leave_request(environ, lease, sid):
                                 {"verb": "leave", "arg": None, "text": CONFIRM_TEXT["leave"]},
                                 session=sid)
         except machine.Refused as e:
-            return "leave: %s" % e
+            return f"leave: {e}"
         return "leave needs your confirmation on a card; the session will show it."
     home = session.home_of(lease, environ)
     L = machine.feature_ledger(home, lease["feature"], session=sid)
     st = L.view().state
     if machine.live_orders(st):
-        return "refused: an order is running (%s); wait for it or type stop" % machine.live_orders(st)[0]
+        return f"refused: an order is running ({machine.live_orders(st)[0]}); wait for it or type stop"
     if st.get("workflow"):  # 7.6: a grant's workflow is running
         return "refused: a grant's workflow is running; type stop first"
     return raise_confirm(L, "leave", None)
@@ -171,7 +171,7 @@ def leave(environ, home, lease, sid):
 def _remove_lease(environ, sid):
     removed = False
     for d in doctor.plugin_data_dirs(environ):
-        p = os.path.join(os.fspath(d.path), "sessions", "%s.json" % paths.check_session(sid))
+        p = os.path.join(os.fspath(d.path), "sessions", f"{paths.check_session(sid)}.json")
         if os.path.exists(p):
             os.unlink(p)
             removed = True
@@ -190,11 +190,11 @@ def why_text(st, ident):
         if r.get("id") == ident:
             flags = [f for f in ("undone", "deferred") if r.get(f)]
             if r.get("superseded_by"):
-                flags.append("superseded by %s" % r["superseded_by"])
-            return "janus: %s: topic %s, ruled %r (%s)%s. %s" % (
+                flags.append("superseded by {}".format(r["superseded_by"]))
+            return "janus: {}: topic {}, ruled {!r} ({}){}. {}".format(
                 ident, r.get("topic"), r.get("answer"), r.get("origin"),
                 (" [" + ", ".join(flags) + "]") if flags else "", (r.get("question") or "")[:300])
     o = st["orders"].get(ident)
     if o:
-        return "janus: order %s: %s, %s." % (ident, o.get("kind") or "builder", o.get("status"))
-    return "janus: nothing is called %s here." % ident
+        return "janus: order {}: {}, {}.".format(ident, o.get("kind") or "builder", o.get("status"))
+    return f"janus: nothing is called {ident} here."

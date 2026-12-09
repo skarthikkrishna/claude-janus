@@ -74,8 +74,8 @@ def request(payload, ctx, args):
         return Decision.deny("janus: no order is waiting to be recovered."), ""
     tok = live[0]
     if holder_live(ctx.environ, L, tok, [ctx.plugin_data] + doctor.plugin_data_dirs(ctx.environ)):
-        return Decision.deny("janus: recover refused: the agent holding %s is still running. "
-                             "Wait for it." % tok), ""
+        return Decision.deny(f"janus: recover refused: the agent holding {tok} is still running. "
+                             "Wait for it."), ""
     choice = st.get("recover_choice")
     if choice == FINISH:
         stop.run(ctx.environ, home, L, tok, {"stop_hook_active": True,
@@ -83,26 +83,26 @@ def request(payload, ctx, args):
         st = L.view().state
         L.transact(lambda s: ledger.event("recovered", {"token": tok, "how": "finish"})
                    if s.get("recover_choice") else None)
-        return Decision(), requests.outcome(L, "janus: finished the stop pipeline for %s" % tok)
+        return Decision(), requests.outcome(L, f"janus: finished the stop pipeline for {tok}")
     if choice == ROLLBACK:
         ctx_ = stop.repo_context(home, st)
         try:
             base = json.loads(stop.baseline_path(home, tok).read_text())
         except (OSError, ValueError):
-            return Decision.deny("janus: no release baseline for %s; cannot roll back." % tok), ""
+            return Decision.deny(f"janus: no release baseline for {tok}; cannot roll back."), ""
         point = stop.rollback_point(home, L, st, ctx_, "orphan", token=tok)
         gitx.rollback(ctx_["worktree"], ctx_["objdir"], ctx_["index"], base["tree"])
         L.transact(lambda s: machine.orphan_retry(s, tok))
         st = L.view().state
-        return Decision(), ("janus: rolled %s back (rollback point %s kept); next attempt "
-                            "%s is authorised.\n" % (ctx_["repo"], point[:12], st["authorised"]))
+        return Decision(), ("janus: rolled {} back (rollback point {} kept); next attempt "
+                            "{} is authorised.\n".format(ctx_["repo"], point[:12], st["authorised"]))
     if choice == NOT_NOW:
         L.transact(lambda s: ledger.event("recovered", {"token": tok, "how": "not now"}))
         return Decision(), "janus: left as it is.\n"
     if machine.pending_gate(st) == "recover":
         return Decision(), "janus: a recover card is pending: call AskUserQuestion.\n"
     labels = [FINISH, ROLLBACK] if _finish_offered(home, L, st, tok) else [ROLLBACK, NOT_NOW]
-    text = ("The agent holding order %s stopped before janus finished with it." % tok +
+    text = (f"The agent holding order {tok} stopped before janus finished with it." +
             ("" if FINISH in labels else " Its work tree changed since, so only rolling back "
              "is offered."))
     L.transact(lambda s: machine.issue_card(s, "recover", kind="confirm", labels=labels,
@@ -144,11 +144,11 @@ def park_option(environ, home, L, st):
         L.transact(lambda s: ledger.event("reconciled", {"phase": "rollback", "tree": target}))
         stop.record_baseline(home, L.view().state, tok)
         L.transact(lambda s: machine.retry_builder(
-            s, note="the work tree was rolled back (%s); start again" % choice.lower()))
+            s, note=f"the work tree was rolled back ({choice.lower()}); start again"))
     elif choice == "Unlock the named tests for this task":
         named = _accepted_paths(L, tok) or list(((st.get("test_lock") or {}).get(ctx["repo"]) or {}))
         L.transact(lambda s: machine.retry_builder(
-            s, note="these tests are unlocked for this task: %s" % ", ".join(named), unlock=named))
+            s, note="these tests are unlocked for this task: {}".format(", ".join(named)), unlock=named))
     elif choice == "Re-create at the last snapshot":
         provision_wt(home, st, ctx)
         if st.get("last_tree"):
@@ -203,7 +203,7 @@ def _move(environ, home, L, st, ctx, tok):
     try:
         wt, branch, problem = provision.move_to_worktree(environ, home, L, st, tree)
     except (provision.ProvisionError, gitx.GitError) as e:
-        return Decision.deny("janus: could not move the work to a worktree: %s" % e)
+        return Decision.deny(f"janus: could not move the work to a worktree: {e}")
     repo, base = ctx["repo"], st["bases"][ctx["repo"]]["commit"]
     mine = inplace.owned(home, st)
     L.transact(lambda s: [ledger.event("mode_set", {"repo": repo, "mode": "worktree",
@@ -220,12 +220,12 @@ def _move(environ, home, L, st, ctx, tok):
         stop.record_baseline(home, after, tok)
         L.transact(lambda s: machine.retry_builder(s, note="the work moved to a work tree"))
     clear = ("janus left your checkout as it is. To clear the edits it carried onto the "
-             "default branch:\n  git -C %s restore --staged --worktree -- %s\n"
-             "  (files the builder created stay untracked: `git -C %s clean -n -- %s` lists them)"
-             % (shlex.quote(str(ctx["checkout"])), " ".join(shlex.quote(p) for p in mine) or ".",
+             "default branch:\n  git -C {} restore --staged --worktree -- {}\n"
+             "  (files the builder created stay untracked: `git -C {} clean -n -- {}` lists them)".format(
+                     shlex.quote(str(ctx["checkout"])), " ".join(shlex.quote(p) for p in mine) or ".",
                 shlex.quote(str(ctx["checkout"])), " ".join(shlex.quote(p) for p in mine) or "."))
-    return Decision(), "janus: the work moved to %s on %s.%s\n%s\n" % (
-        wt, branch, (" Setup failed there: %s" % problem[:300]) if problem else "", clear)
+    return Decision(), "janus: the work moved to {} on {}.{}\n{}\n".format(
+        wt, branch, (f" Setup failed there: {problem[:300]}") if problem else "", clear)
 
 
 def approved_copy(home, slug, name):
@@ -260,7 +260,7 @@ def restore_request(payload, ctx, args):
     points = [e["data"] for e in L.events() if e["ev"] == "rollback_point"
               and (e["data"].get("tree") or "").startswith(args[1]) and len(args[1]) >= 7]
     if not points:
-        return Decision.deny("janus: no rollback point %s in this feature." % args[1]), ""
+        return Decision.deny(f"janus: no rollback point {args[1]} in this feature."), ""
     tree = points[-1]["tree"]
     ctx_ = stop.repo_context(home, st)
     c = st["cards"].get(RESTORE_GATE) or {}
@@ -276,19 +276,19 @@ def restore_request(payload, ctx, args):
         gitx.restore_paths(ctx_["worktree"], ctx_["objdir"], ctx_["index"], tree, todo)
         d = dict(d, paths=todo)
         L.transact(lambda s: ledger.event("artifact_restored", {"tree": tree, "paths": d["paths"]}))
-        return Decision(), ("janus: restored %s from %s (rollback point %s kept)\n"
-                            % (", ".join(d["paths"]), tree[:12], now[:12]))
+        return Decision(), ("janus: restored {} from {} (rollback point {} kept)\n".format(
+                ", ".join(d["paths"]), tree[:12], now[:12]))
     now = fresh.snapshot_tree(home, st["slug"], ctx_["repo"], ctx_["worktree"])
     changed = [p for _, p in gitx.diff_names(ctx_["worktree"], ctx_["objdir"], ctx_["index"],
                                              tree, now)]
     if not changed:
-        return Decision(), "janus: the work tree already matches %s.\n" % tree[:12]
+        return Decision(), f"janus: the work tree already matches {tree[:12]}.\n"
     if len(changed) > 20:
-        return Decision.deny("janus: %d paths differ from %s; that is too many to name on one "
-                             "card. Restore them by hand from the rollback point." % (
-                                 len(changed), tree[:12])), ""
-    text = ("Put these paths back as they were at rollback point %s (edits made since are lost, "
-            "a rollback point is taken first)? %s" % (tree[:12], ", ".join(changed)))
+        return Decision.deny(f"janus: {len(changed)} paths differ from {(tree[:12])}; that is too "
+                             f"many to name on one card. Restore them by hand from the rollback "
+                             f"point."), ""
+    text = ("Put these paths back as they were at rollback point {} (edits made since are lost, "
+            "a rollback point is taken first)? {}".format(tree[:12], ", ".join(changed)))
     L.transact(lambda s: machine.issue_card(s, RESTORE_GATE, kind="confirm", labels=RESTORE_LABELS,
                                             detail={"text": text, "tree": tree, "paths": changed}))
     return Decision(), "janus: a restore card is pending: call AskUserQuestion.\n"

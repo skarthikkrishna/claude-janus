@@ -35,7 +35,7 @@ def repo_record(home, repo_id):
     r = workspace.repo(home, repo_id)
     if r is not None:
         return r
-    raise OrderRefused("repo %s is not registered" % repo_id)
+    raise OrderRefused(f"repo {repo_id} is not registered")
 
 
 def draft_dir(home, tok):
@@ -48,8 +48,8 @@ def order_file(home, tok):
 
 def _task_do(task):
     reqs = task.get("requirement_texts") or {}
-    req = "; ".join("%s: %s" % (r, reqs.get(r, "")) for r in task.get("requirement_ids", []))
-    return "%s%s" % (task["title"], (" Requirements: " + req) if req else "")
+    req = "; ".join("{}: {}".format(r, reqs.get(r, "")) for r in task.get("requirement_ids", []))
+    return "{}{}".format(task["title"], (" Requirements: " + req) if req else "")
 
 
 def compile_order(home, state, tok, worktree, *, model=None, profile=None):
@@ -60,7 +60,7 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
     prev = None
     if t["attempt"] > 1 and state.get("change_note"):
         by = state.get("change_by", "operator")
-        prev = ("the operator asked for changes: %s" % state["change_note"]) if by == "operator" \
+        prev = ("the operator asked for changes: {}".format(state["change_note"])) if by == "operator" \
             else state["change_note"]
     approved = {c["id"]: c for c in checks.approved(home, state["repo"])["checks"]} \
         if state.get("repo") else {}
@@ -81,7 +81,7 @@ def compile_order(home, state, tok, worktree, *, model=None, profile=None):
             spec["code"] = compiler.inline(slices.stamp_late(task, worktree), repo_dir=checkout,
                                            worktree=worktree)
         except (LookupError, compiler.CompileError) as e:
-            raise OrderRefused("cannot inline the task's code: %s" % e) from None
+            raise OrderRefused(f"cannot inline the task's code: {e}") from None
     if t["role"] == "judge":
         spec.update(_judge_spec(home, state, tok, task))
     elif t["role"] == "planner":
@@ -125,10 +125,10 @@ def _judge_spec(home, state, tok, task):
     do, block = judge.pack(state, task, diff)
     dups = (ev.get("hygiene") or {}).get("duplicates") or []
     if dups:  # the builder was sent back once and left them
-        do += (" Janus's scan found code this task added that is already in the repository: %s. "
-               "If the copy should have reused the original, reject with {\"duplicate\": "
-               "\"<file>\", \"line\": <its first line>}." % "; ".join(
-                   hygiene.duplicate_text(d) for d in dups[:4]))
+        do += (" Janus's scan found code this task added that is already in the repository: {}. "
+               "If the copy should have reused the original, reject with {{\"duplicate\": "
+               "\"<file>\", \"line\": <its first line>}}.".format("; ".join(
+                   hygiene.duplicate_text(d) for d in dups[:4])))
     return {"do": do, "code": [block], "checks": [], "previous": None,
             "done_when": "your verdict is in status.json; reject only with a failing approved "
                          "check command, a requirement id and a file:line inside the diff, or a "
@@ -140,26 +140,26 @@ def release_parks(home, state, worktree):
     """8.2, 9.3, 11: (reason, detail) when the release must park instead: the repo is
     missing, the work tree is gone, or an approved artifact changed on disk."""
     if workspace.repo_status(home).get(state["repo"]) != "ok":
-        return "repo_missing", {"text": "repo %s is missing from its recorded path" % state["repo"]}
+        return "repo_missing", {"text": "repo {} is missing from its recorded path".format(state["repo"])}
     # before the plan card a feature has no work tree: its planner and reviewer read
     # code at the base through `janus show` / `janus grep` (P3-02)
     if state.get("stage") not in machine.F_STAGES and not gitx.is_work_tree(worktree):
-        return "worktree_missing", {"text": "work tree %s does not exist" % worktree}
+        return "worktree_missing", {"text": f"work tree {worktree} does not exist"}
     g = meter.gate(home)
     if g == "budget_100" or (g == "budget_80" and state.get("budget_ack") != meter.month_of()):
-        return g, {"text": "this month's spend is %.2f USD of %.2f" % (
-            meter.month_total(home), meter.budget(home)), "month": meter.month_of()}
+        return g, {"text": f"this month's spend is {meter.month_total(home):.2f} USD of "
+                           f"{meter.budget(home):.2f}", "month": meter.month_of()}
     if provision.in_place(state) and state.get("foreign"):
         ex = set(inplace.excluded(home, state))
         still = [p for p in state["foreign"] if p not in ex and
                  gitx.run(["status", "--porcelain", "--", p], worktree).strip()]
         if still:
-            return "in_place_foreign", {"text": "changed in your checkout, not by the builder: %s"
-                                        % ", ".join(still[:10]), "paths": still}
+            return "in_place_foreign", {"text": "changed in your checkout, not by the builder: {}".format(
+                    ", ".join(still[:10])), "paths": still}
     fdir = home.feature(state["slug"]).dir
     for name, a in sorted((state.get("approved") or {}).items()):
         if store.file_sha(fdir / a["path"]) != a["hash"]:
-            return "artifact_edited", {"text": "%s changed on disk after it was approved" % a["path"],
+            return "artifact_edited", {"text": "{} changed on disk after it was approved".format(a["path"]),
                                        "gate": a.get("gate"), "name": name}
     return None
 
@@ -170,7 +170,7 @@ def branch_problem(worktree, default):
     if branch is None:
         return "the work tree's HEAD is detached"
     if branch == default:
-        return "the work tree is on the default branch %s" % default
+        return f"the work tree is on the default branch {default}"
     return None
 
 
@@ -207,8 +207,8 @@ def request(payload, ctx, args):
                 head = gitx.rev(wt, "HEAD")
                 if not problem and (gitx.head_branch(wt) != st.get("in_place_branch") or
                                     head != (st["bases"].get(st["repo"]) or {}).get("commit")):
-                    stop_park = ("in_place_moved", {"text": "your checkout is on %s at %s, not %s "
-                                 "at the recorded head" % (gitx.head_branch(wt), (head or "?")[:12],
+                    stop_park = ("in_place_moved", {"text": "your checkout is on {} at {}, not {} "
+                                 "at the recorded head".format(gitx.head_branch(wt), (head or "?")[:12],
                                                           st.get("in_place_branch"))})
                 tree_now = inplace.snapshot(home, st, stop.repo_context(home, st)) \
                     if not stop_park else None
@@ -226,10 +226,10 @@ def request(payload, ctx, args):
                 evs += machine.park(state, reason, detail)
             return evs
         L.transact(parked)
-        return Decision.deny("janus: order %s refused: %s. %s" % (tok, detail["text"], STOP)), ""
+        return Decision.deny("janus: order {} refused: {}. {}".format(tok, detail["text"], STOP)), ""
     v = fresh.fresh(home, st)  # outside the lock; re-checked inside (13.3)
     if not v.ok:
-        why = "UNVERIFIED: %s" % v.reason
+        why = f"UNVERIFIED: {v.reason}"
 
         def unverified(state):
             evs = [ledger.event("fresh_verdict", {"verdict": v.verdict, "reason": v.reason}),
@@ -238,7 +238,7 @@ def request(payload, ctx, args):
                 evs += machine.park(state, "fresh_unverified", {"text": v.reason})
             return evs
         L.transact(unverified)
-        return Decision.deny("janus: order %s refused: %s. %s" % (tok, why, STOP)), ""
+        return Decision.deny(f"janus: order {tok} refused: {why}. {STOP}"), ""
 
     want_type = tokens.agent_type(t["role"])
     outcome = {}
@@ -247,7 +247,7 @@ def request(payload, ctx, args):
         if lease.get("state") != "active":
             outcome["why"] = "this session's lease is not active"
         elif payload.get("agent_type") != want_type:
-            outcome["why"] = "agent type %s may not take a %s order" % (
+            outcome["why"] = "agent type {} may not take a {} order".format(
                 payload.get("agent_type"), t["role"])
         elif problem:
             outcome["why"], outcome["park"] = problem, True
@@ -275,7 +275,7 @@ def request(payload, ctx, args):
 
     appended = L.transact(guard)
     if outcome.get("why"):
-        return Decision.deny("janus: order %s refused: %s. %s" % (tok, outcome["why"], STOP)), ""
+        return Decision.deny("janus: order {} refused: {}. {}".format(tok, outcome["why"], STOP)), ""
     assert appended and appended[0]["ev"] == "order_released"
     # side files after the event that announces them (5.3)
     draft_dir(home, tok).mkdir(parents=True, exist_ok=True)
@@ -298,11 +298,10 @@ def _refuse(L, tok, why):
             return None
         evs = [ledger.event("order_refused", {"token": tok, "reason": why})]
         if again and st["park"] is None and st["stage"] not in machine.TERMINAL:
-            evs += machine.park(st, "needs_context", {"text": "janus refused order %s twice: %s"
-                                                      % (tok, why)})
+            evs += machine.park(st, "needs_context", {"text": f"janus refused order {tok} twice: {why}"})
         return evs
     try:
         L.transact(refused)
     except Exception:  # noqa: BLE001 - fail-safe: recording a refusal must not hide the refusal itself
         pass
-    return Decision.deny("janus: order %s refused: %s. %s" % (tok, why, STOP))
+    return Decision.deny(f"janus: order {tok} refused: {why}. {STOP}")

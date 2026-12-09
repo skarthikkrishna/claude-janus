@@ -43,8 +43,7 @@ def is_within(path, root, *, ignorecase=False):
 
 def check_name(kind, name):
     if not isinstance(name, str) or not NAME.match(name) or name in (".", ".."):
-        raise PathRefused("%s name %r: use lower-case letters, digits, '.', '_', '-'"
-                          % (kind, name))
+        raise PathRefused(f"{kind} name {name!r}: use lower-case letters, digits, '.', '_', '-'")
     return name
 
 
@@ -54,7 +53,7 @@ def janus_root(environ=None):
     if not raw:
         return real(Path.home() / DEFAULT_DIR)
     if not os.path.isabs(os.path.expanduser(raw)):
-        raise PathRefused("%s must be an absolute path, got %r" % (ENV_HOME, raw))
+        raise PathRefused(f"{ENV_HOME} must be an absolute path, got {raw!r}")
     return real(raw)
 
 
@@ -62,7 +61,7 @@ def request_out(environ, verb, args):
     """Where PreToolUse leaves a request verb's output for the CLI to print (D5).
     Under the janus root, not a workspace: the CLI cannot learn its caller's lease."""
     key = hashlib.sha256(("\0".join([verb] + list(args))).encode("utf-8")).hexdigest()[:20]
-    return janus_root(environ) / "out" / ("%s.%s.txt" % (check_name("verb", verb), key))
+    return janus_root(environ) / "out" / ("{}.{}.txt".format(check_name("verb", verb), key))
 
 
 def refuse_windows_drive(path, *, wsl=None):
@@ -71,9 +70,9 @@ def refuse_windows_drive(path, *, wsl=None):
     drive = hostos.windows_drive_mount(os.fspath(real(path)))
     if wsl and drive:
         raise PathRefused(
-            "state home %s is on Windows drive %s: locking and atomic rename are not "
-            "reliable there; set %s to a path in the Linux file system"
-            % (path, drive.upper() + ":", ENV_HOME))
+            "state home {} is on Windows drive {}: locking and atomic rename are not "
+            "reliable there; set {} to a path in the Linux file system".format(
+                    path, drive.upper() + ":", ENV_HOME))
 
 
 def state_home(workspace, environ=None, *, wsl=None):
@@ -87,7 +86,7 @@ class StateHome:
         self.path = real(path)
 
     def __repr__(self):
-        return "StateHome(%r)" % os.fspath(self.path)
+        return f"StateHome({os.fspath(self.path)!r})"
 
     # tracked state
     @property
@@ -161,7 +160,7 @@ class StateHome:
 
     def snapshot_index(self, feature, repo):
         """janus's own index for a feature's work tree snapshots (11)."""
-        return self.local("snap") / ("%s-%s.index" % (check_name("feature", feature),
+        return self.local("snap") / ("{}-{}.index".format(check_name("feature", feature),
                                                    check_name("repo", repo)))
 
     @property
@@ -223,7 +222,7 @@ class StateHome:
         return self.local("footprint") / (check_name("repo", repo) + ".json")
 
     def owned_paths(self, feature, repo):
-        return self.local("owned") / ("%s-%s.json" % (check_name("feature", feature),
+        return self.local("owned") / ("{}-{}.json".format(check_name("feature", feature),
                                                     check_name("repo", repo)))
 
     def approved_copy(self, feature, name):
@@ -234,7 +233,7 @@ class StateHome:
 
     def meter_month(self, yyyy_mm):
         if not re.match(r"^\d{4}-\d{2}$", yyyy_mm):
-            raise PathRefused("meter month %r" % yyyy_mm)
+            raise PathRefused(f"meter month {yyyy_mm!r}")
         return self.local("meter") / (yyyy_mm + ".jsonl")
 
     def ensure(self):
@@ -336,7 +335,7 @@ SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 
 def check_session(session_id):
     if not isinstance(session_id, str) or not SESSION.match(session_id):
-        raise PathRefused("session id %r" % (session_id,))
+        raise PathRefused(f"session id {session_id!r}")
     return session_id
 
 
@@ -344,5 +343,5 @@ def plugin_data(environ=None):
     environ = os.environ if environ is None else environ
     raw = environ.get(ENV_PLUGIN_DATA)
     if not raw:
-        raise PathRefused("%s is not set: not running under a hook" % ENV_PLUGIN_DATA)
+        raise PathRefused(f"{ENV_PLUGIN_DATA} is not set: not running under a hook")
     return PluginData(raw)

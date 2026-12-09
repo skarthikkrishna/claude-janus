@@ -211,7 +211,7 @@ class Registry12(unittest.TestCase):
                           "core-lib": "library", "web-app": "service"})
         self.assertEqual(rows["core-lib"]["test_roots"], ["src/test/"])
         self.assertEqual(rows["py-common"]["test_roots"], ["tests/"])
-        self.assertTrue(all(r["remote"] == "github.com/acme/%s" % k for k, r in rows.items()))
+        self.assertTrue(all(r["remote"] == f"github.com/acme/{k}" for k, r in rows.items()))
         workspace.stage_set(self.home, "consumers", "external", "contracts", network=False)
         workspace.stage_set(self.home, "tests", "spec, e2e", "web-app", network=False)
         ws = workspace.commit(self.home)

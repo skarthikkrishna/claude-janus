@@ -49,23 +49,23 @@ def validate_slices(slices, repo_ids):
         return ["slices.json is not a non-empty list"]
     seen = set()
     for i, s in enumerate(slices):
-        where = "slice %d" % (i + 1)
+        where = f"slice {i + 1}"
         if not isinstance(s, dict) or not isinstance(s.get("n"), int) or s["n"] < 1:
-            out.append("%s: `n` must be a positive integer" % where)
+            out.append(f"{where}: `n` must be a positive integer")
             continue
         n = s["n"]
         if n in seen:
-            out.append("slice %d appears twice" % n)
+            out.append(f"slice {n} appears twice")
         if s.get("repo") not in repo_ids:
             out.append("slice %d: repo %r is not registered" % (n, s.get("repo")))
         deps = s.get("depends_on_release_of", [])
         if not isinstance(deps, list) or not all(isinstance(d, int) for d in deps):
-            out.append("slice %d: `depends_on_release_of` must list slice numbers" % n)
+            out.append(f"slice {n}: `depends_on_release_of` must list slice numbers")
         else:
             for d in deps:
                 if d not in seen:
-                    out.append("slice %d depends on slice %d, which does not come before it "
-                               "(provider slices come first)" % (n, d))
+                    out.append(f"slice {n} depends on slice {d}, which does not come before it "
+                               f"(provider slices come first)")
         seen.add(n)
     return out
 
@@ -79,10 +79,10 @@ def parse_tasks(text):
         try:
             t = json.loads(line)
         except ValueError:
-            out.append("tasks.jsonl line %d is not JSON" % i)
+            out.append(f"tasks.jsonl line {i} is not JSON")
             continue
         if not isinstance(t, dict):
-            out.append("tasks.jsonl line %d is not an object" % i)
+            out.append(f"tasks.jsonl line {i} is not an object")
             continue
         tasks.append(t)
     return tasks, out
@@ -109,68 +109,68 @@ def validate_tasks(tasks, slices, *, exists=None, check_ids=None):
     for t in tasks:
         tid = t.get("id")
         if not isinstance(tid, str) or not TASK_ID.match(tid):
-            out.append("task %r: id must look like t01" % tid)
+            out.append(f"task {tid!r}: id must look like t01")
             continue
         if tid in by_id:
-            out.append("task %s appears twice" % tid)
+            out.append(f"task {tid} appears twice")
         by_id[tid] = t
     for tid, t in by_id.items():
         for k in REQUIRED:
             if k not in t:
-                out.append("%s: `%s` is missing" % (tid, k))
+                out.append(f"{tid}: `{k}` is missing")
         for k in sorted(set(t) - TASK_KEYS):
-            out.append("%s: unknown key `%s`" % (tid, k))
+            out.append(f"{tid}: unknown key `{k}`")
         for k in LIST_KEYS:
             if k in t and not isinstance(t[k], list):
-                out.append("%s: `%s` must be a list" % (tid, k))
+                out.append(f"{tid}: `{k}` must be a list")
                 t = dict(t, **{k: []})
         n = t.get("slice")
         if n not in slice_ns:
-            out.append("%s: slice %r does not exist" % (tid, n))
+            out.append(f"{tid}: slice {n!r} does not exist")
         if not isinstance(t.get("title", ""), str) or not t.get("title", "x").strip():
-            out.append("%s: `title` must be text" % tid)
+            out.append(f"{tid}: `title` must be text")
         if not t.get("owns") and not t.get("new"):
-            out.append("%s: owns nothing and creates nothing" % tid)
+            out.append(f"{tid}: owns nothing and creates nothing")
         for k in ("owns", "new"):
             for p in t.get(k, []):
                 why = path_problem(p)
                 if why:
-                    out.append("%s: %s path %r %s" % (tid, k, p, why))
+                    out.append(f"{tid}: {k} path {p!r} {why}")
                 elif exists and n in slice_ns:
                     there = exists(n, norm(p))
                     created = any(covers(q, norm(p)) for d in _dep_closure(by_id, tid)
                                   if d in by_id for q in by_id[d].get("new", []))
                     if k == "owns" and not there and not created:  # a dependency may create it
-                        out.append("%s: owns %r, which does not exist" % (tid, p))
+                        out.append(f"{tid}: owns {p!r}, which does not exist")
                     if k == "new" and there:
-                        out.append("%s: new path %r already exists" % (tid, p))
+                        out.append(f"{tid}: new path {p!r} already exists")
         for j, ptr in enumerate(t.get("pointers", [])):
-            where = "%s: pointer %d" % (tid, j + 1)
+            where = f"{tid}: pointer {j + 1}"
             if not isinstance(ptr, dict):
-                out.append("%s is not an object" % where)
+                out.append(f"{where} is not an object")
                 continue
             why = path_problem(ptr.get("path"))
             lines = ptr.get("lines")
             if why:
-                out.append("%s: path %r %s" % (where, ptr.get("path"), why))
+                out.append("{}: path {!r} {}".format(where, ptr.get("path"), why))
             if not (isinstance(lines, list) and len(lines) == 2
                     and all(isinstance(x, int) for x in lines) and 1 <= lines[0] <= lines[1]):
-                out.append("%s: `lines` must be [first, last] with 1 <= first <= last" % where)
+                out.append(f"{where}: `lines` must be [first, last] with 1 <= first <= last")
             if not isinstance(ptr.get("why", ""), str):
-                out.append("%s: `why` must be text" % where)
+                out.append(f"{where}: `why` must be text")
         for d in t.get("depends_on", []):
             if d not in by_id:
-                out.append("%s depends on %s, which does not exist" % (tid, d))
+                out.append(f"{tid} depends on {d}, which does not exist")
             elif by_id[d].get("slice") != n and not _slice_before(slices, by_id[d].get("slice"), n):
-                out.append("%s depends on %s in a later slice" % (tid, d))
+                out.append(f"{tid} depends on {d} in a later slice")
         if check_ids and n in slice_ns:
             known = check_ids(n)
             for c in t.get("checks", []):
                 if c not in known:
-                    out.append("%s: check %r is not an approved check of its repo" % (tid, c))
+                    out.append(f"{tid}: check {c!r} is not an approved check of its repo")
     for tid in by_id:
         if tid in _dep_closure(by_id, tid):
-            out.append("%s depends on itself through depends_on" % tid)
+            out.append(f"{tid} depends on itself through depends_on")
     # pointer paths must exist, except into a file a dependency creates (late)
     if exists:
         for tid, t in by_id.items():

@@ -68,7 +68,7 @@ def repo_id(path, taken=()):
     base = base[:60]
     rid, n = base, 2
     while rid in taken:
-        rid, n = "%s-%d" % (base, n), n + 1
+        rid, n = f"{base}-{n}", n + 1
     return rid
 
 
@@ -176,9 +176,9 @@ def remotes(path):
 def default_branch(path, remote, *, network=True):
     """refs/remotes/<remote>/HEAD, then `ls-remote --symref <remote> HEAD` (spec 3
     point 3: once, at registration), else None."""
-    head = gitx.run(["symbolic-ref", "--quiet", "refs/remotes/%s/HEAD" % remote], path,
+    head = gitx.run(["symbolic-ref", "--quiet", f"refs/remotes/{remote}/HEAD"], path,
                     check=False).strip()
-    prefix = "refs/remotes/%s/" % remote
+    prefix = f"refs/remotes/{remote}/"
     if head.startswith(prefix):
         return head[len(prefix):]
     if not network:
@@ -197,7 +197,7 @@ def default_branch(path, remote, *, network=True):
 def detect(path, taken=(), *, network=True):
     rs = remotes(path)
     remote = "origin" if "origin" in rs else (rs[0] if len(rs) == 1 else None)
-    url = gitx.config_get(path, "remote.%s.url" % remote) if remote else None
+    url = gitx.config_get(path, f"remote.{remote}.url") if remote else None
     files = tracked(path)
     return {"id": repo_id(path, taken), "path": os.path.realpath(path),
             "remote_name": remote, "remotes": rs,
@@ -252,7 +252,7 @@ def effective(draft):
         for field, value in (draft["set"].get(d["id"]) or {}).items():
             r[{"base": "default_branch", "remote": "remote_name"}.get(field, field)] = value
         if r["remote_name"] and r["remote_name"] != d["remote_name"]:
-            url = gitx.config_get(r["path"], "remote.%s.url" % r["remote_name"])
+            url = gitx.config_get(r["path"], "remote.{}.url".format(r["remote_name"]))
             r["remote"] = normalise_remote(url)
         needs = []
         if r["remotes"] and not r["remote_name"]:
@@ -283,12 +283,12 @@ def parse_set(text):
 def stage_set(home, field, value, repo=None, *, network=True):
     """Validate and stage one operator value into the draft (7.5)."""
     if field not in FIELDS:
-        raise SetRefused("unknown field %r; one of: %s" % (field, ", ".join(FIELDS)))
+        raise SetRefused("unknown field {!r}; one of: {}".format(field, ", ".join(FIELDS)))
     draft = load_draft(home)
     if field == "path":
         p = os.path.realpath(os.path.expanduser(value))
         if not gitx.is_checkout(p):
-            raise SetRefused("%s is not a repository's main checkout" % value)
+            raise SetRefused(f"{value} is not a repository's main checkout")
         rows = [d for d in draft["detected"] if d["path"] == p]
         if not rows:
             draft["detected"].append(detect(p, {d["id"] for d in draft["detected"]},
@@ -298,21 +298,21 @@ def stage_set(home, field, value, repo=None, *, network=True):
     target = _target(draft, repo, field)
     if field == "remote":
         if value not in target["remotes"]:
-            raise SetRefused("%s has no remote %r (it has: %s)"
-                             % (target["id"], value, ", ".join(target["remotes"]) or "none"))
+            raise SetRefused("{} has no remote {!r} (it has: {})".format(
+                    target["id"], value, ", ".join(target["remotes"]) or "none"))
     elif field == "base":
         if not re.match(r"^[A-Za-z0-9._/-]+$", value) or not gitx.ok(
                 ["check-ref-format", "--branch", value], target["path"]):
-            raise SetRefused("%r is not a branch name" % value)
+            raise SetRefused(f"{value!r} is not a branch name")
         remote = (draft["set"].get(target["id"]) or {}).get("remote") or target["remote_name"]
-        ref = ("refs/remotes/%s/%s" % (remote, value)) if remote else ("refs/heads/%s" % value)
+        ref = (f"refs/remotes/{remote}/{value}") if remote else (f"refs/heads/{value}")
         if gitx.rev(target["path"], ref) is None:
-            raise SetRefused("%s has no %s" % (target["id"], ref))
+            raise SetRefused("{} has no {}".format(target["id"], ref))
     elif field == "branch_pattern":
         base = (draft["set"].get(target["id"]) or {}).get("base") or target["default_branch"]
         check_pattern(value, base, target["path"])
     elif field == "role" and value not in ROLES:
-        raise SetRefused("role must be one of: %s" % ", ".join(ROLES))
+        raise SetRefused("role must be one of: {}".format(", ".join(ROLES)))
     elif field == "consumers" and value not in ("external", "internal"):
         raise SetRefused("consumers must be external (outside the workspace) or internal")
     elif field == "tests":  # comma-separated test roots, relative paths
@@ -330,12 +330,12 @@ def _target(draft, repo, field):
     if repo is not None:
         rows = [d for d in rows if d["id"] == repo]
         if not rows:
-            raise SetRefused("no repo %r in the draft" % repo)
+            raise SetRefused(f"no repo {repo!r} in the draft")
     elif len(rows) != 1:
         needing = [r for r in effective(draft) if field in ("base", "remote") and field in r["needs"]]
         if len(needing) == 1:
             return next(d for d in draft["detected"] if d["id"] == needing[0]["id"])
-        raise SetRefused("name the repo: set %s: <repo> <value>" % field)
+        raise SetRefused(f"name the repo: set {field}: <repo> <value>")
     return rows[0]
 
 
@@ -350,9 +350,9 @@ def check_pattern(pattern, default, path):
     pre, post = pattern.split("{slug}")
     if default and default.startswith(pre) and default.endswith(post) \
             and len(default) > len(pre) + len(post):
-        raise SetRefused("pattern %s could produce %s, the default branch" % (pattern, default))
+        raise SetRefused(f"pattern {pattern} could produce {default}, the default branch")
     if not gitx.ok(["check-ref-format", "--branch", pattern.replace("{slug}", "sample-slug")], path):
-        raise SetRefused("pattern %s does not give a valid branch name" % pattern)
+        raise SetRefused(f"pattern {pattern} does not give a valid branch name")
 
 
 # --- the committed workspace ------------------------------------------------------
@@ -364,7 +364,7 @@ def commit(home, draft=None, name=None):
     repos = effective(draft)
     if not repos:
         raise SetRefused("no repositories found; stage one with set path: <dir>")
-    blocked = ["%s needs %s" % (r["id"], " and ".join("set " + n + ":" for n in r["needs"]))
+    blocked = ["{} needs {}".format(r["id"], " and ".join("set " + n + ":" for n in r["needs"]))
                for r in repos if r["needs"]]
     if blocked:
         raise SetRefused("; ".join(blocked))
@@ -396,8 +396,8 @@ def branch_name(r, slug):
 def base_ref(repo):
     """Derived, never stored (5.1)."""
     if repo.get("remote_name"):
-        return "refs/remotes/%s/%s" % (repo["remote_name"], repo["default_branch"])
-    return "refs/heads/%s" % repo["default_branch"]
+        return "refs/remotes/{}/{}".format(repo["remote_name"], repo["default_branch"])
+    return "refs/heads/{}".format(repo["default_branch"])
 
 
 def read(home):
@@ -445,7 +445,7 @@ def repo_status(home):
             out[r["id"]] = "missing"
             continue
         if r.get("remote_name"):
-            url = gitx.config_get(p, "remote.%s.url" % r["remote_name"])
+            url = gitx.config_get(p, "remote.{}.url".format(r["remote_name"]))
             if normalise_remote(url) != r.get("remote"):
                 out[r["id"]] = "missing"
                 continue

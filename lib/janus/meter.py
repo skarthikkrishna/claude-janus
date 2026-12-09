@@ -110,7 +110,7 @@ def ingest(home, path, *, role, feature, session, agent=None, now=None, table=No
         except OSError:
             rows = None
         if rows is None:
-            key = "ceiling:%s:%s" % (session, agent or "main")
+            key = "ceiling:{}:{}".format(session, agent or "main")
             if key in have:
                 return {"usd": 0.0, "messages": 0, "over_step": 0, "unreadable": True}
             usd = float(t["role_ceiling_usd"].get(role, max(t["role_ceiling_usd"].values())))
@@ -175,7 +175,7 @@ def conductor_turn_usd(context_tokens, *, warm, model="claude-opus-5-5", lifetim
         u["cache_read_input_tokens"] = context_tokens
     else:
         u["cache_creation_input_tokens"] = context_tokens
-        u["cache_creation"] = {"ephemeral_%s_input_tokens" % lifetime: context_tokens}
+        u["cache_creation"] = {f"ephemeral_{lifetime}_input_tokens": context_tokens}
     return cost(model, u, table)[0]
 
 
@@ -221,9 +221,9 @@ def check_prices(model=None, *, today=None):
     day = today or datetime.date.today()
     age = (day - datetime.date.fromisoformat(t["checked_on"])).days
     if age > PRICE_MAX_AGE_DAYS:
-        return False, "price table checked %d days ago (over %d)" % (age, PRICE_MAX_AGE_DAYS)
+        return False, f"price table checked {age} days ago (over {PRICE_MAX_AGE_DAYS})"
     if model and resolve(model, t) is None:
-        return False, "no price for model %s" % model
+        return False, f"no price for model {model}"
     return True, "checked %s (%d days ago)" % (t["checked_on"], age)
 
 
@@ -233,14 +233,14 @@ def check_transcript(path):
     try:
         rows = read_rows(path)
     except OSError as e:
-        return False, "transcript unreadable: %s" % e
+        return False, f"transcript unreadable: {e}"
     if not rows:
         return False, "no assistant row with usage"
     _, model, u = rows[-1]
     need = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
     missing = [k for k in need if k not in u]
     if missing:
-        return False, "usage lacks %s" % ", ".join(missing)
+        return False, "usage lacks {}".format(", ".join(missing))
     if not isinstance(u.get("cache_creation"), dict):
         return True, "no cache-write split; writes charged at the 1-hour price"
-    return True, "usage fields present (%s)" % model
+    return True, f"usage fields present ({model})"

@@ -42,14 +42,14 @@ def chars_per_token(model, profile=None):
 
 def _scope_line(spec):
     if spec["role"] != "builder":
-        return "YOU MAY WRITE: only under %s" % spec["draft"]
+        return "YOU MAY WRITE: only under {}".format(spec["draft"])
     owns, new = spec.get("owns") or [], spec.get("new") or []
     if owns == ["."] and not new:
         return "YOU MAY EDIT: . (this small change; at most %d files, %d changed lines)" % (
             spec.get("cap_files", 5), spec.get("cap_lines", 150))
     line = "YOU MAY EDIT: %s" % (" ".join(owns) if owns else "(nothing existing)")
     if new:
-        line += "   NEW: %s" % " ".join(new)
+        line += "   NEW: {}".format(" ".join(new))
     return line
 
 
@@ -58,10 +58,10 @@ def _rules(cards):
     lines, stale = [], []
     for c in cards or ():
         if c.get("stale"):
-            stale.append("%s@%s" % (c["path"], (c.get("blob") or "?")[:12]))
+            stale.append("{}@{}".format(c["path"], (c.get("blob") or "?")[:12]))
             continue
         if len(lines) < MAX_RULES:
-            lines.append("- %s [%s@%s]" % (c["text"], c["path"], (c.get("blob") or "?")[:12]))
+            lines.append("- {} [{}@{}]".format(c["text"], c["path"], (c.get("blob") or "?")[:12]))
     return lines, stale
 
 
@@ -72,13 +72,13 @@ def _code(blocks):
         if b.get("late"):
             head += " (late: as left by the tasks this one depends on)"
         if b.get("why"):
-            head += " (%s)" % b["why"]
+            head += " ({})".format(b["why"])
         out.append(head)
         if b.get("raw"):  # the block numbers its own lines (judge.number_diff)
             out += b["text"].splitlines()
             continue
         for i, text in enumerate(b["text"].splitlines(), b["lines"][0]):
-            out.append("%5d  %s" % (i, text))
+            out.append(f"{i:5d}  {text}")
     return out
 
 
@@ -87,8 +87,7 @@ DONE_SHAPE = '{"status": "done", "note": "..."}'
 
 def finish(draft, shape=DONE_SHAPE):
     """The last line of every order: where the status goes, and in what shape."""
-    return "FINISH: write %s/status.json with the Write tool (not the shell) as %s, then stop." % (
-        draft, shape)
+    return f"FINISH: write {draft}/status.json with the Write tool (not the shell) as {shape}, then stop."
 
 
 def compile_order(spec):
@@ -101,28 +100,28 @@ def compile_order(spec):
     head = [
         "ROLE %s   TASK %s.%s.%s   ATTEMPT %d" % (spec["role"], spec["feature"], spec["scope"],
                                                spec["task"], spec["attempt"]),
-        "WORKTREE %s%s" % (wt, "" if spec["role"] == "builder" else " (read only)"),
+        "WORKTREE {}{}".format(wt, "" if spec["role"] == "builder" else " (read only)"),
     ]
     if spec["role"] == "builder":
-        head.append("EVERY SHELL COMMAND STARTS: cd '%s' &&" % wt)
+        head.append(f"EVERY SHELL COMMAND STARTS: cd '{wt}' &&")
     else:
         head.append("SHELL: only `janus` commands")
     head += [_scope_line(spec), "DO: %s" % (spec.get("do") or "(no task text)")]
     prev = (spec.get("previous") or "").strip()
     if prev and spec["attempt"] > 1:
         if len(prev) > NOTE_CHARS:
-            raise CompileError("the previous-attempt note is %d characters, over %d; nothing "
-                               "is truncated" % (len(prev), NOTE_CHARS))
-        head.append("PREVIOUS ATTEMPT: %s" % prev)
+            raise CompileError(f"the previous-attempt note is {len(prev)} characters, over "
+                               f"{NOTE_CHARS}; nothing is truncated")
+        head.append(f"PREVIOUS ATTEMPT: {prev}")
     rules, stale = _rules(spec.get("rules"))
     if rules:
         head.append("RULES:")
         head += rules
     if stale:
-        head.append("RULES LEFT OUT (stale): %s" % ", ".join(stale))
+        head.append("RULES LEFT OUT (stale): {}".format(", ".join(stale)))
     if spec.get("checks"):
-        done = "; ".join("%s runs `%s`" % (c["id"], " ".join(c["argv"])) for c in spec["checks"])
-        tail = ["DONE WHEN: these checks pass (the hook runs them when you stop): %s" % done]
+        done = "; ".join("{} runs `{}`".format(c["id"], " ".join(c["argv"])) for c in spec["checks"])
+        tail = [f"DONE WHEN: these checks pass (the hook runs them when you stop): {done}"]
     else:
         tail = ["DONE WHEN: %s" % (spec.get("done_when")
                                    or "the repo's approved checks pass (the hook runs them when "
@@ -131,14 +130,14 @@ def compile_order(spec):
     instruction = "\n".join(head + tail) + "\n"
     budget = int(INSTRUCTION_TOKENS * cpt)
     if len(instruction) > budget:
-        raise CompileError("order is %d characters, over the %d budget; nothing is truncated"
-                           % (len(instruction), budget))
+        raise CompileError(f"order is {len(instruction)} characters, over the {budget} budget; "
+                           f"nothing is truncated")
     code = _code(spec.get("code"))
     code_text = ("CONTEXT:\n" + "\n".join(code) + "\n") if code else ""
     cbudget = int(CODE_TOKENS * cpt)
     if len(code_text) > cbudget:
-        raise CompileError("inlined code is %d characters, over the %d budget; nothing is "
-                           "truncated (narrow the task's pointers)" % (len(code_text), cbudget))
+        raise CompileError(f"inlined code is {len(code_text)} characters, over the {cbudget} "
+                           f"budget; nothing is truncated (narrow the task's pointers)")
     # CONTEXT goes before DONE WHEN / FINISH so the order ends with what to do last
     body = "\n".join(head) + "\n" + code_text + "\n".join(tail) + "\n"
     return body
@@ -156,15 +155,15 @@ def inline(task, *, repo_dir, worktree):
                 with open(path, encoding="utf-8", errors="replace") as f:
                     text = f.read()
             except OSError:
-                raise CompileError("pointer %s is missing from the work tree" % p["path"]) from None
+                raise CompileError("pointer {} is missing from the work tree".format(p["path"])) from None
         else:
             if not p.get("blob"):
-                raise CompileError("pointer %s was never stamped" % p["path"])
+                raise CompileError("pointer {} was never stamped".format(p["path"]))
             try:
                 text = gitx.run(["cat-file", "blob", p["blob"]], repo_dir)
             except gitx.GitError:
-                raise CompileError("pointer %s names blob %s, which is gone"
-                                   % (p["path"], p["blob"][:12])) from None
+                raise CompileError("pointer {} names blob {}, which is gone".format(
+                        p["path"], p["blob"][:12])) from None
         lines = text.splitlines()
         if first > len(lines):
             raise CompileError("pointer %s lines %d-%d are past the end (%d lines)"

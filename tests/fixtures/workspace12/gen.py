@@ -280,8 +280,8 @@ def generate(dest):
             with open(p, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
         git(d, "add", "-A")
-        git(d, "commit", "-q", "-m", "fixture %s" % rid)
-        git(d, "remote", "add", "origin", "https://github.com/acme/%s.git" % rid)
+        git(d, "commit", "-q", "-m", f"fixture {rid}")
+        git(d, "remote", "add", "origin", f"https://github.com/acme/{rid}.git")
         git(d, "update-ref", "refs/remotes/origin/main", "HEAD")
         git(d, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     with open(os.path.join(dest, "declared.json"), "w") as f:

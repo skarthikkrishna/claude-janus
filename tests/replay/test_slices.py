@@ -12,7 +12,7 @@ from tests.replay.test_small_path import Base
 
 class Agent:
     def __init__(self, t, role, n):
-        self.t, self.ids = t, ("a%015d%d" % (n, len(role)), "janus:" + role)
+        self.t, self.ids = t, (f"a{n:015d}{len(role)}", "janus:" + role)
         self.actor = FakeActor(t.r, t.b, agent=self.ids)
 
     def take(self):
@@ -62,7 +62,7 @@ class TwoSlices(Base):
         order = c.take()
         self.assertIn("src/app.py@", order)
         blob = git(self.ws.env_git, self.app.checkout, "rev-parse", "origin/main:src/app.py").strip()
-        c.put("style.md", "- functions return strings [src/app.py@%s]\n" % blob[:12])
+        c.put("style.md", f"- functions return strings [src/app.py@{blob[:12]}]\n")
         c.done()
         p = self.agent("planner")
         order = p.take()
@@ -147,7 +147,7 @@ class ClickedRequestChanges(TwoSlices):
         out = self.prompt(text)
         st = self.st()
         tok = st["authorised"]
-        self.assertIn("change text staged for %s" % tok, self.context(out))
+        self.assertIn(f"change text staged for {tok}", self.context(out))
         self.assertEqual((st["orders"][tok]["kind"], st["change_note"], st["awaiting_note"]),
                          (kind, text, False))
         self.assertIn("spawn janus:planner", self.context(out))
@@ -221,7 +221,7 @@ class Resize(TwoSlices):
 
     def test_a_small_fix_over_its_caps_goes_on_as_a_feature(self):
         self.first_use_to_build()
-        big = "def greet():\n    return 'hello'\n" + "".join("x%d = %d\n" % (i, i) for i in range(198))
+        big = "def greet():\n    return 'hello'\n" + "".join(f"x{i} = {i}\n" for i in range(198))
         self.build(big)
         self.assertEqual(self.st()["park"]["reason"], "resize")
         card, _ = self.card("Re-size to a feature")

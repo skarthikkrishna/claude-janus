@@ -20,7 +20,7 @@ class Adapters(unittest.TestCase):
         facts, problems = discovery.run({"kind": "static", "path": p}, {"a", "b"})
         self.assertEqual(problems, [])
         self.assertEqual(graph.edges(facts), [("b", "a", "svc:billing")])
-        cmd = [sys.executable, "-c", "import json; print(json.dumps(%r))" % ROW]
+        cmd = [sys.executable, "-c", f"import json; print(json.dumps({ROW!r}))"]
         facts, problems = discovery.run({"kind": "command", "argv": cmd}, {"a"})
         self.assertEqual((problems, facts["a"][0]["key"]), ([], "svc:billing"))
 

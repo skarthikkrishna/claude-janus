@@ -52,7 +52,7 @@ def requirement_ids(text):
 def shape_text(role, draft):
     if role == "judge":
         return JUDGE_SHAPE
-    return '{"status": "%s", "note": "..."}' % " | ".join(STATUS[role])
+    return '{{"status": "{}", "note": "..."}}'.format(" | ".join(STATUS[role]))
 
 
 def read_status(role, draft):
@@ -62,16 +62,16 @@ def read_status(role, draft):
         with open(path, encoding="utf-8") as f:
             doc = json.load(f)
     except OSError:
-        return None, "%s/status.json is missing" % draft
+        return None, f"{draft}/status.json is missing"
     except ValueError:
-        return None, "%s/status.json is not JSON" % draft
+        return None, f"{draft}/status.json is not JSON"
     if not isinstance(doc, dict) or doc.get("status") not in STATUS[role]:
-        return None, "status must be one of %s" % ", ".join(STATUS[role])
+        return None, "status must be one of {}".format(", ".join(STATUS[role]))
     out = {"status": doc["status"], "note": str(doc.get("note", ""))[:NOTE_MAX]}
     if role == "judge":
         ev = doc.get("evidence", [])
         if not isinstance(ev, list) or len(ev) > EVIDENCE_MAX:
-            return None, "evidence must be a list of at most %d items" % EVIDENCE_MAX
+            return None, f"evidence must be a list of at most {EVIDENCE_MAX} items"
         clean = []
         for i, e in enumerate(ev, 1):
             if isinstance(e, dict) and isinstance(e.get("command"), str) and e["command"].strip():
@@ -86,9 +86,9 @@ def read_status(role, draft):
                   and isinstance(e.get("line"), int) and not isinstance(e["line"], bool)):
                 clean.append({"duplicate": e["duplicate"][:300], "line": e["line"]})
             else:
-                return None, ("evidence item %d must be {\"command\": ...}, "
-                              "{\"requirement\": ..., \"file\": ..., \"line\": n} or "
-                              "{\"duplicate\": \"<file>\", \"line\": n}" % i)
+                return None, (f"evidence item {i} must be {{\"command\": ...}}, {{\"requirement\": "
+                              f"..., \"file\": ..., \"line\": n}} or {{\"duplicate\": \"<file>\", "
+                              f"\"line\": n}}")
         out["evidence"] = clean
     return out, None
 
@@ -107,7 +107,7 @@ def _read(draft, name):
     except OSError:
         return None
     except UnicodeDecodeError:
-        raise NotText("%s is not UTF-8 text" % name) from None
+        raise NotText(f"{name} is not UTF-8 text") from None
 
 
 SPEC_CAPS = {"lines": 250, "requirements": 40}  # [assumed] P3-02; one cap for M and L
@@ -129,7 +129,7 @@ def validate_spec(draft, ctx):
         out.append("spec.md has no requirement lines (`R1: ...`)")
     dup = sorted({i for i in ids if ids.count(i) > 1})
     if dup:
-        out.append("requirement ids repeat: %s" % ", ".join(dup))
+        out.append("requirement ids repeat: {}".format(", ".join(dup)))
     return {"spec.md": text}, out
 
 
@@ -164,7 +164,7 @@ def validate_design(draft, ctx):
     for repo in sorted({r for r in repo_of.values() if isinstance(r, str)}):
         why = (ctx.get("unreadable") or {}).get(repo)
         if why:
-            out.append("repo %s: %s" % (repo, why))
+            out.append(f"repo {repo}: {why}")
     out += slices.validate_tasks(
         tasks, sl,
         exists=(lambda n, p: ex(repo_of.get(n), p)) if ex else None,
@@ -174,8 +174,7 @@ def validate_design(draft, ctx):
         for t in tasks:
             for r in t.get("requirement_ids", []) if isinstance(t.get("requirement_ids"), list) else []:
                 if r not in reqs:
-                    out.append("%s names requirement %s, which the spec does not have"
-                               % (t.get("id"), r))
+                    out.append("{} names requirement {}, which the spec does not have".format(t.get("id"), r))
         covered = {r for t in tasks if isinstance(t.get("requirement_ids"), list)
                    for r in t["requirement_ids"]}
         # a release or commit requirement is met by a slice gate, not a task (live P6-07)
@@ -189,8 +188,8 @@ def validate_design(draft, ctx):
         later = [x.get("n") for x in sl if isinstance(x, dict) and isinstance(x.get("n"), int)
                  and x["n"] > top and x["n"] not in designed]
         if missing and not later:
-            out.append("no task covers %s: every requirement of the spec needs a task, here or "
-                       "in a later slice listed in slices.json" % ", ".join(missing))
+            out.append("no task covers {}: every requirement of the spec needs a task, here or "
+                       "in a later slice listed in slices.json".format(", ".join(missing)))
     files["tasks.jsonl"] = traw
     return files, out
 
@@ -205,21 +204,21 @@ def validate_knowledge(draft, ctx):
         # a markdown heading is a title, not a claim: it needs no citation (found live)
         lines = [l for l in text.splitlines() if l.strip() and not l.lstrip().startswith("#")]
         if not lines:
-            out.append("%s.md is empty" % kind)
+            out.append(f"{kind}.md is empty")
         if len(lines) > KNOWLEDGE_MAX_LINES:
-            out.append("%s.md has %d lines, over %d" % (kind, len(lines), KNOWLEDGE_MAX_LINES))
+            out.append(f"{kind}.md has {len(lines)} lines, over {KNOWLEDGE_MAX_LINES}")
         for i, l in enumerate(lines, 1):
             m = CITATION.search(l)
             if not m:
-                out.append("%s.md line %d has no [path@blob] citation" % (kind, i))
+                out.append(f"{kind}.md line {i} has no [path@blob] citation")
             elif slices.path_problem(m.group(1)):
-                out.append("%s.md line %d cites %r, which is not a repo path" % (kind, i, m.group(1)))
+                out.append(f"{kind}.md line {i} cites {m.group(1)!r}, which is not a repo path")
             elif citable and not citable(m.group(1), m.group(2)):
-                out.append("%s.md line %d cites %s@%s, which does not match the repo"
-                           % (kind, i, m.group(1), m.group(2)[:12]))
+                out.append(f"{kind}.md line {i} cites {m.group(1)}@{(m.group(2)[:12])}, which does "
+                           f"not match the repo")
         files[kind + ".md"] = text
     if not files:
-        out.append("no card files (%s)" % ", ".join(k + ".md" for k in KNOWLEDGE_KINDS))
+        out.append("no card files ({})".format(", ".join(k + ".md" for k in KNOWLEDGE_KINDS)))
     return files, out
 
 
@@ -260,15 +259,15 @@ def validate_converge(draft, ctx):
     reqs = set(ctx.get("requirement_ids") or ())
     for i, f in enumerate(items, 1):
         if not isinstance(f, dict):
-            out.append("finding %d is not an object" % i)
+            out.append(f"finding {i} is not an object")
             continue
         if f.get("class") not in CONVERGE_CLASSES:
             out.append("finding %d: class must be one of %s" % (i, ", ".join(CONVERGE_CLASSES)))
         if not isinstance(f.get("what"), str) or not f["what"].strip():
-            out.append("finding %d: what must say what is wrong" % i)
+            out.append(f"finding {i}: what must say what is wrong")
         anchor = f.get("requirement") or f.get("where")
         if not isinstance(anchor, str) or not anchor.strip():
-            out.append("finding %d: needs a requirement id or a where (path:line)" % i)
+            out.append(f"finding {i}: needs a requirement id or a where (path:line)")
         elif f.get("requirement") and reqs and f["requirement"] not in reqs:
             out.append("finding %d names requirement %s, which the spec does not have" % (i, f["requirement"]))
     return ({"findings.json": raw} if not out else {}), out
@@ -292,7 +291,7 @@ def ingest(kind, files, *, feature_dir, knowledge_dir=None, epoch=1):
     """Copy validated draft files into place. Returns artifact_ingested data."""
     dest = knowledge_dir if kind == "knowledge" else feature_dir
     if dest is None:
-        raise ValueError("no destination for %s" % kind)
+        raise ValueError(f"no destination for {kind}")
     os.makedirs(os.fspath(dest), exist_ok=True)
     out = []
     for name, text in sorted(files.items()):

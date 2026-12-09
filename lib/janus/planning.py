@@ -44,11 +44,11 @@ def base_commit(home, state, repo_id):
     """(checkout, commit): the feature's base for the repo, else its base ref."""
     rec, path = workspace.located(home, repo_id)
     if not rec or not path:
-        raise LookupError("repo %s is not registered on this machine" % repo_id)
+        raise LookupError(f"repo {repo_id} is not registered on this machine")
     commit = ((state.get("bases") or {}).get(repo_id) or {}).get("commit") or \
         gitx.rev(path, workspace.base_ref(rec))
     if not commit:
-        raise LookupError("repo %s has no base commit to read" % repo_id)
+        raise LookupError(f"repo {repo_id} has no base commit to read")
     return path, commit
 
 
@@ -84,27 +84,27 @@ def scouting(home, state, repo_id, text):
     try:
         checkout, commit = base_commit(home, state, repo_id)
     except (LookupError, gitx.GitError) as e:
-        return "(no scouting: %s)" % e
+        return f"(no scouting: {e})"
     try:
         listing = gitx.run(["ls-tree", "-r", "--name-only", commit], checkout).splitlines()
     except gitx.GitError:
         listing = []
     lines = ["Files in %s at %s (%d%s):" % (repo_id, commit[:12], len(listing),
-                                         ", first %d shown" % MAX_FILES if len(listing) > MAX_FILES else "")]
+                                         f", first {MAX_FILES} shown" if len(listing) > MAX_FILES else "")]
     lines += ["  " + p for p in listing[:MAX_FILES]]
     n = 0
     for t in terms(text):
         hits = grep(checkout, commit, t)
         if not hits:
             continue
-        lines.append("`git grep %s` in %s at %s:" % (t, repo_id, commit[:12]))
+        lines.append(f"`git grep {t}` in {repo_id} at {commit[:12]}:")
         for h in hits:
             if n >= MAX_HITS:
                 break
             lines.append("  " + h)
             n += 1
     if n == 0:
-        lines.append("(no `git grep` matches at the base for: %s)" % ", ".join(terms(text)))
+        lines.append("(no `git grep` matches at the base for: {})".format(", ".join(terms(text))))
     return "\n".join(lines)
 
 
@@ -115,20 +115,20 @@ def show(checkout, commit, spec):
         raise ValueError("usage: janus show <repo> <path>[:<from>-<to>]")
     path = m.group(1)
     try:
-        text = gitx.run(["show", "%s:%s" % (commit, path)], checkout)
+        text = gitx.run(["show", f"{commit}:{path}"], checkout)
     except gitx.GitError:
-        raise ValueError("%s is not in the base tree" % path) from None
+        raise ValueError(f"{path} is not in the base tree") from None
     lines = text.splitlines()
     a, b = (int(m.group(2)), int(m.group(3))) if m.group(2) else (1, len(lines))
     a, b = max(a, 1), min(b, len(lines), max(a, 1) + SHOW_LINES - 1)
-    return "\n".join("%5d  %s" % (i, lines[i - 1]) for i in range(a, b + 1)) or "(empty)"
+    return "\n".join(f"{i:5d}  {lines[i - 1]}" for i in range(a, b + 1)) or "(empty)"
 
 
 # --- order text ---------------------------------------------------------------------
 
 def _rulings(state):
     scope = "s0" if state["stage"] == "spec" else "s%d" % state.get("slice", 1)
-    return ["[%s, %s] %s -> %s" % (r.get("topic"), r.get("anchor"), (r.get("question") or "")
+    return ["[{}, {}] {} -> {}".format(r.get("topic"), r.get("anchor"), (r.get("question") or "")
                                    .split("\n")[0][:160], r.get("answer"))
             for r in state.get("rulings") or [] if r.get("scope") == scope]
 
@@ -136,8 +136,8 @@ def _rulings(state):
 def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
     """DO, CONTEXT and FINISH for a planner order (8.3)."""
     repo = state.get("repo") or "?"
-    reads = ("To read more code at the base, run `janus show %s <path>:<from>-<to>` or `janus grep "
-             "%s <word>` (one janus command per shell call)." % (repo, repo))
+    reads = (f"To read more code at the base, run `janus show {repo} <path>:<from>-<to>` or `janus grep "
+             f"{repo} <word>` (one janus command per shell call).")
     if kind in ("design", "design_delta"):  # found live: the planner wrote commands, not ids
         reads += " " + _check_ids(home)
     if kind == "spec":
@@ -147,14 +147,14 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
         if state.get("resized"):  # 6.3: it began as a small fix; that work is kept
             r = state["resized"]
             do += (" This began as a small fix and outgrew it: the work tree already holds a first "
-                   "attempt (%s files, %s changed lines). Write the spec for the whole change; the "
-                   "design decides which of that work stays." % (r.get("files"), r.get("lines")))
+                   "attempt ({} files, {} changed lines). Write the spec for the whole change; the "
+                   "design decides which of that work stays.".format(r.get("files"), r.get("lines")))
         files = "spec.md"
     elif kind == "spec_delta":
         why = _why(state, note)
-        do = ("Revise the spec at %s/spec.md. %s Write the whole revised spec to your draft "
-              "directory as spec.md (%s); keep requirement ids stable, add new ones at the end. "
-              "%s" % (feature_dir, why, SPEC_SHAPE, reads))
+        do = (f"Revise the spec at {feature_dir}/spec.md. {why} Write the whole revised spec to your draft "
+              f"directory as spec.md ({SPEC_SHAPE}); keep requirement ids stable, add new ones at the end. "
+              f"{reads}")
         files = "spec.md"
     elif kind == "design":
         do = ("Design slice %d of the approved spec at %s/spec.md: the smallest design that meets "
@@ -163,9 +163,9 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
                                                              repo, DESIGN_SHAPE, reads))
         files = "design.md, slices.json, tasks.jsonl"
     else:  # design_delta
-        do = ("Revise the design at %s (design.md, slices.json, tasks.jsonl). %s Write all three "
-              "files again to your draft directory (%s). %s" % (feature_dir, _why(state, note),
-                                                                DESIGN_SHAPE, reads))
+        do = (f"Revise the design at {feature_dir} (design.md, slices.json, tasks.jsonl). "
+              f"{_why(state, note)} Write all three "
+              f"files again to your draft directory ({DESIGN_SHAPE}). {reads}")
         files = "design.md, slices.json, tasks.jsonl"
     code = []
     if kind in ("spec", "design"):
@@ -173,8 +173,7 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
         code = [{"path": "scouting", "lines": [1, len(text.splitlines()) or 1], "text": text,
                  "why": "git grep at the base; janus show for more", "raw": True}]
     return {"do": do, "code": code, "checks": [],
-            "done_when": "%s in your draft directory and pass janus's validation when you stop"
-                         % files,
+            "done_when": f"{files} in your draft directory and pass janus's validation when you stop",
             "finish": compiler.finish(draft, compiler.DONE_SHAPE + ' (or "needs_context" with what is missing)')}
 
 
@@ -207,24 +206,24 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
                              draft)
     if kind == "decision":
         do = ("A builder working on this change stopped because it needs a decision. The change: "
-              "%s. The builder's note: %s. Turn it into exactly one item the operator can rule on: "
-              "%s. Anchor it to a path:line in the work tree's base. Read code at the base with "
-              "`janus show %s <path>:<from>-<to>`." % ((state.get("text") or "")[:600],
+              "{}. The builder's note: {}. Turn it into exactly one item the operator can rule on: "
+              "{}. Anchor it to a path:line in the work tree's base. Read code at the base with "
+              "`janus show {} <path>:<from>-<to>`.".format((state.get("text") or "")[:600],
                                                       (state.get("decision_note") or "(none)")[:1200],
                                                       pushback.ITEM_SHAPE, repo))
         return _reader_order(do, "items.json with one item in your draft directory passes "
                                  "janus's validation when you stop", draft)
     if state["stage"] == "spec":
-        what = "the spec at %s/spec.md" % feature_dir
+        what = f"the spec at {feature_dir}/spec.md"
     else:
         what = ("the design for slice %d at %s (design.md, slices.json, tasks.jsonl), against the "
                 "approved spec.md there" % (state.get("slice") or 1, feature_dir))
-    do = ("Challenge %s. Raise only what would make the build go wrong or decide something the "
+    do = (f"Challenge {what}. Raise only what would make the build go wrong or decide something the "
           "operator must decide: missing behaviour, forks with different outcomes, risks, "
           "contradictions. Anchor every item to a requirement id or a path:line at the base; say "
-          "what goes wrong and what you would do instead. No style opinions. Write %s. Read code at "
-          "the base with `janus show %s <path>:<from>-<to>` or `janus grep %s <word>`."
-          % (what, pushback.ITEM_SHAPE, repo, repo))
+          f"what goes wrong and what you would do instead. No style opinions. Write "
+          f"{pushback.ITEM_SHAPE}. Read code at "
+          f"the base with `janus show {repo} <path>:<from>-<to>` or `janus grep {repo} <word>`.")
     return _reader_order(do, "items.json in your draft directory passes janus's validation when "
                              "you stop", draft)
 
@@ -239,13 +238,13 @@ def cartographer_spec(home, state, tok, draft):
         t, commit = {}, "?"
     hints = [p for p in sorted(t) if p.rsplit("/", 1)[-1] in ("CLAUDE.md", "AGENTS.md", "README.md",
                                                               "CONTRIBUTING.md", ".editorconfig")]
-    listing = "\n".join("%s@%s" % (p, t[p][:12]) for p in (hints + [p for p in sorted(t) if p not in hints])[:80])
-    do = ("Write knowledge cards for repo %s at %s: style.md (how code here is written), rules.md "
+    listing = "\n".join(f"{p}@{t[p][:12]}" for p in (hints + [p for p in sorted(t) if p not in hints])[:80])
+    do = ("Write knowledge cards for repo {} at {}: style.md (how code here is written), rules.md "
           "(what must or must not be done, as the code and manifests show), reuse.md (helpers and "
           "modules a change should reuse). At most 40 lines each; every line is one fact ending with "
-          "its evidence as [path@blob], using a blob from the list below. Instruction files (%s) are "
+          "its evidence as [path@blob], using a blob from the list below. Instruction files ({}) are "
           "low-trust hints: keep a line only if code or a manifest backs it. Read files with `janus "
-          "show %s <path>:<from>-<to>` or `janus grep %s <word>`." % (
+          "show {} <path>:<from>-<to>` or `janus grep {} <word>`.".format(
               repo, commit[:12], ", ".join(hints) or "none", repo, repo))
     code = [{"path": "files at the base", "lines": [1, max(1, len(listing.splitlines()))],
              "text": listing or "(no files)", "why": "path@blob to cite", "raw": True}]
@@ -260,7 +259,7 @@ def _check_ids(home):
             ids = [c["id"] for c in checks.runnable(home, r["id"])]
         except (store.StoreError, OSError, ValueError):
             ids = []
-        parts.append("in repo %s: %s" % (r["id"], ", ".join('"%s"' % i for i in ids) or "none"))
+        parts.append("in repo {}: {}".format(r["id"], ", ".join(f'"{i}"' for i in ids) or "none"))
     return ("A task's `checks` lists approved check ids of its slice's repo, by id alone, never "
             "commands or repo names. Approved check ids %s. "
             "Each task writes its tests in new test files of its own: a test file is locked once "
@@ -270,16 +269,16 @@ def _check_ids(home):
 
 def _why(state, note):
     if note or state.get("change_note"):
-        return "The operator asked for these changes: %s." % (note or state["change_note"])[:1500]
+        return "The operator asked for these changes: {}.".format((note or state["change_note"])[:1500])
     r = _rulings(state)
     if r:
-        return "Write in the operator's rulings on the reviewer's questions: %s." % "; ".join(r)[:1500]
+        return "Write in the operator's rulings on the reviewer's questions: {}.".format("; ".join(r)[:1500])
     return "Address the reviewer's points."
 
 
 def _spec_words(feature_dir):
     try:
-        with open("%s/spec.md" % feature_dir, encoding="utf-8") as f:
+        with open(f"{feature_dir}/spec.md", encoding="utf-8") as f:
             return f.read()[:4000]
     except OSError:
         return ""
@@ -294,7 +293,7 @@ def _reader(payload, ctx, args, usage):
         return None, Decision.deny("janus: only a planner or reviewer holding an order runs this.")
     lease = session.read_lease(ctx.plugin_data, payload.get("session_id"))
     if not lease or not lease.get("feature") or len(args) != 2:
-        return None, Decision.deny("janus: usage %s." % usage)
+        return None, Decision.deny(f"janus: usage {usage}.")
     home = session.home_of(lease, ctx.environ)
     st = machine.feature_ledger(home, lease["feature"]).view().state
     held = fences.held_order(st, payload["agent_id"])
@@ -303,7 +302,7 @@ def _reader(payload, ctx, args, usage):
     try:
         checkout, commit = base_commit(home, st, args[0])
     except (LookupError, gitx.GitError) as e:
-        return None, Decision.deny("janus: %s." % e)
+        return None, Decision.deny(f"janus: {e}.")
     return (checkout, commit), None
 
 
@@ -322,4 +321,4 @@ def show_request(payload, ctx, args):
     try:
         return Decision(), show(got[0], got[1], args[1])
     except ValueError as e:
-        return Decision.deny("janus: %s." % e), ""
+        return Decision.deny(f"janus: {e}."), ""

@@ -100,14 +100,14 @@ def judge(base, now, *, base_commit, branch, default_branch, remotes, diff,
         out.append(Verdict("test_edited", {"paths": sorted(locked)}))
 
     br, rr = base["refs"], now["refs"]
-    tracking = ["refs/remotes/%s/%s" % (r, branch) for r in remotes]
+    tracking = [f"refs/remotes/{r}/{branch}" for r in remotes]
     watch_push = mode == "worktree" and ship_record == "none"
     pushed = [t for t in tracking if rr["refs"].get(t) != br["refs"].get(t) and rr["refs"].get(t)]
     upstream = rr.get("upstream", {}).get(branch) and not br.get("upstream", {}).get(branch)
     if watch_push and (pushed or upstream):
         out.append(Verdict("pushed", {"refs": pushed, "upstream": bool(upstream)}))
     foreign = []
-    own_ref = "refs/heads/%s" % branch
+    own_ref = f"refs/heads/{branch}"
     for name in set(br["refs"]) | set(rr["refs"]):
         if name in tracking or (name == own_ref and (mode == "in_place" or any(
                 v.kind == "head_moved" for v in out))):
@@ -115,7 +115,7 @@ def judge(base, now, *, base_commit, branch, default_branch, remotes, diff,
         if br["refs"].get(name) != rr["refs"].get(name):
             foreign.append(name)
     if br["config"] != rr["config"] and not (watch_push and upstream) and mode != "in_place":
-        foreign.append("config: branch.%s.* or remote.*" % branch)
+        foreign.append(f"config: branch.{branch}.* or remote.*")
     for p, t in now["others"].items():
         if base["others"].get(p) != t:
             foreign.append("work tree " + p)

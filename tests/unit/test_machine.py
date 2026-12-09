@@ -107,11 +107,11 @@ def grant_tokens(args):
     for st in args["steps"]:
         built, judged = st.startswith("="), st.endswith("-")
         tid, n = st.strip("=-").rsplit(".", 1)
-        t, n = "%s.%s" % (args["scope"], tid), int(n)
-        out.append({"b": None if built else "%s.b%d" % (t, n),
-                    "j": "%s.j%d" % (t, n) if args["judge"] and not judged else None,
-                    "rb": "%s.b%d" % (t, n + 1) if args["judge"] else None,
-                    "rj": "%s.j%d" % (t, n + 1) if args["judge"] else None})
+        t, n = "{}.{}".format(args["scope"], tid), int(n)
+        out.append({"b": None if built else f"{t}.b{n}",
+                    "j": f"{t}.j{n}" if args["judge"] and not judged else None,
+                    "rb": f"{t}.b{n + 1}" if args["judge"] else None,
+                    "rj": f"{t}.j{n + 1}" if args["judge"] else None})
     return out
 
 
@@ -121,7 +121,7 @@ def answer_cause(gate, option):
         return "card:Resume"
     if gate == "challenge":
         return "card:challenge"
-    return "card:%s" % option
+    return f"card:{option}"
 
 class Sim:
     """In-memory ledger: apply guard output with sequence numbers, keep the log."""
@@ -567,7 +567,7 @@ class FeaturePath(unittest.TestCase):
         it = {"topic": "t", "severity": "P1", "kind": "fork", "anchor": "R1",
               "outcomes": ["a", "b"], "question": "Q?", "why": "w",
               "options": [{"label": "A"}, {"label": "B"}], "recommend": 0, "reversible": True}
-        items = [dict(it, topic="t%d" % i) for i in range(5)]
+        items = [dict(it, topic=f"t{i}") for i in range(5)]
         card, _ = pushback.compose(items)
         s = self.start()
         self.run_role(s)
@@ -813,12 +813,12 @@ class Grants(unittest.TestCase):
         self.done(s)
         self.done(s)
         for n, new in ((1, "t04"), (2, "t05")):
-            self.conv(s, {"remaining": 1, "summary": "round %d" % n})
+            self.conv(s, {"remaining": 1, "summary": f"round {n}"})
             tok = s.state["authorised"]
             s.do(machine.release_order, tok, "ag")
             plan = ["t01", "t02", "t04"] + (["t05"] if n == 2 else [])
             s.do(machine.role_done, tok, status="done", data={"plan": {"1": plan, "2": ["t03"]}})
-            s.answer("Approve and run this slice", tid="tuR%d" % n)
+            s.answer("Approve and run this slice", tid=f"tuR{n}")
             self.assertEqual(s.state["task"]["id"], new)
             self.done(s)
         self.assertEqual(s.state["stage"], "slice_ready")              # no third converge
@@ -887,13 +887,13 @@ class ShipOrder(unittest.TestCase):
         order = []
         for n, repo in ((1, "lib"), (2, "app1"), (3, "app2")):
             s.do(lambda st, r=repo: [ledger.event("base_taken", {"repo": r, "commit": "c0", "mode": "worktree"})])
-            s.answer("Approve and run this slice", tid="p%d" % n)
+            s.answer("Approve and run this slice", tid=f"p{n}")
             tok = s.state["authorised"]
             s.do(machine.release_order, tok, "ag")
             s.do(machine.order_done, tok, status="done", checks_green=True, reconciled=True, files=1, lines=2)
-            s.answer("Approve", tid="s%d" % n)
+            s.answer("Approve", tid=f"s{n}")
             self.assertEqual((s.state["stage"], s.state["repo"]), ("ship_prep", repo))
-            s.do(machine.commit_seen, repo=repo, commit="c%d" % n, tree_matches=True)
+            s.do(machine.commit_seen, repo=repo, commit=f"c{n}", tree_matches=True)
             order.append(repo)
             if repo == "lib":
                 self.assertEqual(s.state["stage"], "awaiting_external")  # both consumers wait
@@ -992,12 +992,12 @@ class PropertyTest(unittest.TestCase):
         labels = st["cards"].get(gate, {}).get("labels") if gate else None
         option = rng.choice(labels) if labels and rng.random() < .75 else rng.choice(self.OPTIONS)
         causes = [
-            (3, ("show", machine.show_card, ("tu%d" % rng.randrange(2),), {})),
-            (4, ("answer", machine.answer_card, ("tu%d" % rng.randrange(2), option), {})),
+            (3, ("show", machine.show_card, (f"tu{rng.randrange(2)}",), {})),
+            (4, ("answer", machine.answer_card, (f"tu{rng.randrange(2)}", option), {})),
             (1, ("reissue", machine.reissue_card, (), {})),
             (2, ("prepared", machine.prepared, (), {"repo": "app", "ok": rng.random() < .8,
                  "reason": rng.choice(["env_blocked", "fetch_stale", "x"])})),
-            (2, ("release", machine.release_order, (tok, "ag%d" % rng.randrange(9)), {})),
+            (2, ("release", machine.release_order, (tok, f"ag{rng.randrange(9)}"), {})),
             (3, ("order_done", machine.order_done, ((live or [tok])[0],),
                  {"status": rng.choice(self.STATUSES), "checks_green": rng.random() < .9,
                   "reconciled": rng.random() < .9, "files": rng.randrange(8),
@@ -1006,7 +1006,7 @@ class PropertyTest(unittest.TestCase):
                  {"verdict": rng.choice(["approve", "concern", "reject", "reject", "reject", "bogus"]
                                         + ["reject"] * 4 * st.get("judge_rejects", 0)),
                   "note": "n", "evidence": [{"command": "x"}]})),
-            (2, ("commit_seen", machine.commit_seen, (), {"repo": "app", "commit": "c%d" % rng.randrange(3),
+            (2, ("commit_seen", machine.commit_seen, (), {"repo": "app", "commit": f"c{rng.randrange(3)}",
                  "tree_matches": rng.random() < .6,
                  "checks_green": rng.choice([None, True, False])})),
             (1, ("commit_failed", machine.commit_failed, (), {"repo": "app", "excerpt_hash": "h"})),
@@ -1024,7 +1024,7 @@ class PropertyTest(unittest.TestCase):
             (2, ("hand_edit", machine.hand_edit, (), {"tree": rng.choice(["t0", "t1", "t2"])})),
             (1, ("retry_builder", machine.retry_builder, (), {"note": "again"})),
             (2, ("commit_detected", machine.commit_detected, (), {"repo": "app",
-                 "commit": "c%d" % rng.randrange(3), "tree": "t"})),
+                 "commit": f"c{rng.randrange(3)}", "tree": "t"})),
             (1, ("change_note", machine.stage_note, (rng.choice(["fix it", ""]),), {})),
             (.5, ("scope", machine.scope_change, (rng.choice(["add retries", ""]),), {})),
             (4, ("role_done", machine.role_done, ((live or [tok])[0],),

@@ -94,7 +94,7 @@ class Scenario(Base):
         self.assertFalse(pre.denied, pre.stderr)
         for cmd in ("git checkout -- README.md", "git clean -fd", "rm README.md",
                     "git stash", "git restore README.md"):
-            pre, _ = self.agent.bash("cd '%s' && %s" % (self.c, cmd))
+            pre, _ = self.agent.bash(f"cd '{self.c}' && {cmd}")
             self.assertTrue(pre.denied, cmd)
         # meanwhile the operator edits elsewhere and runs an install
         (self.c / "notes.md").write_text("operator's own notes\n")
@@ -129,7 +129,7 @@ class Scenario(Base):
         self.assertFalse(pre.denied, pre.stderr)
         out = self.r.feed(self.b.user_prompt("how is it going?"))
         status = json.dumps(out.output)
-        self.assertIn("builder editing %s on work, don't switch branch here" % self.c, status)
+        self.assertIn(f"builder editing {self.c} on work, don't switch branch here", status)
 
     def test_default_branch_moves_the_work_to_a_worktree(self):
         self.go_in_place()
@@ -220,9 +220,9 @@ class ReviewFixes(Base):
         self.assertIn("uncommitted edits", pre.stderr)
         for cmd in ("echo x > README.md", "sed -i s/a/b/ README.md", "cp a README.md",
                     "git apply p.diff", "find . -name x -delete"):
-            pre, _ = self.agent.bash("cd '%s' && %s" % (self.c, cmd))
+            pre, _ = self.agent.bash(f"cd '{self.c}' && {cmd}")
             self.assertTrue(pre.denied, cmd)
-        pre, _ = self.agent.bash("cd '%s' && python3 -m pytest -q 2>&1 >/dev/null" % self.c)
+        pre, _ = self.agent.bash(f"cd '{self.c}' && python3 -m pytest -q 2>&1 >/dev/null")
         self.assertFalse(pre.denied, pre.stderr)
         self.agent.write(self.c / "src" / "app.py", "def greet():\n    return 'hello'\n")
         (self.c / "made.txt").write_text("by a shell command\n")

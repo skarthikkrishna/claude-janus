@@ -140,7 +140,7 @@ class LedgerTest(unittest.TestCase):
 
     def test_eight_writers_race_to_release_one_order(self):
         procs = [subprocess.Popen([sys.executable, "-c", WORKER, str(self.home.path), "race",
-                                   "5", "w%d" % i], env=self.env(), stdout=subprocess.PIPE,
+                                   "5", f"w{i}"], env=self.env(), stdout=subprocess.PIPE,
                                   text=True) for i in range(8)]
         wins = [int(p.communicate(timeout=120)[0]) for p in procs]
         self.assertEqual(sum(wins), 1)
@@ -152,7 +152,7 @@ class LedgerTest(unittest.TestCase):
                                   env=self.env(), stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True)
         procs = [subprocess.Popen([sys.executable, "-c", WORKER, str(self.home.path), "tick",
-                                   "500", "w%d" % i], env=self.env(), stdout=subprocess.PIPE,
+                                   "500", f"w{i}"], env=self.env(), stdout=subprocess.PIPE,
                                   text=True) for i in range(8)]
         self.assertEqual(sum(int(p.communicate(timeout=300)[0]) for p in procs), 4000)
         out, err = reader.communicate(timeout=60)

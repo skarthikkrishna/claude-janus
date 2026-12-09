@@ -9,7 +9,7 @@ def record_rulings(state, rulings, scope):
     topic supersedes the active one."""
     have = state.setdefault("rulings", [])
     for r in rulings or []:
-        r = dict(r, scope=scope, id="d%d" % (len(have) + 1))
+        r = dict(r, scope=scope, id=f"d{len(have) + 1}")
         for old in have:
             if old.get("topic") == r.get("topic") and not old.get("undone") and \
                     not old.get("superseded_by"):

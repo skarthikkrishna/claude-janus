@@ -29,7 +29,7 @@ HANDLERS = {}
 
 def deadline_for(event, tool=None):
     """max(timeout - 5 s, timeout x 0.7): a hook that times out lets the action proceed."""
-    t = TIMEOUTS.get("%s:%s" % (event, tool), TIMEOUTS.get(event, 15))
+    t = TIMEOUTS.get(f"{event}:{tool}", TIMEOUTS.get(event, 15))
     return max(t - 5, t * 0.7)
 
 
@@ -69,7 +69,7 @@ def log_error(environ, event, text):
         p = paths.plugin_data(environ).errors_log
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as f:
-            f.write("%s %s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), event,
+            f.write("{} {} {}\n".format(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), event,
                                     text.replace("\n", "\n    ")))
     except (OSError, paths.PathRefused):
         pass
@@ -83,7 +83,7 @@ def run(event, raw, environ):
         if not isinstance(payload, dict):
             raise ValueError("payload is not an object")
     except ValueError as e:
-        log_error(environ, event, "unparseable payload: %s" % e)
+        log_error(environ, event, f"unparseable payload: {e}")
         return render(event, failure(event, "could not read the hook payload"))
     sid = payload.get("session_id")
     try:
@@ -99,7 +99,7 @@ def run(event, raw, environ):
         result = render(event, fn(payload, ctx) if fn else Decision())
     except Exception:  # noqa: BLE001 - fail-safe: fail closed (7.3); the trace goes to errors.log
         log_error(environ, event, traceback.format_exc())
-        d = failure(event, "internal error in the %s hook" % event)
+        d = failure(event, f"internal error in the {event} hook")
         if event in ("Stop", "SubagentStop") and payload.get("stop_hook_active"):
             d = Decision()  # already blocked once for this stop: do not loop the session
         result = render(event, d)
@@ -115,7 +115,7 @@ def main(argv=None):
     if event in EVENTS:
         code, out, err = run(event, raw, os.environ)
     elif event.startswith("Pre"):  # an unknown gate event: fail closed
-        code, out, err = 2, "", "janus: unknown hook event %r. Run `janus doctor`.\n" % event
+        code, out, err = 2, "", f"janus: unknown hook event {event!r}. Run `janus doctor`.\n"
     else:
         code, out, err = 0, "", ""
     if out:

@@ -49,25 +49,25 @@ class BadDecision(ValueError):
 def render(event, d):
     """(exit code, stdout, stderr) for the platform."""
     if d.kind not in (PASS, ALLOW, DENY, BLOCK, REWRITE):
-        raise BadDecision("unknown decision kind %r" % d.kind)
+        raise BadDecision(f"unknown decision kind {d.kind!r}")
     if d.kind in (DENY, BLOCK):
         if event in TOOL_EVENTS and d.kind == BLOCK or event in STOP_EVENTS and d.kind == DENY:
-            raise BadDecision("%s cannot %s" % (event, d.kind))
+            raise BadDecision(f"{event} cannot {d.kind}")
         if not d.reason:
-            raise BadDecision("a %s needs a reason" % d.kind)
+            raise BadDecision(f"a {d.kind} needs a reason")
         if event == "UserPromptSubmit":
             out = {"decision": "block", "reason": d.reason}
             if d.suppress:
                 out["suppressOriginalPrompt"] = True
             return 0, _dump(out), ""
         if event not in TOOL_EVENTS | STOP_EVENTS:
-            raise BadDecision("%s cannot %s" % (event, d.kind))
+            raise BadDecision(f"{event} cannot {d.kind}")
         return 2, "", d.reason.rstrip("\n") + "\n"
 
     out, specific = {}, {}
     if d.kind == ALLOW:
         if event not in TOOL_EVENTS:
-            raise BadDecision("%s cannot allow" % event)
+            raise BadDecision(f"{event} cannot allow")
         specific["permissionDecision"] = "allow"
         if d.reason:
             specific["permissionDecisionReason"] = d.reason
@@ -77,7 +77,7 @@ def render(event, d):
         specific["updatedInput"] = d.updated_input
     if d.context:
         if event not in CONTEXT_EVENTS:
-            raise BadDecision("%s takes no additionalContext" % event)
+            raise BadDecision(f"{event} takes no additionalContext")
         specific["additionalContext"] = d.context
     if specific:
         out["hookSpecificOutput"] = dict(hookEventName=event, **specific)
@@ -88,7 +88,7 @@ def render(event, d):
 
 def failure(event, message):
     """What a handler that raised (or could not run) yields: fail closed (7.3)."""
-    text = "janus: %s. Run `janus doctor`." % message
+    text = f"janus: {message}. Run `janus doctor`."
     if event in TOOL_EVENTS:
         return Decision.deny(text)
     if event in STOP_EVENTS or event == "UserPromptSubmit":

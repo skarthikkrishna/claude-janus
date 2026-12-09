@@ -38,7 +38,7 @@ class Base(unittest.TestCase):
         old = time.time() - seconds
         hb = self.ws.plugin_data / "heartbeat" / self.b.session_id
         for f in hb.iterdir():
-            f.write_text("exit %.3f 1\n" % old)
+            f.write_text(f"exit {old:.3f} 1\n")
             os.utime(f, (old, old))
 
 
@@ -107,7 +107,7 @@ class RequestVerbTest(Base):
 
         def prepare(payload, ctx, args):
             calls.append(args)
-            return Decision(), "prepared %s\n" % args[0]
+            return Decision(), f"prepared {args[0]}\n"
         requests.HANDLERS["prepare"] = prepare
         code, out, _ = self.run_hook("janus prepare fix")
         self.assertEqual(code, 0)

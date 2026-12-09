@@ -5,7 +5,7 @@ verbatim. This module is the only place the format is written or read.
 import re
 
 ROLES = {"p": "planner", "r": "reviewer", "b": "builder", "j": "judge", "c": "cartographer"}
-TOKEN = re.compile(r"^(f\d+)\.(s\d+)\.(t\d+)\.([%s])(\d+)$" % "".join(ROLES))
+TOKEN = re.compile(r"^(f\d+)\.(s\d+)\.(t\d+)\.([{}])(\d+)$".format("".join(ROLES)))
 
 
 class BadToken(ValueError):
@@ -13,18 +13,18 @@ class BadToken(ValueError):
 
 
 def make(feature, scope, task, letter, attempt):
-    return "%s.%s.%s.%s%d" % (feature, scope, task, letter, attempt)
+    return f"{feature}.{scope}.{task}.{letter}{attempt}"
 
 
 def prefix(feature, scope, task, letter):
     """A token without its attempt number: what the attempts of one order share."""
-    return "%s.%s.%s.%s" % (feature, scope, task, letter)
+    return f"{feature}.{scope}.{task}.{letter}"
 
 
 def parse(tok):
     m = TOKEN.match(tok or "")
     if not m:
-        raise BadToken("%r is not an order token" % tok)
+        raise BadToken(f"{tok!r} is not an order token")
     return {"feature": m.group(1), "scope": m.group(2), "task": m.group(3),
             "role": ROLES[m.group(4)], "attempt": int(m.group(5))}
 

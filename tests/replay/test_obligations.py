@@ -35,7 +35,7 @@ class Obligations(TwoRepos):
         self.prompt("/janus change lib's greeting")
         self.card("Register these")
         for r in ("app", "lib"):
-            extra = [checks.make(r, cid, ["node", "-e", "process.exit(%d)" % code])
+            extra = [checks.make(r, cid, ["node", "-e", f"process.exit({code})"])
                      for cid, code in lib_checks] if r == "lib" else []
             checks.stage(self.home, r, [checks.make(r, "test", ["node", "-e", "process.exit(0)"])]
                          + extra)
@@ -47,7 +47,7 @@ class Obligations(TwoRepos):
             self.role("reviewer", {"items.json": "[]"})
         self.card("Approve")
         blob = git(self.ws.env_git, self.ws.repos["lib"].checkout, "rev-parse", "origin/main:src/lib.py").strip()
-        self.role("cartographer", {"style.md": "- plain functions [src/lib.py@%s]\n" % blob[:12]})
+        self.role("cartographer", {"style.md": f"- plain functions [src/lib.py@{blob[:12]}]\n"})
         tasks = [{"id": "t01", "slice": 1, "title": "shout", "requirement_ids": ["R1"],
                   "owns": ["src/lib.py"], "checks": ["test"]}]
         self.role("planner", {"design.md": "One task.\n",
@@ -59,7 +59,7 @@ class Obligations(TwoRepos):
         self.assertEqual([(o["task"], o["files"], o["consumers"]) for o in st["obligations"]],
                          [("t01", ["src/lib.py"], ["app"])])
         if note:
-            self.set_line("set note: %s" % note)
+            self.set_line(f"set note: {note}")
         card, _ = self.card(grant)
         self.assertIn("Compatibility: t01 changes exported surface in lib", card["questions"][0]["question"])
         self.prepare()

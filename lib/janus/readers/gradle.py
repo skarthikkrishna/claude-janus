@@ -12,16 +12,16 @@ from janus.readers import fact, register, unparsed
 CONFIGS = ("implementation", "api", "compileOnly", "runtimeOnly", "testImplementation",
            "testRuntimeOnly", "testCompileOnly", "annotationProcessor", "kapt", "classpath")
 STR = r"""(?:'([^'$]*)'|"([^"$]*)")"""
-DEP_STR = re.compile(r"^(%s)\s*\(?\s*%s\s*\)?$" % ("|".join(CONFIGS), STR))
-DEP_CAT = re.compile(r"^(%s)\s*\(?\s*libs\.([A-Za-z0-9_.-]+)\s*\)?$" % "|".join(CONFIGS))
-DEP_PROJ = re.compile(r"^(%s)\s*\(?\s*project\s*\(\s*%s\s*\)\s*\)?$" % ("|".join(CONFIGS), STR))
+DEP_STR = re.compile(r"^({})\s*\(?\s*{}\s*\)?$".format("|".join(CONFIGS), STR))
+DEP_CAT = re.compile(r"^({})\s*\(?\s*libs\.([A-Za-z0-9_.-]+)\s*\)?$".format("|".join(CONFIGS)))
+DEP_PROJ = re.compile(r"^({})\s*\(?\s*project\s*\(\s*{}\s*\)\s*\)?$".format("|".join(CONFIGS), STR))
 
 
 def _blocks(text, name):
     """Bodies of `name { ... }` blocks (balanced braces; strings with braces are rare
     enough in dependency blocks that a brace inside a string is refused below)."""
     out, i = [], 0
-    rx = re.compile(r"(^|[\s;])%s\s*\{" % re.escape(name))
+    rx = re.compile(rf"(^|[\s;]){re.escape(name)}\s*\{{")
     while True:
         m = rx.search(text, i)
         if not m:
@@ -31,7 +31,7 @@ def _blocks(text, name):
             depth += {"{": 1, "}": -1}.get(text[j], 0)
             j += 1
         if depth:
-            raise ValueError("unbalanced braces after %s" % name)
+            raise ValueError(f"unbalanced braces after {name}")
         out.append(text[m.end():j - 1])
         i = j
 
@@ -47,7 +47,7 @@ def read_gradle(path, text, ctx):
     base = path.rsplit("/", 1)[-1]
     out = []
     if base.startswith("settings"):
-        m = re.search(r"rootProject\.name\s*=\s*%s" % STR, src)
+        m = re.search(rf"rootProject\.name\s*=\s*{STR}", src)
         if m:
             out.append(fact("module", "gradle-root:" + (m.group(1) or m.group(2)), None, "low"))
         for inc in re.finditer(r"(?m)^\s*include\s*\(?(.*?)\)?\s*$", src):
@@ -67,8 +67,8 @@ def read_gradle(path, text, ctx):
             if m:
                 coord = (m.group(2) or m.group(3)).split(":")
                 if len(coord) < 2:
-                    return unparsed(path, "dependency notation %r" % line[:60])
-                out.append(fact("requires", "maven:%s:%s" % (coord[0], coord[1]),
+                    return unparsed(path, f"dependency notation {line[:60]!r}")
+                out.append(fact("requires", f"maven:{coord[0]}:{coord[1]}",
                                 {"version": coord[2] if len(coord) > 2 else None}, "low"))
                 continue
             m = DEP_CAT.match(line)
@@ -78,8 +78,8 @@ def read_gradle(path, text, ctx):
                 continue
             if DEP_PROJ.match(line):
                 continue  # a sibling project in the same build: not an edge between repos
-            return unparsed(path, "dependencies declared through code: %r" % line[:60])
-    g = re.search(r"(?m)^\s*group\s*=\s*%s" % STR, src)
+            return unparsed(path, f"dependencies declared through code: {line[:60]!r}")
+    g = re.search(rf"(?m)^\s*group\s*=\s*{STR}", src)
     if g:
         out.append(fact("module", "gradle-group:" + (g.group(1) or g.group(2)), None, "low"))
     return out

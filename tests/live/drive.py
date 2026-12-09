@@ -40,7 +40,7 @@ def type_line(target, text):
     keys(target, "Enter")
     for i in range(4):  # an Enter that lands while the UI redraws is lost: check and resend
         time.sleep(2)
-        if not re.search(r"\n❯ %s\s*\n" % re.escape(text), screen(target)):
+        if not re.search(rf"\n❯ {re.escape(text)}\s*\n", screen(target)):
             break
         if "Enter to select" in screen(target):
             break
@@ -78,12 +78,12 @@ def main():
     ap.add_argument("--rotate-after", type=int, default=0)
     ap.add_argument("--grant", default="slice")
     a = ap.parse_args()
-    root = os.path.expanduser("~/.janus-probes-tmp/live-%s" % a.name)
+    root = os.path.expanduser(f"~/.janus-probes-tmp/live-{a.name}")
     os.environ["JANUS_HOME"] = os.path.join(root, "janus")
     from janus import ledger, machine, meter, paths
     home = paths.state_home("default")
     log = open(os.path.join(root, "drive.log"), "a")
-    target = "janus-%s" % a.name
+    target = f"janus-{a.name}"
     rotated, idle_since = False, None
     t_end = time.time() + a.minutes * 60
 
@@ -105,7 +105,7 @@ def main():
     while time.time() < t_end:
         time.sleep(4)
         if spent() > a.cap:
-            note("STOP: spend %.2f over the cap %.2f" % (spent(), a.cap))
+            note(f"STOP: spend {spent():.2f} over the cap {a.cap:.2f}")
             break
         st = state()
         if st and st.get("stage") == "done":
@@ -182,7 +182,7 @@ def main():
                                     "claude", "--plugin-dir", PLUGIN, "--model", "haiku",
                                     "--setting-sources", "project", "--strict-mcp-config"], check=False)
                     time.sleep(8)
-                    target = "%s:1" % ("janus-%s" % a.name)
+                    target = "{}:1".format(f"janus-{a.name}")
                     keys(target, "Down", "Enter")  # trust the folder
                     time.sleep(5)
                     for f in prof.glob("*.json"):  # restore, so session 2 is not rotated too
@@ -195,12 +195,12 @@ def main():
                     note("ROTATE: session 2 typed /janus")
                 else:
                     type_line(target, "continue")
-                    note("nudge: continue (tasks done %s, stage %s)" % (
+                    note("nudge: continue (tasks done {}, stage {})".format(
                         len((st or {}).get("tasks_done") or []), (st or {}).get("stage")))
                 idle_since = None
         else:
             idle_since = None
-    note("END spend %.3f" % spent())
+    note(f"END spend {spent():.3f}")
 
 
 if __name__ == "__main__":

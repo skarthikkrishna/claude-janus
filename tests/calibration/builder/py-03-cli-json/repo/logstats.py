@@ -25,7 +25,7 @@ def main(argv=None):
     with open(args.logfile) as f:
         counts = summarise(f)
     for key in ("2xx", "3xx", "4xx", "5xx", "skipped"):
-        print("%s %d" % (key, counts[key]))
+        print(f"{key} {counts[key]}")
     return 0
 
 

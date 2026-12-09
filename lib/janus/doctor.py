@@ -25,7 +25,7 @@ def check_python(version=None, executable=None):
     v = "%d.%d" % tuple(version[:2])
     if tuple(version[:2]) < MIN_PYTHON:
         return FAIL, "Python %s at %s is below %d.%d" % ((v, executable) + MIN_PYTHON)
-    return OK, "Python %s at %s" % (v, executable)
+    return OK, f"Python {v} at {executable}"
 
 
 def check_plugin(root=ROOT, environ=None):
@@ -34,7 +34,7 @@ def check_plugin(root=ROOT, environ=None):
     try:
         hooks = json.loads((root / "hooks" / "hooks.json").read_text())["hooks"]
     except (OSError, ValueError, KeyError) as e:
-        return FAIL, "hooks/hooks.json unreadable: %s" % e
+        return FAIL, f"hooks/hooks.json unreadable: {e}"
     missing = [ev for ev in EVENTS
                if not any("shim.sh\" " + ev in h.get("command", "")
                           for entry in hooks.get(ev, []) for h in entry.get("hooks", []))]
@@ -44,9 +44,9 @@ def check_plugin(root=ROOT, environ=None):
         return FAIL, "hooks/shim.sh missing"
     dupes = enabled_janus_plugins(environ)
     if len(dupes) > 1:
-        return FAIL, ("more than one enabled plugin named janus (%s): one set of hooks is "
-                      "dropped; disable all but one" % ", ".join(dupes))
-    return OK, "hooks registered for %d events" % len(EVENTS)
+        return FAIL, ("more than one enabled plugin named janus ({}): one set of hooks is "
+                      "dropped; disable all but one".format(", ".join(dupes)))
+    return OK, f"hooks registered for {len(EVENTS)} events"
 
 
 def config_dir(environ):
@@ -106,14 +106,13 @@ def check_heartbeats(environ, now=None):
     beats = [b for b in heartbeats(environ, now) if b[0] in bound]
     if not bound:
         return OK, "no bound session"
-    stuck = sorted("%s/%s" % (s, e) for s, e, ph, age in beats
+    stuck = sorted(f"{s}/{e}" for s, e, ph, age in beats
                    if ph == "enter" and age > ENTRY_GRACE_S)
     if stuck:
         return FAIL, "handler entered and never exited: " + ", ".join(stuck)
     if not beats or min(age for *_, age in beats) > HEARTBEAT_STALE_S:
         return FAIL, "no hook handler has run in a bound session in the last hour"
-    return OK, "%d bound session(s), last handler %.0f s ago" % (
-        len(bound), min(age for *_, age in beats))
+    return OK, f"{len(bound)} bound session(s), last handler {min(age for *_, age in beats):.0f} s ago"
 
 
 def check_locking(home_path):
@@ -126,16 +125,16 @@ def check_locking(home_path):
             lockp = Path(d) / "probe.lock"
             with hostos.lock(lockp):
                 if not hostos.is_locked(lockp):
-                    return FAIL, "a held lock on %s did not exclude a second holder" % home_path
+                    return FAIL, f"a held lock on {home_path} did not exclude a second holder"
             target = Path(d) / "probe.json"
             for i in range(3):
                 store.write_json(target, "snapshot", {"i": i})
             if store.read_json(target, "snapshot").get("i") != 2 or \
                     sorted(p.name for p in Path(d).iterdir()) != ["probe.json", "probe.lock"]:
-                return FAIL, "atomic replace misbehaved on %s" % home_path
+                return FAIL, f"atomic replace misbehaved on {home_path}"
     except OSError as e:
-        return FAIL, "cannot test locking on %s: %s" % (home_path, e)
-    return OK, "locking and atomic replace sound on %s" % home_path
+        return FAIL, f"cannot test locking on {home_path}: {e}"
+    return OK, f"locking and atomic replace sound on {home_path}"
 
 
 def check_wsl_drive(home_path, *, wsl=None):
@@ -149,9 +148,8 @@ def check_wsl_drive(home_path, *, wsl=None):
 def check_answer_timeout(environ):
     where = cards.answer_timeout(environ)
     if where:
-        return FAIL, ("askUserQuestionTimeout is set in %s: a timed-out dialog cannot be told "
-                      "from a click (probe 0.2), so approval cards are not issued; remove it"
-                      % where)
+        return FAIL, (f"askUserQuestionTimeout is set in {where}: a timed-out dialog cannot be told "
+                      "from a click (probe 0.2), so approval cards are not issued; remove it")
     return OK, "no answer timeout set"
 
 
@@ -195,7 +193,7 @@ def git_version(run=None):
 
 
 def _repo_name(home, r):
-    return "%s/%s" % (home.path.name, r["id"])
+    return "{}/{}".format(home.path.name, r["id"])
 
 
 def check_git(environ, version=None):
@@ -212,21 +210,21 @@ def check_git(environ, version=None):
             n += 1
             p = r.get("path")
             if not footprint.is_repo(p):  # .git may be a file (a linked work tree)
-                bad.append("%s: no repository at %s" % (_repo_name(home, r), p))
+                bad.append(f"{_repo_name(home, r)}: no repository at {p}")
                 continue
             if r.get("remote_name"):
                 try:
-                    url = gitx.config_get(p, "remote.%s.url" % r["remote_name"])
+                    url = gitx.config_get(p, "remote.{}.url".format(r["remote_name"]))
                 except gitx.GitError as e:
-                    bad.append("%s: %s" % (_repo_name(home, r), e))
+                    bad.append(f"{_repo_name(home, r)}: {e}")
                     continue
                 if workspace.normalise_remote(url) != r.get("remote"):
-                    bad.append("%s: remote %s is now %s, registered %s" % (
+                    bad.append("{}: remote {} is now {}, registered {}".format(
                         _repo_name(home, r), r["remote_name"],
                         workspace.normalise_remote(url) if url else "gone", r.get("remote")))
     if bad:
         return FAIL, "; ".join(bad)
-    return OK, "git %s; %d registered repo(s) present" % (v, n)
+    return OK, f"git {v}; {n} registered repo(s) present"
 
 
 def check_fetch(environ):
@@ -236,18 +234,18 @@ def check_fetch(environ):
         for r in _repos(home):
             n += 1
             if not (r.get("fetch") or {}).get("enabled", True) or not r.get("remote_name"):
-                notes.append("%s: fetch disabled" % _repo_name(home, r))
+                notes.append(f"{_repo_name(home, r)}: fetch disabled")
                 continue
             res = fetch.read_result(home, r["id"])
             if res.get("finished") and res.get("exit") not in (0, None):
-                bad.append("%s: last fetch failed: %s" % (_repo_name(home, r),
-                                                         res.get("err") or "exit %s" % res["exit"]))
+                bad.append("{}: last fetch failed: {}".format(_repo_name(home, r),
+                                                         res.get("err") or "exit {}".format(res["exit"])))
     if bad:
         return FAIL, "; ".join(bad + notes) + (" (credentials that need a prompt are the usual "
                                                "cause)")
     if not n:
         return OK, "no registered repo"
-    return OK, "; ".join(notes) if notes else "%d repo(s): last fetch fine or not run yet" % n
+    return OK, "; ".join(notes) if notes else f"{n} repo(s): last fetch fine or not run yet"
 
 
 def check_commit_hooks(environ):
@@ -259,16 +257,16 @@ def check_commit_hooks(environ):
             if not footprint.is_repo(p):
                 continue
             wt_root = home.worktrees_dir
-            for wt in sorted(wt_root.glob("*/%s" % r["id"])) if wt_root.is_dir() else ():
+            for wt in sorted(wt_root.glob("*/{}".format(r["id"]))) if wt_root.is_dir() else ():
                 if not gitx.is_work_tree(wt):
                     continue
                 n += 1
                 ok, why = provision.hooks_path_ok(p, wt)
                 if not ok:
-                    bad.append("%s in %s: %s" % (_repo_name(home, r), wt, why))
+                    bad.append(f"{_repo_name(home, r)} in {wt}: {why}")
     if bad:
         return FAIL, "; ".join(bad)
-    return OK, "core.hooksPath resolves in %d work tree(s)" % n
+    return OK, f"core.hooksPath resolves in {n} work tree(s)"
 
 
 MODE_STALE_S = HEARTBEAT_STALE_S
@@ -301,12 +299,12 @@ def check_permission_mode(environ, now=None):
         return OK, "no bound session reported a permission mode in the last hour"
     plan = sorted(s for s, m in modes.items() if m == "plan")
     if plan:
-        return FAIL, ("plan mode in bound session(s) %s: a hook's allow has no effect there; "
-                      "leave plan mode" % ", ".join(plan))
-    odd = sorted("%s (%s)" % (s, m) for s, m in modes.items() if m not in CLEARED_MODES)
+        return FAIL, ("plan mode in bound session(s) {}: a hook's allow has no effect there; "
+                      "leave plan mode".format(", ".join(plan)))
+    odd = sorted(f"{s} ({m})" for s, m in modes.items() if m not in CLEARED_MODES)
     if odd:
-        return FAIL, ("permission mode not cleared by probe 0.1 in %s; use one of %s"
-                      % (", ".join(odd), ", ".join(CLEARED_MODES)))
+        return FAIL, ("permission mode not cleared by probe 0.1 in {}; use one of {}".format(
+                ", ".join(odd), ", ".join(CLEARED_MODES)))
     return OK, "bound sessions in cleared modes: " + ", ".join(sorted(set(modes.values())))
 
 
@@ -343,17 +341,17 @@ def check_footprint(environ, *, rebaseline=False, budget_s=FOOTPRINT_BUDGET_S):
                 slow.append(name)
                 continue
             except Exception as e:  # noqa: BLE001 - fail-safe: one repo's failure is reported, the rest still checked
-                bad.append("%s: inventory failed: %s" % (name, e))
+                bad.append(f"{name}: inventory failed: {e}")
                 continue
             v = footprint.violations(base, now, branch_pattern=workspace.branch_pattern(r), remote_name=r.get("remote_name") or "",
                                      default_branch=r.get("default_branch") or "")
             if v:
-                bad.append("%s: %s%s" % (name, "; ".join(v[:5]),
-                                         " (and %d more)" % (len(v) - 5) if len(v) > 5 else ""))
+                bad.append("{}: {}{}".format(name, "; ".join(v[:5]),
+                                         f" (and {len(v) - 5} more)" if len(v) > 5 else ""))
     tail = []
     if missing:
-        tail.append("no baseline for %s (it is recorded when a repo is registered); nothing "
-                    "was compared" % ", ".join(missing))
+        tail.append("no baseline for {} (it is recorded when a repo is registered); nothing "
+                    "was compared".format(", ".join(missing)))
     if slow:
         tail.append("inventory of %s did not finish in %d s; not checked" % (
             ", ".join(slow), budget_s))
@@ -362,13 +360,13 @@ def check_footprint(environ, *, rebaseline=False, budget_s=FOOTPRINT_BUDGET_S):
             ". For the operator: if these are your own changes, run `janus doctor "
             "--rebaseline` in your own terminal (a bound session may not)")
     if recorded and not slow:
-        return OK, "baseline recorded for %s" % ", ".join(recorded)
+        return OK, "baseline recorded for {}".format(", ".join(recorded))
     if missing or slow:
         return WARN, "; ".join(tail) + (". For the operator: `janus doctor --rebaseline` in "
                                         "your own terminal records the checkout as it is now")
     if not n:
         return OK, "no registered main checkout"
-    return OK, "%d main checkout(s) match their baseline" % n
+    return OK, f"{n} main checkout(s) match their baseline"
 
 
 def claude_version(run=None):
@@ -394,9 +392,9 @@ def check_fixtures(version=None, root=None):
                           key=lambda n: [int(x) for x in n.split(".") if x.isdigit()])
         except OSError:
             sets = []
-        return FAIL, ("no payload fixtures for Claude Code %s (have: %s); capture them with "
-                      "tests/probes/baseline.sh and run the suite" % (version, ", ".join(sets) or "none"))
-    return OK, "payload fixtures present for Claude Code %s" % version
+        return FAIL, ("no payload fixtures for Claude Code {} (have: {}); capture them with "
+                      "tests/probes/baseline.sh and run the suite".format(version, ", ".join(sets) or "none"))
+    return OK, f"payload fixtures present for Claude Code {version}"
 
 
 def last_transcript(environ):
@@ -431,7 +429,7 @@ def check_prices(environ):
             models = set()
         missing = sorted(m for m in models if m and meter.resolve(m) is None)
         if missing:
-            return WARN, "no price for %s" % ", ".join(missing)
+            return WARN, "no price for {}".format(", ".join(missing))
     return OK, text
 
 
@@ -440,7 +438,7 @@ def check_profiles(environ):
     for ws in workspaces(environ):
         bad += [p["model"] for p in profiles.all_profiles(ws) if p.get("unpriced")]
     if bad:
-        return WARN, "no price or calibration data for %s" % ", ".join(sorted(set(bad)))
+        return WARN, "no price or calibration data for {}".format(", ".join(sorted(set(bad))))
     return OK, "every captured model is priced"
 
 
@@ -480,10 +478,10 @@ def check_state_schema(environ):
                 continue
             ahead = sorted(c for c in codes if c and _version(c) > mine)
             if ahead:
-                newer.append("%s: written by janus %s (this is %s)" % (led, ahead[-1], __version__))
+                newer.append(f"{led}: written by janus {ahead[-1]} (this is {__version__})")
     if newer:
-        return FAIL, "code older than the state: %s; update the plugin" % "; ".join(newer[:3])
-    return OK, "state is at or below this janus's schemas (%s)" % __version__
+        return FAIL, "code older than the state: {}; update the plugin".format("; ".join(newer[:3]))
+    return OK, f"state is at or below this janus's schemas ({__version__})"
 
 
 def check_conductor(environ):
@@ -497,7 +495,7 @@ def check_conductor(environ):
             except (ledger.LedgerCorrupt, store.StoreError, OSError, ValueError):
                 continue
             if st.get("conductor_drift") and st.get("stage") not in machine.TERMINAL:
-                drift.append("%s/%s: %s" % (home.path.name, led.parent.name, st["conductor_drift"]))
+                drift.append("{}/{}: {}".format(home.path.name, led.parent.name, st["conductor_drift"]))
     if drift:
         return WARN, "; ".join(drift[:3])
     return OK, "no open feature reports conductor drift"
@@ -513,7 +511,7 @@ def check_errors(environ, now=None):
             if now - p.stat().st_mtime < 86400:
                 lines = [l for l in p.read_text(encoding="utf-8", errors="replace").splitlines()
                          if l and not l.startswith(" ")]
-                recent.append("%s (last: %s)" % (p, lines[-1][:120] if lines else "?"))
+                recent.append("{} (last: {})".format(p, lines[-1][:120] if lines else "?"))
         except OSError:
             continue
     if recent:
@@ -542,7 +540,7 @@ def run(environ=None, *, out=sys.stdout, rebaseline=False):
         [(name, fn(environ)) for name, fn in rows[8:]] + results
     worst = OK
     for name, (status, text) in results:
-        out.write("%-4s  %-15s %s\n" % (status, name, text))
+        out.write(f"{status:<4}  {name:<15} {text}\n")
         if status == FAIL or (status == WARN and worst == OK):
             worst = status
     return 1 if worst == FAIL else 0

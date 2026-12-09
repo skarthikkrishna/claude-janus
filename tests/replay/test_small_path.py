@@ -177,7 +177,7 @@ class OneFileFixTest(Base):
 class ResizeTest(Base):
     def test_a_200_line_diff_parks_resize_and_raising_the_cap_reviews_it(self):
         self.first_use_to_build()
-        body = "def greet():\n    return 'hello'\n" + "".join("x%d = %d\n" % (i, i) for i in range(198))
+        body = "def greet():\n    return 'hello'\n" + "".join(f"x{i} = {i}\n" for i in range(198))
         self.build(body)
         st = self.st()
         self.assertEqual(st["park"]["reason"], "resize")
@@ -277,11 +277,11 @@ class SetStagingTest(Base):
         rows.write_text(json.dumps({"repo": "app", "kind": "provides", "key": "svc:x"}) + "\n")
         self.prompt("/janus make greet say hello")
         self.card("Register these")
-        self.set_line("set discovery: %s" % rows)
+        self.set_line(f"set discovery: {rows}")
         ws = json.loads(self.home.workspace_json.read_text())
         self.assertEqual(ws["discovery"], [{"kind": "static", "path": str(rows)}])
         rows.write_text("{broken\n")
-        self.set_line("set discovery: %s" % rows)                           # refused: unchanged
+        self.set_line(f"set discovery: {rows}")                           # refused: unchanged
         self.assertEqual(len(json.loads(self.home.workspace_json.read_text())["discovery"]), 1)
 
     def test_set_on_nothing_pending_is_refused_with_the_reason(self):

@@ -44,7 +44,7 @@ def java(text):
         if m.group(3).strip() in ("new", "return", "else"):
             continue
         params = ",".join(p.strip().rsplit(" ", 1)[0] for p in m.group(5).split(",") if p.strip())
-        out["method %s(%s)" % (name, params)] = _norm("%s %s" % (m.group(3), m.group(1)))
+        out[f"method {name}({params})"] = _norm(f"{m.group(3)} {m.group(1)}")
     return out
 
 
@@ -52,7 +52,7 @@ def javascript(text):
     out = {}
     for m in JS_DECL.finditer(text):
         kind, name, rest = m.group(2), m.group(3), m.group(4)
-        out[name] = _norm("%s %s" % (kind, rest if kind.startswith("function") else ""))
+        out[name] = _norm("{} {}".format(kind, rest if kind.startswith("function") else ""))
     for m in JS_LIST.finditer(text):
         for part in m.group(1).split(","):
             part = part.strip()
@@ -91,11 +91,11 @@ def openapi(text):
     for p, ops in (doc.get("paths") or {}).items():
         for method in (ops or {}):
             if method.lower() in ("get", "put", "post", "delete", "patch", "head", "options"):
-                out["%s %s" % (method.upper(), p)] = "operation"
+                out[f"{method.upper()} {p}"] = "operation"
     for name, sch in ((doc.get("components") or {}).get("schemas") or {}).items():
         req = set((sch or {}).get("required") or [])
         for prop, spec in ((sch or {}).get("properties") or {}).items():
-            out["schema %s.%s" % (name, prop)] = _norm("%s%s" % ((spec or {}).get("type", "any"),
+            out[f"schema {name}.{prop}"] = _norm("{}{}".format((spec or {}).get("type", "any"),
                                                                  " required" if prop in req else ""))
     return out
 
@@ -104,11 +104,11 @@ def proto(text):
     out = {}
     for m in re.finditer(r"(?ms)^\s*message\s+(\w+)\s*\{(.*?)^\s*\}", text):
         for f in re.finditer(r"(?m)^\s*(repeated\s+|optional\s+)?([\w.]+)\s+(\w+)\s*=\s*(\d+)", m.group(2)):
-            out["field %s.%s" % (m.group(1), f.group(3))] = _norm("%s%s = %s" % (
+            out[f"field {m.group(1)}.{f.group(3)}"] = _norm("{}{} = {}".format(
                 f.group(1) or "", f.group(2), f.group(4)))
     for m in re.finditer(r"(?m)^\s*rpc\s+(\w+)\s*\(\s*(stream\s+)?([\w.]+)\s*\)\s*returns\s*\(\s*(stream\s+)?"
                          r"([\w.]+)\s*\)", text):
-        out["rpc " + m.group(1)] = _norm("%s%s -> %s%s" % (m.group(2) or "", m.group(3), m.group(4) or "",
+        out["rpc " + m.group(1)] = _norm("{}{} -> {}{}".format(m.group(2) or "", m.group(3), m.group(4) or "",
                                                            m.group(5)))
     return out
 
@@ -124,7 +124,7 @@ def terraform(text):
         if m.group(1) == "variable":
             typ = re.search(r"(?m)^\s*type\s*=\s*(.+)$", body)
             req = not re.search(r"(?m)^\s*default\s*=", body)
-            out["variable " + m.group(2)] = _norm("%s%s" % (typ.group(1) if typ else "any",
+            out["variable " + m.group(2)] = _norm("{}{}".format(typ.group(1) if typ else "any",
                                                             " required" if req else ""))
         else:
             out["output " + m.group(2)] = "output"

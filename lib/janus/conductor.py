@@ -70,9 +70,9 @@ def drift(home, transcript, effort):
     got = meter.resolve(row[0]) or row[0]
     out = []
     if got != want:
-        out.append("model %s (conductor is %s)" % (got, want))
+        out.append(f"model {got} (conductor is {want})")
     if effort and s["effort"] and effort != s["effort"]:
-        out.append("effort %s (conductor is %s)" % (effort, s["effort"]))
+        out.append("effort {} (conductor is {})".format(effort, s["effort"]))
     return "; ".join(out) or None
 
 
@@ -134,7 +134,7 @@ def rotation(home, transcript, *, now=None, compacted=False):
     if gap > LIFETIME_S[_lifetime(u)] and ctx > th["rotate_above"]:
         cold = meter.conductor_turn_usd(ctx, warm=False, model=profile(home)["model"],
                                         lifetime=_lifetime(u))
-        return "advice", ("the prompt cache has expired and the context is %dk: this turn re-writes "
-                          "it (about %.2f USD). Rotating now is cheaper: open a new session and "
-                          "type /janus" % (ctx // 1000, cold))
+        return "advice", (f"the prompt cache has expired and the context is {ctx // 1000}k: this "
+                          f"turn re-writes it (about {cold:.2f} USD). Rotating now is cheaper: "
+                          f"open a new session and type /janus")
     return ("advice", COMPACTED) if compacted else (None, "")

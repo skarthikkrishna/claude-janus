@@ -37,8 +37,7 @@ def _setup_detail(environ, home, state):
             raised = [dict(c, timeout_s=min(c["timeout_s"] * 2, checks.MAX_TIMEOUT_S))
                       for c in rec["checks"]]
             checks.stage(home, repo, raised, rec.get("copy"))
-        note = "Time boxes doubled, up to %d s (a longer box needs probe 0.7 run again)." % \
-            checks.MAX_TIMEOUT_S
+        note = f"Time boxes doubled, up to {checks.MAX_TIMEOUT_S} s (a longer box needs probe 0.7 run again)."
     doc = checks.ensure_staged(home, repo, workspace.repo_paths(home).get(repo))
     out = {"repo": repo, "checks": [c["argv"] for c in doc["checks"]], "copy": doc["copy"],
            "hygiene": (workspace.repo(home, repo) or {}).get("hygiene") is not False and
@@ -198,30 +197,30 @@ def _slice_detail(environ, home, state):
     except provision.ProvisionError:
         branch = "?"
     done = [t for t in (state.get("tasks_done") or [])]
-    key = "%s/%s" % (state.get("repo"), state.get("slice"))
+    key = "{}/{}".format(state.get("repo"), state.get("slice"))
     hits = (state.get("discharges") or {}).get(key, {})
     findings = None
     if hits is None:  # 14: unknown fan-out or external consumers: never discharged by search
         findings = "Compatibility: consumers unknown; acknowledged with the note: %s" % (
             state.get("migration_note") or "none")
     elif hits:
-        findings = "Compatibility: consumers still use changed names: %s. Note: %s" % (
-            "; ".join("%s: %s" % (c, ", ".join(h[:3])) for c, h in sorted(hits.items())),
+        findings = "Compatibility: consumers still use changed names: {}. Note: {}".format(
+            "; ".join("{}: {}".format(c, ", ".join(h[:3])) for c, h in sorted(hits.items())),
             state.get("migration_note") or "none")
     elif (state.get("discharges") or {}).get(key) == {} and (state.get("discharged_by") or {}).get(key):
-        findings = "Compatibility: discharged (%s)." % state["discharged_by"][key]
-    notes = ["%s: %s" % (t, hygiene.summary(f)[len("Hygiene: "):])
+        findings = "Compatibility: discharged ({}).".format(state["discharged_by"][key])
+    notes = ["{}: {}".format(t, hygiene.summary(f)[len("Hygiene: "):])
              for t, f in sorted((state.get("hygiene_notes") or {}).items())]
     if notes:
-        findings = "Hygiene, by task: %s%s" % (" ".join(notes[:4]), "\n" + findings if findings else "")
+        findings = "Hygiene, by task: {}{}".format(" ".join(notes[:4]), "\n" + findings if findings else "")
     stale = decisions.stale_done(state)
     if stale:  # 4.6: built on a decision undone since
-        findings = "Stale: %s built before a decision was undone or its requirement changed. " \
-            "`Request changes` redesigns them.%s" % (
+        findings = "Stale: {} built before a decision was undone or its requirement changed. " \
+            "`Request changes` redesigns them.{}".format(
                 ", ".join(stale) + (" was" if len(stale) == 1 else " were"),
                 "\n" + findings if findings else "")
     if state.get("unresolved"):  # converge findings the redesign added no task for
-        findings = ("Converge left this open: %s" % state["unresolved"]) + \
+        findings = ("Converge left this open: {}".format(state["unresolved"])) + \
             ("\n" + findings if findings else "")
     return {"slice": state.get("slice"), "tasks": done[-12:], "branch": branch,
             "worktree": str(provision.workdir(home, state)), "findings": findings}
@@ -305,14 +304,14 @@ def _more(items, shown, fmt=" +%d more"):
 
 
 def _register_card(d, state, labels):
-    return [_ask("Register", "Janus found these repositories:\n%s\nRegister them?"
-                 % render.digest_repos(d.get("rows", [])), labels, d)]
+    return [_ask("Register", "Janus found these repositories:\n{}\nRegister them?".format(
+            render.digest_repos(d.get("rows", []))), labels, d)]
 
 
 def _intake_card(d, state, labels):
-    text = "New change: %s\nHow big is it?" % render.clip(d.get("text", ""), 400)
+    text = "New change: {}\nHow big is it?".format(render.clip(d.get("text", ""), 400))
     if d.get("repo"):
-        text += " (repo %s)" % d["repo"]
+        text += " (repo {})".format(d["repo"])
     feature = d.get("recommend") == "Feature"
     qs = [_ask("Size", text, labels, d, {
               "Small fix": "One repo, a few files." + ("" if feature else " Recommended."),
@@ -323,7 +322,7 @@ def _intake_card(d, state, labels):
                ["Ask me", "Decide reversible things for me"])]
     if d.get("in_place_branch"):
         qs.append(_ask("Where", "Where should the change be made?",
-                       ["Here, on %s" % d["in_place_branch"], "New worktree"]))
+                       ["Here, on {}".format(d["in_place_branch"]), "New worktree"]))
     return qs
 
 
@@ -337,7 +336,7 @@ def _setup_card(d, state, labels):
         lines.append("No duplicate-code check is configured here, so janus's own plain-text scan "
                      "stands in: copies of existing code send the builder back once.")
     lines += d.get("tool_notes") or []
-    return [_ask("Setup", "Checks janus will run for %s:\n%s\nApprove?" % (
+    return [_ask("Setup", "Checks janus will run for {}:\n{}\nApprove?".format(
         d.get("repo") or state.get("repo") or "?", "\n".join(lines)), labels, d)]
 
 
@@ -347,23 +346,23 @@ def _diff_card(d, state, labels):
                               notes=d.get("compat_notes"))
     j = d.get("judge") or {}
     if j.get("verdict") == "concern":
-        text = "Judge concern%s: %s\n%s" % (
+        text = "Judge concern{}: {}\n{}".format(
             " (a reject without checkable evidence)" if j.get("demoted") else "",
             (j.get("note") or "")[:300], text)
     elif j.get("verdict") == "approve":
         text = "Judge: approve.\n" + text
     if d.get("conductor"):
-        text = "Conductor differs: %s\n%s" % (d["conductor"], text)
+        text = "Conductor differs: {}\n{}".format(d["conductor"], text)
     if d.get("weak_tests"):
-        text = "%s\n%s" % (render.weak_tests_line(d["weak_tests"]), text)
+        text = "{}\n{}".format(render.weak_tests_line(d["weak_tests"]), text)
     if d.get("hygiene"):
-        text = "%s\n%s" % (d["hygiene"], text)
+        text = "{}\n{}".format(d["hygiene"], text)
     qs = [_ask("Diff", text + "\nApprove this change?", labels, d)]
     changed = d.get("checkout_changed")
     if changed:  # D9: acknowledged on this card
         qs.append(_ask(machine.ACK_HEADER, "Your main checkout changed while the builder worked: "
-                       "%s%s. Approving needs this acknowledged."
-                       % (", ".join(changed[:8]), " …" if len(changed) > 8 else ""),
+                       "{}{}. Approving needs this acknowledged.".format(
+                               ", ".join(changed[:8]), " …" if len(changed) > 8 else ""),
                        machine.ACK_LABELS))
     return qs
 
@@ -371,7 +370,7 @@ def _diff_card(d, state, labels):
 def _park_card(d, state, labels):
     detail = d.get("text", "")
     if "age" in d:
-        detail = (detail + "\n" if detail else "") + "Last good fetch: %s ago." % d["age"]
+        detail = (detail + "\n" if detail else "") + "Last good fetch: {} ago.".format(d["age"])
     return [_ask("Parked", render.digest_park(d.get("reason", "?"), d.get("stage", "?"), detail),
                  labels)]
 
@@ -388,36 +387,36 @@ def _plan_card(d, state, labels):
                                    d.get("path", "design.md"))
     cost = d.get("projected")
     if cost and not cost["unknown"]:  # 15: agents plus the main session's share
-        text += "\nThis slice: about %.2f USD (agents at what they have cost here so far, plus " \
-                "the main session's turns)." % cost["usd"]
+        text += "\nThis slice: about {:.2f} USD (agents at what they have cost here so far, plus " \
+                "the main session's turns).".format(cost["usd"])
     elif cost:
-        text += "\nThis slice's cost is not projected: no %s run is measured here yet." % (
-            " or ".join(cost["unknown"]))
+        text += "\nThis slice's cost is not projected: no {} run is measured here yet.".format(
+                " or ".join(cost["unknown"]))
     obl = d.get("obligations")
     if obl:  # 14: approving acknowledges them, with the migration note
-        lines = [o.get("error") or "%s changes exported surface in %s (%s%s; consumers: %s)" % (
+        lines = [o.get("error") or "{} changes exported surface in {} ({}{}; consumers: {})".format(
             o["task"], o["repo"], ", ".join(o["files"][:3]), _more(o["files"], 3),
             ", ".join(o["consumers"]) or o["fanout"]) for o in obl[:6]]
         if len(obl) > 6:
-            lines.append("+%d more tasks (see design.md)" % (len(obl) - 6))
-        text = "Compatibility: %s. Approving acknowledges them; migration note: %s.\n%s" % (
+            lines.append(f"+{len(obl) - 6} more tasks (see design.md)")
+        text = "Compatibility: {}. Approving acknowledges them; migration note: {}.\n{}".format(
             "; ".join(lines), d.get("migration_note") or "none (stage one with `set note: <text>`)",
             text)
     if d.get("reopens"):  # 5.4: approving reopens these locked tests for their task
-        r = ["%s reopens %s" % (t, ", ".join(v[:2]) + _more(v, 2, " +%d"))
+        r = ["{} reopens {}".format(t, ", ".join(v[:2]) + _more(v, 2, " +%d"))
              for t, v in sorted(d["reopens"].items())]
-        text = "Tests: %s%s.\n%s" % ("; ".join(r[:4]), _more(r, 4), text)
+        text = "Tests: {}{}.\n{}".format("; ".join(r[:4]), _more(r, 4), text)
     qs = [_ask("Plan", text, labels, d, {
         "Approve and run to ship prep": "Runs every slice; stops before any commit.",
         "Approve and run this slice": "Runs this slice, then asks again.",
         "Approve, stepwise": "One task at a time; type `go` for each."})]
     if d.get("worktree_only"):  # 9.1: at most three Where questions; the rest say so
-        qs[0]["question"] += "\n%s will get a worktree (a card asks Where for three repos " \
-            "at most)." % ", ".join(d["worktree_only"])
+        qs[0]["question"] += "\n{} will get a worktree (a card asks Where for three repos " \
+            "at most).".format(", ".join(d["worktree_only"]))
     for n, w in enumerate(d.get("where") or [], 1):  # 9.1: New worktree first on the plan card
-        here = "Here, on %s" % w["branch"]
+        here = "Here, on {}".format(w["branch"])
         mine = w.get("default") == "here"  # the intake card's answer is the default
-        qs.append(_ask("Where %d" % n, "Where should %s's work happen?" % w["repo"],
+        qs.append(_ask(f"Where {n}", "Where should {}'s work happen?".format(w["repo"]),
                        [here, "New worktree"] if mine else ["New worktree", here], desc={
                            "New worktree": "You keep using your checkout." if mine else
                            "Recommended: you keep using your checkout.",
@@ -427,7 +426,7 @@ def _plan_card(d, state, labels):
 
 
 def _slice_card(d, state, labels):
-    text = "Slice %s is built: %s. Its changes are in %s (branch %s).\nApprove the slice?" % (
+    text = "Slice {} is built: {}. Its changes are in {} (branch {}).\nApprove the slice?".format(
         d.get("slice", "?"), ", ".join(d.get("tasks") or []) or "no tasks",
         d.get("worktree", "?"), d.get("branch", "?"))
     if d.get("findings"):
@@ -438,7 +437,7 @@ def _slice_card(d, state, labels):
 
 
 def _ship_card(d, state, labels):
-    return [_ask("Ship", "Every slice is built (%s), on %s in %s. janus never pushes.%s\nCommit it?" % (
+    return [_ask("Ship", "Every slice is built ({}), on {} in {}. janus never pushes.{}\nCommit it?".format(
         ", ".join(d.get("tasks") or []) or "no tasks", d.get("branch", "?"), d.get("worktree", "?"),
         ("\nCommit message: " + d["message"]) if d.get("message") else ""), labels, desc={
             "Commit for me": "janus commits the work tree to the feature branch.",
@@ -448,9 +447,10 @@ def _ship_card(d, state, labels):
 def _release_card(d, state, labels):
     repo = d.get("repo") or state.get("repo")
     commit = d.get("commit") or (state.get("awaiting") or {}).get("commit") or "?"
-    return [_ask("Release", "%s is shipped (commit %s). The next slice builds on its release. "
-                 "Tell janus when it is released (on %s's base), or janus will see it after a "
-                 "fetch." % (repo, commit[:12], repo), labels, desc={
+    return [_ask("Release", f"{repo} is shipped (commit {commit[:12]}). The next slice builds on "
+                            f"its release. "
+                 f"Tell janus when it is released (on {repo}'s base), or janus will see it after a "
+                 "fetch.", labels, desc={
                      "Released": "Merged; the consumer's dependency pin must change.",
                      "Released, no pin change needed": "Merged; consumers pick it up as they are."})]
 
@@ -458,7 +458,7 @@ def _release_card(d, state, labels):
 def _challenge_card(d, state, labels):
     """The reviewer's admitted items, composed by pushback; the first question's options
     are the card's labels."""
-    return [_ask(q.get("header", "Q%d" % (i + 1)), q.get("question", ""), q["options"],
+    return [_ask(q.get("header", f"Q{i + 1}"), q.get("question", ""), q["options"],
                  desc=q.get("descriptions"))
             for i, q in enumerate(d.get("questions") or [])] or \
         [_ask("Challenge", "The reviewer raised these points.", labels)]
@@ -478,7 +478,7 @@ def build(rec, state):
     """The tool input for an issued card record."""
     kind, labels = rec["kind"], rec["labels"]
     if kind not in TEXT:
-        raise render.RenderError("unknown card kind %r" % kind)
+        raise render.RenderError(f"unknown card kind {kind!r}")
     doc = render.tool_input(TEXT[kind](rec.get("detail") or {}, state, labels))
     if [o["label"] for o in doc["questions"][0]["options"]] != list(labels):
         raise render.RenderError("first question's labels must be the issued labels")
@@ -521,17 +521,17 @@ def show(payload, ctx, lease):
             continue
         rec = st["cards"][gate]
         if rec["status"] == "shown":
-            return Decision.deny("janus: the %s card is already on screen; the operator answers "
-                                 "it. Wait." % gate)
+            return Decision.deny(f"janus: the {gate} card is already on screen; the operator answers "
+                                 "it. Wait.")
         where = answer_timeout(ctx.environ) if rec["kind"] in TIMEOUT_KINDS else None
         if where:  # 9.2: a dialog that closes and submits by itself must not approve
-            text = ("askUserQuestionTimeout is set in %s: a card could close and answer itself. "
-                    "Remove the setting, then choose Re-check." % where)
+            text = (f"askUserQuestionTimeout is set in {where}: a card could close and answer itself. "
+                    "Remove the setting, then choose Re-check.")
             L.session, L.actor = sid, "main"
             L.transact(lambda s, text=text: machine.park(s, "answer_timeout", {"text": text})
                        if s["feature"] and s["park"] is None and s["stage"] not in machine.TERMINAL
                        else None)
-            return Decision.deny("janus: the %s card is withheld: %s Run `janus next`." % (gate, text))
+            return Decision.deny(f"janus: the {gate} card is withheld: {text} Run `janus next`.")
         if hook(gate, "before_show"):
             L.session, L.actor = sid, "main"
             hook(gate, "before_show")(ctx.environ, home, L, ctx.remaining)
@@ -548,13 +548,13 @@ def show(payload, ctx, lease):
         def guard(state, gate=gate, epoch=epoch, canon=canon, arts=arts):
             c = state["cards"].get(gate) or {}
             if c.get("status") != "issued" or c.get("epoch") != epoch:
-                raise machine.Refused("the %s card changed while it was being shown" % gate)
+                raise machine.Refused(f"the {gate} card changed while it was being shown")
             return machine.show_card(state, tid, hash=store.sha(canon), artifacts=arts, gate=gate)
         L.session, L.actor = sid, "main"
         try:
             L.transact(guard)
         except machine.Refused as e:
-            return Decision.deny("janus: %s. Run `janus next`." % e)
+            return Decision.deny(f"janus: {e}. Run `janus next`.")
         # side file after its event (5.3)
         store.write_text(card_file(home, lid, gate, epoch), canon)
         return Decision.rewrite(doc)
@@ -605,7 +605,7 @@ def capture(payload, ctx, lease):
                              machine.answer_card(s, tid, option, answers=by_header,
                                                  artifacts_now=arts_now))
         except machine.Refused as e:
-            return Decision(status=_status(ctx, payload, "janus: answer not recorded: %s" % e))
+            return Decision(status=_status(ctx, payload, f"janus: answer not recorded: {e}"))
         names = [e["ev"] for e in evs]
         if "card_answered" in names:
             opt = evs[0]["data"]["option"]
@@ -613,11 +613,10 @@ def capture(payload, ctx, lease):
                 said = hook(gate, "on_answer")(ctx.environ, home, lease, opt, by_header,
                                                payload.get("session_id"), rec)
                 if said:
-                    return Decision(status=_status(ctx, payload, "janus: %s card: %s; %s" % (
-                        gate, opt, said)))
+                    return Decision(status=_status(ctx, payload, f"janus: {gate} card: {opt}; {said}"))
             if hook(gate, "after_answer"):
                 hook(gate, "after_answer")(ctx.environ, home, lease, st, opt, by_header)
-        return Decision(status=_status(ctx, payload, "janus: %s card: %s" % (
+        return Decision(status=_status(ctx, payload, "janus: {} card: {}".format(
             gate, evs[0]["data"].get("option") or names[0].replace("card_", ""))))
     return Decision()
 

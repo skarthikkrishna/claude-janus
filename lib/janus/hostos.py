@@ -230,7 +230,7 @@ def _fork_detached(exe, argv, env):
     if data:
         os.waitpid(pid, 0)
         err = int(data or b"0")
-        raise OSError(err, "%s: %s" % (os.strerror(err), exe))
+        raise OSError(err, f"{os.strerror(err)}: {exe}")
     return pid
 
 

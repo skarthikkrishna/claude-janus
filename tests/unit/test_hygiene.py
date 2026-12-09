@@ -2,8 +2,9 @@
 
 Two kinds. Rules hold outright: no undefined names, no unused imports, no name that
 shadows an import, no top-level name or class member nothing refers to (dead code), no
-code shape written twice inside function bodies (duplication), and each concept's
-owner of docs/v2/modules.md is the only place that does its job. Ratchets hold a count
+code shape written twice inside function bodies (duplication), every broad except a
+named fail-safe, and state paths, transcript rows and git processes each handled by
+their one module. Ratchets hold a count
 at the level the code has reached: each may go down, and going up fails the suite.
 Lower a ratchet's number in the same commit that earns it; never raise one.
 """
@@ -20,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 LIB = os.path.join(ROOT, "lib", "janus")
 
 # --- ratchets: today's numbers; they may only go down --------------------------------
-MAX_FUNCTION_LEVEL_IMPORTS = 15
+MAX_FUNCTION_LEVEL_IMPORTS = 11
 MAX_PRIVATE_REACHES = 0
 MAX_CLONES = 0
 CLONE_TOKENS = 50             # shorter runs are too often coincidence (a dict literal, a call)
@@ -89,7 +90,7 @@ class Rules(unittest.TestCase):
                     if s.is_referenced() and not bound and not s.is_free() and \
                             (s.is_global() or tab.get_type() == "module") and \
                             n not in defined and not hasattr(builtins, n) and n != "__file__":
-                        bad.append("%s: %s (in %s)" % (rel(p), n, tab.get_name()))
+                        bad.append(f"{rel(p)}: {n} (in {tab.get_name()})")
                 for ch in tab.get_children():
                     walk(ch)
             walk(top)
@@ -118,7 +119,7 @@ class Rules(unittest.TestCase):
                             name = (a.asname or a.name).split(".")[0]
                             if name not in used and not (os.path.basename(p) == "__init__.py"
                                                          and scope is tree):
-                                bad.append("%s:%d: %s" % (rel(p), imp.lineno, name))
+                                bad.append(f"{rel(p)}:{imp.lineno}: {name}")
         self.assertEqual(bad, [])
 
     def test_nothing_shadows_an_import(self):
@@ -130,7 +131,7 @@ class Rules(unittest.TestCase):
             imported = top_imports(tree)
             for n in tree.body:
                 if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in imported:
-                    bad.append("%s:%d: def %s" % (rel(p), n.lineno, n.name))
+                    bad.append(f"{rel(p)}:{n.lineno}: def {n.name}")
             for f in ast.walk(tree):
                 if not isinstance(f, ast.FunctionDef):
                     continue
@@ -139,7 +140,7 @@ class Rules(unittest.TestCase):
                 loaded = {n.id for n in ast.walk(f) if isinstance(n, ast.Name)
                           and isinstance(n.ctx, ast.Load)}
                 for name in sorted(stored & set(imported) & loaded):
-                    bad.append("%s:%d: local %s in %s" % (rel(p), f.lineno, name, f.name))
+                    bad.append(f"{rel(p)}:{f.lineno}: local {name} in {f.name}")
         self.assertEqual(bad, [])
 
     def test_no_dead_top_level_names(self):
@@ -174,8 +175,8 @@ class Rules(unittest.TestCase):
                 for name in names:
                     if name.startswith("__") or (rel(p), name) in ENTRY_POINTS:
                         continue
-                    if len(re.findall(r"\b%s\b" % re.escape(name), everything)) < 2:
-                        bad.append("%s:%d: %s" % (rel(p), n.lineno, name))
+                    if len(re.findall(rf"\b{re.escape(name)}\b", everything)) < 2:
+                        bad.append(f"{rel(p)}:{n.lineno}: {name}")
         self.assertEqual(bad, [])
 
 
@@ -189,7 +190,7 @@ class Rules(unittest.TestCase):
             for n in tree.body:
                 if isinstance(n, (ast.FunctionDef, ast.ClassDef)):
                     if n.name in seen:
-                        bad.append("%s:%d: %s (also line %d)" % (rel(p), n.lineno, n.name, seen[n.name]))
+                        bad.append(f"{rel(p)}:{n.lineno}: {n.name} (also line {seen[n.name]})")
                     seen[n.name] = n.lineno
         self.assertEqual(bad, [])
 
@@ -202,7 +203,7 @@ class Rules(unittest.TestCase):
             if os.path.basename(p) in STARTED:
                 continue
             others = "\n".join(s for q, s in sources.items() if q != p)
-            if not re.search(r"\bimport [^\n]*\b%s\b|\bfrom janus(\.\w+)*\.%s import\b" % (name, name), others):
+            if not re.search(rf"\bimport [^\n]*\b{name}\b|\bfrom janus(\.\w+)*\.{name} import\b", others):
                 bad.append(rel(p))
         self.assertEqual(bad, [])
 
@@ -216,12 +217,12 @@ def outside(owner, pattern):
         with open(p, encoding="utf-8") as f:
             for i, line in enumerate(f, 1):
                 if rx.search(line.split("#")[0]):
-                    hits.append("%s:%d: %s" % (rel(p), i, line.rstrip()))
+                    hits.append(f"{rel(p)}:{i}: {line.rstrip()}")
     return hits
 
 
 class Owners(unittest.TestCase):
-    """docs/v2/modules.md: the rules of ownership a grep can check."""
+    """One module per job, where a grep can check it."""
 
     def test_state_paths_only_in_paths(self):
         self.assertEqual(outside("paths.py", r'\.local\(|\.path / "|\.dir / "|\bhome\.path\b.*/'), [])
@@ -248,7 +249,7 @@ class Ratchets(unittest.TestCase):
                 if isinstance(f, ast.FunctionDef):
                     for n in ast.walk(f):
                         if isinstance(n, (ast.Import, ast.ImportFrom)):
-                            found.append("%s:%d" % (rel(p), n.lineno))
+                            found.append(f"{rel(p)}:{n.lineno}")
         self.assertLessEqual(len(found), MAX_FUNCTION_LEVEL_IMPORTS, "\n".join(found))
 
     def test_no_reach_into_another_modules_private_names(self):
@@ -260,7 +261,7 @@ class Ratchets(unittest.TestCase):
                 if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and \
                         n.value.id in imported and n.attr.startswith("_") and \
                         not n.attr.startswith("__") and n.value.id not in ("os", "sys"):
-                    found.append("%s:%d: %s.%s" % (rel(p), n.lineno, n.value.id, n.attr))
+                    found.append(f"{rel(p)}:{n.lineno}: {n.value.id}.{n.attr}")
         self.assertLessEqual(len(found), MAX_PRIVATE_REACHES, "\n".join(found))
 
     def test_module_sizes(self):
@@ -270,7 +271,7 @@ class Ratchets(unittest.TestCase):
                 n = sum(1 for _ in f)
             cap = MAX_LINES.get(os.path.relpath(p, LIB), DEFAULT_MAX_LINES)
             if n > cap:
-                over.append("%s: %d lines, cap %d" % (rel(p), n, cap))
+                over.append(f"{rel(p)}: {n} lines, cap {cap}")
         self.assertEqual(over, [])
 
     def test_function_sizes(self):
@@ -279,10 +280,10 @@ class Ratchets(unittest.TestCase):
             _, tree = parse(p)
             for n in ast.walk(tree):
                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    key = "%s:%s" % (os.path.relpath(p, LIB), n.name)
+                    key = f"{os.path.relpath(p, LIB)}:{n.name}"
                     size = n.end_lineno - n.lineno + 1
                     if size > MAX_FUNCTION_LINES.get(key, DEFAULT_MAX_FUNCTION_LINES):
-                        over.append("%s: %d lines" % (key, size))
+                        over.append(f"{key}: {size} lines")
         self.assertEqual(over, [])
 
     def test_structural_clones(self):
@@ -306,9 +307,9 @@ class Ratchets(unittest.TestCase):
                 if periodic(win):  # rows of a table: data, not code written twice
                     k += 1
                     continue
-                here = "%s:%d" % (rel(p), toks[k][1])
+                here = f"{rel(p)}:{toks[k][1]}"
                 if win in seen and seen[win] != here:
-                    hits.append("%s ~ %s" % (here, seen[win]))
+                    hits.append(f"{here} ~ {seen[win]}")
                     k += CLONE_TOKENS
                     continue
                 seen.setdefault(win, here)
@@ -338,9 +339,17 @@ SKIPPED = (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tok
 def shape(readline):
     """[(token shape, line)]: keywords and punctuation as they are, names as N, strings
     as S, numbers as 0."""
-    out = []
+    out, depth = [], 0
+    fstart, fend = getattr(tokenize, "FSTRING_START", None), getattr(tokenize, "FSTRING_END", None)
     for t in tokenize.generate_tokens(readline):
         if t.type in SKIPPED:
+            continue
+        if fstart is not None and t.type in (fstart, fend):  # 3.12+ splits an f-string up;
+            depth += 1 if t.type == fstart else -1         # 3.11 sees one string: so do we
+            if depth == 0:
+                out.append(("S", t.start[0]))
+            continue
+        if depth:
             continue
         if t.type == tokenize.NAME:
             out.append((t.string if keyword.iskeyword(t.string) else "N", t.start[0]))

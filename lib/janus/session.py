@@ -191,8 +191,8 @@ def bind(environ, sid, text, *, cwd=None, now=None):
             found = workspace.load_draft(home)["detected"]
             intake.ensure_register_card(home, sid)
             names = ", ".join(r["id"] for r in found) or "none found"
-            return Bound(lease, "no workspace yet: registration starts (workspace %s; "
-                                "repositories: %s)" % (ws, names))
+            return Bound(lease, f"no workspace yet: registration starts (workspace {ws}; "
+                                f"repositories: {names})")
         features = open_features(home)
         slug = None
         first = text.split()[0] if text else ""
@@ -213,12 +213,12 @@ def bind(environ, sid, text, *, cwd=None, now=None):
             try:
                 cards.issue_generic(home, CHOOSE_GATE, "confirm", names, {
                     "session": sid, "text": "Several features are open. Which one should this "
-                    "session work on?%s" % (" %d older ones: type /janus <slug>." % more
+                    "session work on?%s" % (f" {more} older ones: type /janus <slug>."
                                             if more else "")}, session=sid)
             except machine.Refused:
                 pass  # a choosing card is already pending
-            return Bound(lease, "several open features (%s): a card asks which one; or type "
-                                "/janus <slug>" % ", ".join(names))
+            return Bound(lease, "several open features ({}): a card asks which one; or type "
+                                "/janus <slug>".format(", ".join(names)))
         if slug is None:
             lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=None)
             if text:
@@ -239,20 +239,20 @@ def bind(environ, sid, text, *, cwd=None, now=None):
                 try:
                     cards.issue_generic(home, TAKEOVER_GATE, "confirm", TAKEOVER_LABELS, {
                         "slug": slug, "from": hsid, "session": sid,
-                        "text": "Feature %s is held by another live session. Take it over? The "
+                        "text": f"Feature {slug} is held by another live session. Take it over? The "
                                 "other session will then refuse everything until it types "
-                                "/janus again." % slug}, session=sid)
+                                "/janus again."}, session=sid)
                 except machine.Refused:
                     pass  # a takeover card is already pending
-                return Bound(lease, "feature %s is held by another live session; a takeover "
-                             "card asks whether to move it here" % slug)
+                return Bound(lease, f"feature {slug} is held by another live session; a takeover "
+                             "card asks whether to move it here")
         lease = write_lease(pd, sid, home=str(home.path), workspace=ws, feature=slug, state="active")
         if not (mine and mine.get("feature") == slug and mine.get("state") == "active"):
             _record(home, slug, sid, "bound", {})
         state = machine.feature_ledger(home, slug).view().state
     from janus import fetch  # binding starts background fetches (16.1, 13.5); never waits
     fetch.start_all(home, ws, [state["repo"]] if state.get("repo") else [], environ=environ)
-    return Bound(lease, "bound to %s" % slug, feature=slug, state=state)
+    return Bound(lease, f"bound to {slug}", feature=slug, state=state)
 
 
 TAKEOVER_GATE, TAKEOVER_LABELS = "takeover", ("Take over", "Not now")
@@ -284,7 +284,7 @@ def take_over(environ, home, lease, option, answers, sid, rec):
         write_lease(pd, sid, **{k: v for k, v in dict(lease, feature=slug, state="active").items()
                                 if k not in ("takeover", "held_by")})
     _record(home, slug, sid, "lease_transferred", {"from": d.get("from"), "takeover": True})
-    return "feature %s is bound here; the other session is detached" % slug
+    return f"feature {slug} is bound here; the other session is detached"
 
 
 def _holder(pd, home, slug, *, exclude):
@@ -326,7 +326,7 @@ def summary(environ, lease, limit=3000):
     if lease.get("state") == "detached":
         text = "janus: this session's lease is detached; type /janus to re-bind."
     elif not slug:
-        text = "janus: bound to workspace %s, no feature yet." % ws
+        text = f"janus: bound to workspace {ws}, no feature yet."
     else:
         st = machine.feature_ledger(home_of(lease, environ), slug).view().state
         text = rehydrate(st)
@@ -337,19 +337,19 @@ def rehydrate(st, limit=3000):
     """4.12: what a new session needs, from the ledger alone (no model writes a
     handoff): the feature, where it stands, what was decided, the one next action."""
     a = machine.next_action(st)
-    lines = ["janus: feature %s (%s, %s preset), stage %s." % (
+    lines = ["janus: feature {} ({}, {} preset), stage {}.".format(
         st.get("slug"), st.get("size"), st.get("preset"), render.where(st))]
     if machine.is_feature(st):
         g = st.get("grant") or {}
-        lines.append("Slice %s of %s; grant %s; tasks done: %s; current task: %s." % (
+        lines.append("Slice {} of {}; grant {}; tasks done: {}; current task: {}.".format(
             st.get("slice"), max(st.get("slices") or [st.get("slice") or 0]),
             g.get("kind") or "none", ", ".join(st.get("tasks_done") or []) or "none",
             (st.get("task") or {}).get("id") or "none"))
     rulings = [r for r in st.get("rulings") or [] if not r.get("undone") and not r.get("superseded_by")]
     if rulings:
-        lines.append("Decided: " + "; ".join("%s=%s" % (r.get("topic"), r.get("answer"))
+        lines.append("Decided: " + "; ".join("{}={}".format(r.get("topic"), r.get("answer"))
                                               for r in rulings[-12:]) + ".")
-    lines.append("Do what `janus next %s` prints; now: %s." % (st.get("slug"), a.text))
+    lines.append("Do what `janus next {}` prints; now: {}.".format(st.get("slug"), a.text))
     return "\n".join(lines)[:limit]
 
 

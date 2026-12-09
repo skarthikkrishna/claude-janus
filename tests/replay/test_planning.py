@@ -29,7 +29,7 @@ class Base(unittest.TestCase):
         self.r.feed(self.b.user_prompt("/janus"))
 
     def take(self, n=1, role="planner"):
-        self.agent_ids = ("a%016d" % n, "janus:" + role)
+        self.agent_ids = (f"a{n:016d}", "janus:" + role)
         self.agent = FakeActor(self.r, self.b, agent=self.agent_ids)
         self.tok = self.st()["authorised"]
         pre, out = self.agent.bash("janus order " + self.tok)
@@ -85,7 +85,7 @@ class SpecOrder(Base):
 
     def test_over_cap_spec_rejected(self):
         self.take()
-        reqs = "\n".join("R%d: thing %d." % (i, i) for i in range(1, 45))
+        reqs = "\n".join(f"R{i}: thing {i}." for i in range(1, 45))
         self.put("spec.md", "# Big\n\n" + reqs + "\n")
         self.put("status.json", json.dumps({"status": "done", "note": "ok"}))
         out = self.stop()

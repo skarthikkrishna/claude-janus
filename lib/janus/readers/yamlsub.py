@@ -71,7 +71,7 @@ def parse(text):
         i += 1
     pos, value = _block(lines, 0, 0, raw)
     if pos != len(lines):
-        raise Unparsed("unexpected indentation at line %d" % (lines[pos][2] + 1))
+        raise Unparsed(f"unexpected indentation at line {lines[pos][2] + 1}")
     return value
 
 
@@ -110,10 +110,10 @@ def _map(lines, pos, ind, raw):
             break
         m = KEY.match(text)
         if not m:
-            raise Unparsed("line %d is not `key: value`" % (lines[pos][2] + 1))
+            raise Unparsed(f"line {lines[pos][2] + 1} is not `key: value`")
         key = _scalar(m.group(1))
         if key in out:
-            raise Unparsed("duplicate key %r" % key)
+            raise Unparsed(f"duplicate key {key!r}")
         pos, out[key] = _value(lines, pos + 1, ind, m.group(2), raw)
     return pos, out
 
@@ -162,7 +162,7 @@ def openapi_key(url):
     if not m:
         return None
     host = "github.com"
-    return "openapi:%s/%s/%s/%s" % (host, m.group(2), m.group(3), m.group(5))
+    return f"openapi:{host}/{m.group(2)}/{m.group(3)}/{m.group(5)}"
 
 
 def _refs(node, out):
@@ -193,7 +193,7 @@ def read_yaml(path, text, ctx):
         info = doc.get("info") or {}
         remote = ctx.get("remote")
         if remote:
-            out.append(fact("provides", "openapi:%s/%s" % (remote, path),
+            out.append(fact("provides", f"openapi:{remote}/{path}",
                             {"title": info.get("title"), "version": info.get("version")}))
         for p in sorted((doc.get("paths") or {}).keys()):
             out.append(fact("contract", "openapi-path:" + str(p)))
@@ -222,7 +222,7 @@ def read_yaml(path, text, ctx):
                 out.append(fact(kind, "image:" + _image(img), {"service": name, "ref": img}))
             for d in (svc.get("depends_on") or []) if isinstance(svc.get("depends_on"), list) \
                     else sorted((svc.get("depends_on") or {}).keys()):
-                out.append(fact("module", "compose-depends:%s->%s" % (name, d)))
+                out.append(fact("module", f"compose-depends:{name}->{d}"))
             env = svc.get("environment") or {}
             keys = sorted(env.keys()) if isinstance(env, dict) else \
                 sorted(str(e).split("=", 1)[0] for e in env)

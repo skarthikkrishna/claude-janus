@@ -63,11 +63,11 @@ def open_main(payload, ctx, args, verb, usage, nargs):
     session, it is bound to a feature, and the feature is the verb's first argument.
     Returns (lease, state home, ledger); raises Refusal otherwise."""
     if payload.get("agent_id"):
-        raise Refusal(Decision.deny("janus: only the main session runs `janus %s`." % verb))
+        raise Refusal(Decision.deny(f"janus: only the main session runs `janus {verb}`."))
     sid = payload.get("session_id")
     lease = session.read_lease(ctx.plugin_data, sid)
     if not lease or not lease.get("feature") or len(args) != nargs or args[0] != lease["feature"]:
-        raise Refusal(Decision.deny("janus: usage `janus %s %s`." % (verb, usage)))
+        raise Refusal(Decision.deny(f"janus: usage `janus {verb} {usage}`."))
     home = session.home_of(lease, ctx.environ)
     return lease, home, machine.feature_ledger(home, lease["feature"], session=sid)
 
@@ -76,15 +76,14 @@ def outcome(L, head, lines=()):
     """What a request verb prints when it is done: its head line, any detail lines, then
     where the feature stands and the one next action."""
     st = L.view().state
-    body = "".join("  %s\n" % l for l in lines)
-    return "%s\n%sstage %s\nnext: %s\n" % (head, body, render.where(st),
-                                           machine.next_action(st).text)
+    body = "".join(f"  {l}\n" for l in lines)
+    return f"{head}\n{body}stage {render.where(st)}\nnext: {machine.next_action(st).text}\n"
 
 
 def refused_here(st, what):
     """The deny text for a request verb that has nothing to do at this stage."""
-    return Decision.deny("janus: nothing to %s (stage %s). Next: %s." % (
-        what, render.where(st), machine.next_action(st).text))
+    return Decision.deny(f"janus: nothing to {what} (stage {render.where(st)}). Next: "
+                         f"{machine.next_action(st).text}.")
 
 
 def parse(command):
@@ -121,5 +120,5 @@ def read_out(environ, verb, args, *, now=None):
     except ValueError:
         raise NotFresh("the output file is damaged") from None
     if not (0 <= now - ts <= FRESH_S):
-        raise NotFresh("the only output for this request is %d s old" % (now - ts))
+        raise NotFresh(f"the only output for this request is {now - ts} s old")
     return code, body

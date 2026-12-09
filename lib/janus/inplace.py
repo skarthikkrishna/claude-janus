@@ -16,7 +16,7 @@ DENY_WORDS = ("checkout", "restore", "reset", "stash", "clean", "switch", "rebas
               "revert", "merge", "cherry-pick", "apply", "am", "update-index", "update-ref",
               "symbolic-ref", "branch", "worktree", "checkout-index", "read-tree", "pull", "cp",
               "tee", "truncate", "dd", "unlink", "install", "ln", "rsync", "patch")
-DENY = re.compile(r"(?<![A-Za-z0-9_-])(%s)(?![A-Za-z0-9_-])" % "|".join(DENY_WORDS))
+DENY = re.compile(r"(?<![A-Za-z0-9_-])({})(?![A-Za-z0-9_-])".format("|".join(DENY_WORDS)))
 # in-place editors and output redirection to anything but /dev/null or a descriptor
 DENY_FORMS = re.compile(r"(\bsed\s+(-[A-Za-z]*\s+)*-[A-Za-z]*i|\bperl\s+(-[A-Za-z]*\s+)*-[A-Za-z]*i|"
                         r"-delete\b|>>?\s*(?!/dev/null\b|&\d))")
@@ -33,7 +33,7 @@ def editing_note(home, state):
     if not any(tokens.role_of(t) == "builder" for t in toks):
         return None
     path = workspace.repo_paths(home).get(state["repo"]) or state["repo"]
-    return "builder editing %s on %s, don't switch branch here" % (
+    return "builder editing {} on {}, don't switch branch here".format(
         path, state.get("in_place_branch") or "its branch")
 
 
@@ -114,7 +114,7 @@ def snapshot(home, state, ctx, base=None):
     """The evaluated tree in place: the base with the owned paths from the checkout."""
     base = base or (state["bases"].get(ctx["repo"]) or {}).get("commit")
     if not base:
-        raise gitx.GitError(["owned_snapshot"], 1, "no base commit recorded for %s" % ctx["repo"])
+        raise gitx.GitError(["owned_snapshot"], 1, "no base commit recorded for {}".format(ctx["repo"]))
     return gitx.owned_snapshot(ctx["worktree"], ctx["objdir"], ctx["index"], base,
                                mine(home, state))
 

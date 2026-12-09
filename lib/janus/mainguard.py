@@ -51,8 +51,8 @@ def _uncleared_mode(home, lease, payload):
         if s["feature"] is None or s["stage"] in machine.TERMINAL or s["park"]:
             return None
         return machine.park(s, "permission_mode", {"mode": mode, "text": (
-            "permission mode %s was not covered by janus's probes; switch to one of %s"
-            % (mode, ", ".join(CLEARED_MODES)))})
+            "permission mode {} was not covered by janus's probes; switch to one of {}".format(
+                    mode, ", ".join(CLEARED_MODES)))})
     L.transact(guard)
     return L.view().state
 
@@ -70,7 +70,7 @@ def check(payload, ctx, lease):
         nxt = intake.next_for(ctx.environ, lease).text
     if payload.get("permission_mode") == "plan":
         return _deny("plan_mode", "janus: plan mode is not used in a janus session (a hook "
-                     "cannot allow anything there). Leave plan mode; next: %s." % nxt)
+                     f"cannot allow anything there). Leave plan mode; next: {nxt}.")
     if tool in HOST_UI_TOOLS:
         return Decision()
     if tool == "Skill" and (ti.get("skill") or ti.get("name") or ti.get("command")) in JANUS_SKILLS:
@@ -86,9 +86,9 @@ def check(payload, ctx, lease):
         if w is not None:
             return _deny("bash", "janus: in this session the shell runs `janus status`, "
                          "`janus next <feature>`, `janus card <feature>`, `janus doctor` "
-                         "or a request verb, exactly. Next: %s." % nxt)
+                         f"or a request verb, exactly. Next: {nxt}.")
         return _deny("bash", "janus: in this session the shell runs only `janus` verbs. "
-                     "Next: %s." % nxt)
+                     f"Next: {nxt}.")
     if tool in ("Agent", "Workflow") and st and st.get("rotation_required") in (
             True, payload.get("session_id")):
         return _deny("agent", "janus: this session's context is past the hard threshold; no new "
@@ -99,8 +99,8 @@ def check(payload, ctx, lease):
         want = tokens.agent_type(tokens.role_of(tok)) if tok else None
         model = machine.routed_model(st, tokens.role_of(tok), meter.month_of()) if tok else None
         if tok and ti.get("model") != model:  # 15: the role file's model, or the routed one
-            return _deny("agent", "janus: spawn janus:%s with prompt %s%s." % (
-                tokens.role_of(tok), tok, (" and model %s (economy routing this month)" % model)
+            return _deny("agent", "janus: spawn janus:{} with prompt {}{}.".format(
+                tokens.role_of(tok), tok, (f" and model {model} (economy routing this month)")
                 if model else " and no model (its role file sets it)"))
         if tok and ti.get("subagent_type") == want and (ti.get("prompt") or "").strip() == tok \
                 and st["orders"][tok]["status"] == "authorised":
@@ -108,16 +108,16 @@ def check(payload, ctx, lease):
                               session=payload.get("session_id"), actor="main")
             if not st["orders"][tok].get("spawned"):
                 L.transact(lambda s: [ledger.event("spawn_seen", {"token": tok})])
-            return Decision.allow("janus: authorised spawn of %s" % tok)
+            return Decision.allow(f"janus: authorised spawn of {tok}")
         return _deny("agent", "janus: only the authorised janus agent may be spawned, with "
-                     "its token as the whole prompt. Next: %s." % nxt)
+                     f"its token as the whole prompt. Next: {nxt}.")
     if tool == "Workflow":
         if any(k in ti for k in ("script", "scriptPath", "resumeFromRunId")):
             return _deny("workflow", "janus: workflow resumes and scripts are not used; run "
                          "`janus next` for fresh args.")
         want = machine.grant_args(st) if st else None
         if want is None or not machine.workflow_due(st):
-            return _deny("workflow", "janus: no grant is waiting for its workflow. Next: %s." % nxt)
+            return _deny("workflow", f"janus: no grant is waiting for its workflow. Next: {nxt}.")
         got = ti.get("args")
         if isinstance(got, str):
             try:
@@ -127,19 +127,18 @@ def check(payload, ctx, lease):
         extra = set(ti) - {"name", "args", "description"}
         if ti.get("name") not in ("janus:slice", "slice") or got != want or extra:
             return _deny("workflow", "janus: call the Workflow tool with name janus:slice and exactly the args "
-                         "`janus next %s` prints." % lease["feature"])
+                         "`janus next {}` prints.".format(lease["feature"]))
         L = machine.feature_ledger(home, lease["feature"],
                           session=payload.get("session_id"), actor="main")
         L.transact(lambda s: [ledger.event("workflow_started", {"grant": want["grant"],
                                                                 "tool_use_id": payload.get("tool_use_id")})])
-        return Decision.allow("janus: grant %s runs as janus:slice" % want["grant"])
+        return Decision.allow("janus: grant {} runs as janus:slice".format(want["grant"]))
     if tool == "Read" and st:
         p = ti.get("file_path") or ""
         if p and paths.is_within(p, home.feature(lease["feature"]).dir):
             return Decision.allow()
-    return _deny("tool:" + str(tool), "janus: this session does not use %s (janus sessions "
-                 "do not read or change code here; open another session for that). Next: %s."
-                 % (tool, nxt))
+    return _deny("tool:" + str(tool), f"janus: this session does not use {tool} (janus sessions "
+                 f"do not read or change code here; open another session for that). Next: {nxt}.")
 
 
 def count_denial(environ, lease, payload, rule):
@@ -154,6 +153,6 @@ def count_denial(environ, lease, payload, rule):
     if n < DENIALS_TO_PARK:
         return False
     L = machine.feature_ledger(home, lease["feature"], session=sid)
-    L.transact(lambda s: machine.park(s, "denials", {"text": "three denials of %s in one turn" % rule})
+    L.transact(lambda s: machine.park(s, "denials", {"text": f"three denials of {rule} in one turn"})
                if s["feature"] and s["park"] is None and s["stage"] not in machine.TERMINAL else None)
     return True

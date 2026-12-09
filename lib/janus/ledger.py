@@ -115,8 +115,8 @@ class Ledger:
                 if i == len(lines) - 1:
                     torn_at = from_offset + end - len(raw) - 1
                     break
-                raise LedgerCorrupt("%s: line at byte %d: %s"
-                                    % (self.path, from_offset + end - len(raw) - 1, e)) from None
+                raise LedgerCorrupt(f"{self.path}: line at byte "
+                                    f"{from_offset + end - len(raw) - 1}: {e}") from None
             if ev["seq"] != prev_seq + 1:
                 raise LedgerCorrupt("%s: seq %d follows %d" % (self.path, ev["seq"], prev_seq))
             prev_seq = ev["seq"]
@@ -170,7 +170,7 @@ class Ledger:
     def _quarantine(self, data, torn_at):
         torn_dir = self.fp.home.torn_dir
         torn_dir.mkdir(parents=True, exist_ok=True)
-        name = "%s-%d-%d.jsonl" % (self.fp.slug, int(time.time()), os.getpid())
+        name = f"{self.fp.slug}-{int(time.time())}-{os.getpid()}.jsonl"
         store.write_bytes(torn_dir / name, data[torn_at:])
         with open(self.path, "r+b") as f:
             f.truncate(torn_at)

@@ -84,7 +84,7 @@ class BindTest(Base):
     def test_several_features_get_a_choosing_card(self):
         self.register()
         for n in range(1, 7):
-            self.feature("f%d" % n, "id%d" % n)
+            self.feature(f"f{n}", f"id{n}")
         b = self.session()
         out = self.r.feed(b.user_prompt("/janus"))
         self.assertIn("a card asks which one", self.context(out))
@@ -209,7 +209,7 @@ class UnboundRuleTest(Base):
         actor = FakeActor(self.r, b)
         target = home.path / "features" / "x" / "ledger.jsonl"
         for pre, _ in (actor.write(target, "{}\n"),
-                       actor.bash("echo x >> '%s'" % target),
+                       actor.bash(f"echo x >> '{target}'"),
                        actor.bash("rm -rf ~/.janus/default"),
                        actor.bash("rm -rf ~/.janus"),
                        actor.bash("echo hi > $JANUS_HOME/x")):

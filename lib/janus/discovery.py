@@ -33,34 +33,35 @@ def parse(text, repo_ids, source):
         try:
             row = json.loads(line)
         except ValueError:
-            problems.append("%s row %d is not JSON" % (source, n))
+            problems.append(f"{source} row {n} is not JSON")
             continue
         if not isinstance(row, dict):
-            problems.append("%s row %d is not an object" % (source, n))
+            problems.append(f"{source} row {n} is not an object")
             continue
         if isinstance(row.get("repo"), str):
             named.add(row["repo"])
         why = None
         if row.get("repo") not in repo_ids:
-            why = "repo %r is not registered" % row.get("repo")
+            why = "repo {!r} is not registered".format(row.get("repo"))
         elif row.get("kind") not in ROW_KINDS:
-            why = "kind must be one of %s" % ", ".join(ROW_KINDS)
+            why = "kind must be one of {}".format(", ".join(ROW_KINDS))
         elif not isinstance(row.get("key"), str) or not row["key"].strip():
             why = "key must be a non-empty string"
         elif set(row) - {"repo", "kind", "key", "value", "path"}:
-            why = "unknown fields %s" % ", ".join(sorted(set(row) - {"repo", "kind", "key", "value", "path"}))
+            why = "unknown fields {}".format(
+                    ", ".join(sorted(set(row) - {"repo", "kind", "key", "value", "path"})))
         if why:
-            problems.append("%s row %d: %s" % (source, n, why))
+            problems.append(f"{source} row {n}: {why}")
             continue
         facts.setdefault(row["repo"], []).append({
-            "repo": row["repo"], "path": row.get("path") or "(discovered: %s)" % source,
+            "repo": row["repo"], "path": row.get("path") or f"(discovered: {source})",
             "blob": None, "kind": row["kind"], "key": row["key"], "value": row.get("value"),
             "reliability": "declared"})
     if problems:  # all or nothing
         void = {}
         for r in sorted(named & set(repo_ids)) or sorted(repo_ids):
-            void[r] = [{"repo": r, "path": "(discovered: %s)" % source, "blob": None,
-                        "kind": "unparsed", "key": "(discovered: %s)" % source,
+            void[r] = [{"repo": r, "path": f"(discovered: {source})", "blob": None,
+                        "kind": "unparsed", "key": f"(discovered: {source})",
                         "value": problems[0], "reliability": "none"}]
         return void, problems
     return facts, []
@@ -74,24 +75,24 @@ def run(adapter, repo_ids):
             with open(source, encoding="utf-8") as f:
                 text = f.read()
         except OSError as e:
-            return parse('{"malformed": true}', repo_ids, "static %s (%s)" % (source, e.strerror))
-        return parse(text, repo_ids, "static %s" % source)
+            return parse('{"malformed": true}', repo_ids, f"static {source} ({e.strerror})")
+        return parse(text, repo_ids, f"static {source}")
     if kind == "command":
         argv = adapter.get("argv")
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             return parse("x", repo_ids, "command (argv must be a list of strings)")
-        source = "command %s" % argv[0]
+        source = f"command {argv[0]}"
         try:  # the seam: processes start only through hostos (no shell, no terminal)
             r = hostos.spawn(argv, cwd=os.getcwd(), env=dict(os.environ),
                              timeout=float(adapter.get("timeout_s") or 30), grace=2.0)
         except OSError as e:
-            return parse("x", repo_ids, "%s (%s)" % (source, type(e).__name__))
+            return parse("x", repo_ids, f"{source} ({type(e).__name__})")
         if r.timed_out:
-            return parse("x", repo_ids, "%s (timed out)" % source)
+            return parse("x", repo_ids, f"{source} (timed out)")
         if r.exit != 0:
-            return parse("x", repo_ids, "%s (exit %d)" % (source, r.exit))
+            return parse("x", repo_ids, f"{source} (exit {r.exit})")
         return parse(r.stdout.decode("utf-8", "replace"), repo_ids, source)
-    return parse("x", repo_ids, "adapter kind %r" % kind)
+    return parse("x", repo_ids, f"adapter kind {kind!r}")
 
 
 _RUN = {}  # adapter -> its result, once per process (a hook is one short process)

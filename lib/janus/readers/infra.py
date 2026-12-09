@@ -41,7 +41,7 @@ def normalise_git_source(src):
     m = re.match(r"^(?:https?://|ssh://git@|git@)([^/:]+)[/:](.+?)(?:\.git)?(//.*)?$", s)
     if not m:
         return None
-    return "%s/%s%s" % (m.group(1).lower(), m.group(2), m.group(3) or "")
+    return "{}/{}{}".format(m.group(1).lower(), m.group(2), m.group(3) or "")
 
 
 @register("hcl", 1, ["*.tf"])
@@ -51,7 +51,8 @@ def read_hcl(path, text, ctx):
     remote = ctx.get("remote")
     d = posixpath.dirname(path)
     if remote and re.match(r"^(.*/)?modules/[^/]+$", d):
-        out.append(fact("provides", "tf:%s//%s" % (remote, d[d.find("modules/"):] if d.startswith("modules/")
+        out.append(fact("provides", "tf:{}//{}".format(
+                remote, d[d.find("modules/"):] if d.startswith("modules/")
                                                    else d), None))
     for m in BLOCK.finditer(src):
         try:
@@ -65,21 +66,21 @@ def read_hcl(path, text, ctx):
                 if not line.strip():
                     continue
                 if "<<" in line:
-                    return unparsed(path, "a heredoc in module %s" % name)
+                    return unparsed(path, f"a heredoc in module {name}")
                 a = ASSIGN.match(line)
                 if not a:
-                    return unparsed(path, "module %s has a nested block or expression" % name)
+                    return unparsed(path, f"module {name} has a nested block or expression")
                 key, val = a.group(1), a.group(2)
                 if key in ("for_each", "count", "depends_on", "providers"):
-                    return unparsed(path, "module %s uses %s" % (name, key))
+                    return unparsed(path, f"module {name} uses {key}")
                 sv = STRING.match(val)
                 if key in ("source", "version"):
                     if not sv:
-                        return unparsed(path, "module %s %s is an expression" % (name, key))
+                        return unparsed(path, f"module {name} {key} is an expression")
                     attrs[key] = sv.group(1)
             srcv = attrs.get("source")
             if srcv is None:
-                return unparsed(path, "module %s has no source" % name)
+                return unparsed(path, f"module {name} has no source")
             if srcv.startswith(("./", "../")):
                 out.append(fact("module", "tf-local:" + srcv))
                 continue
@@ -109,8 +110,8 @@ def read_proto(path, text, ctx):
     for m in re.finditer(r'(?m)^\s*import\s+(?:public\s+|weak\s+)?"([^"]+)"\s*;', src):
         out.append(fact("module", "proto-import:" + m.group(1)))
     for kind in ("service", "message"):
-        for m in re.finditer(r"(?m)^\s*%s\s+([A-Za-z_][A-Za-z0-9_]*)" % kind, src):
-            out.append(fact("contract", "proto-%s:%s" % (kind, m.group(1))))
+        for m in re.finditer(rf"(?m)^\s*{kind}\s+([A-Za-z_][A-Za-z0-9_]*)", src):
+            out.append(fact("contract", f"proto-{kind}:{m.group(1)}"))
     for m in re.finditer(r"(?m)^\s*rpc\s+([A-Za-z_][A-Za-z0-9_]*)", src):
         out.append(fact("contract", "proto-rpc:" + m.group(1)))
     return out

@@ -131,9 +131,9 @@ class Budgets(Base):
                               gitx.rev(self.co(r), "refs/remotes/origin/main"),
                               graph.read_index(self.home), [])
         warm = time.perf_counter() - t0
-        self.assertLess(warm, 0.150, "warm %.0f ms" % (warm * 1000))
+        self.assertLess(warm, 0.150, f"warm {warm * 1000:.0f} ms")
         # a 500-file pull with one manifest in it
-        files = {"src/gen/F%03d.java" % i: "class F%03d {}\n" % i for i in range(499)}
+        files = {f"src/gen/F{i:03d}.java": f"class F{i:03d} {{}}\n" for i in range(499)}
         pom = open(os.path.join(self.co("billing-svc"), "pom.xml")).read().replace("2.1.0", "2.2.0")
         files["pom.xml"] = pom
         self.commit_on_base("billing-svc", files)
@@ -142,9 +142,9 @@ class Budgets(Base):
         v = self.run_fresh()
         pull = time.perf_counter() - t0
         self.assertEqual(v.updates["billing-svc"], ["targeted", ["pom.xml"]])
-        self.assertLess(pull, 2.0, "pull %.0f ms" % (pull * 1000))
+        self.assertLess(pull, 2.0, f"pull {pull * 1000:.0f} ms")
         self.warm_ms, self.pull_ms = warm * 1000, pull * 1000
-        print("\n[fresh: warm 10 repos %.0f ms; after a 500-file pull %.0f ms]" % (self.warm_ms, self.pull_ms))
+        print(f"\n[fresh: warm 10 repos {self.warm_ms:.0f} ms; after a 500-file pull {self.pull_ms:.0f} ms]")
 
 
 def workspace_rec(home, rid):

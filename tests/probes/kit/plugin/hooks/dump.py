@@ -109,7 +109,7 @@ def pick_rule(out, event, payload, raw):
             continue
         times = rule.get("times")
         if times is not None:
-            k, _, fd = claim(os.path.join(out, ".rule-%d-%%d" % i))
+            k, _, fd = claim(os.path.join(out, f".rule-{i}-%d"))
             os.close(fd)
             if k >= times:
                 continue
@@ -153,7 +153,7 @@ def main():
     if rule.get("sleep"):
         time.sleep(float(rule["sleep"]))
     meta["t_end"] = time.time()
-    with open(os.path.join(out, "%s-%d.meta.json" % (event, n)), "w") as f:
+    with open(os.path.join(out, f"{event}-{n}.meta.json"), "w") as f:
         json.dump(meta, f, indent=1)
     reply = rule.get("stdout")
     if reply is not None:

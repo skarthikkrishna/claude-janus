@@ -22,7 +22,7 @@ UNKNOWN, KNOWN, NONE = "unknown", "known", "none"
 
 
 def _facts_path(home, repo):
-    return home.graph / "facts" / ("%s.jsonl" % repo)
+    return home.graph / "facts" / (f"{repo}.jsonl")
 
 
 def _index_path(home):
@@ -75,8 +75,8 @@ def tree(checkout, commit, env=None):
 
 
 def _cache_file(home, path, blob, remote):
-    h = hashlib.sha256(("%s\0%s\0%s" % (path, blob, remote or "")).encode()).hexdigest()
-    return home.graph / "blobs" / h[:2] / ("%s.json" % h)
+    h = hashlib.sha256(("{}\0{}\0{}".format(path, blob, remote or "")).encode()).hexdigest()
+    return home.graph / "blobs" / h[:2] / (f"{h}.json")
 
 
 def extract_file(home, checkout, path, blob, remote, env=None):
@@ -96,13 +96,13 @@ def extract_file(home, checkout, path, blob, remote, env=None):
     try:
         text = gitx.run(["cat-file", "blob", blob], checkout, extra_env=env)
     except gitx.GitError as e:
-        return [{"kind": "unparsed", "key": path, "value": "unreadable: %s" % e,
+        return [{"kind": "unparsed", "key": path, "value": f"unreadable: {e}",
                  "reliability": "none"}]
     try:
         facts = reader.read(path, text, {"remote": remote})
     except Exception as e:  # noqa: BLE001 - fail-safe: a reader bug must not become a silent "no facts"
         facts = [{"kind": "unparsed", "key": path,
-                  "value": "%s reader failed: %s" % (reader.name, type(e).__name__),
+                  "value": f"{reader.name} reader failed: {type(e).__name__}",
                   "reliability": "none"}]
     store.write_text(cf, json.dumps({"versions": reader_versions(), "facts": facts}))
     return facts
@@ -202,7 +202,7 @@ def resolve(facts_by_repo):
                 alias = f["key"][len("catalog:"):]
                 if alias not in catalog:
                     res.append(dict(f, kind="unparsed", key=f["path"],
-                                    value="libs.%s is not in the version catalog" % alias))
+                                    value=f"libs.{alias} is not in the version catalog"))
                     continue
                 f["key"] = catalog[alias]
             if "${" in f["key"] and f["path"] in pom_coord:
@@ -215,7 +215,7 @@ def resolve(facts_by_repo):
             res.append(f)
         if roots and groups:
             res.append({"repo": repo, "path": "settings", "blob": None, "kind": "provides",
-                        "key": "maven:%s:%s" % (groups[0], roots[0]), "value": None,
+                        "key": f"maven:{groups[0]}:{roots[0]}", "value": None,
                         "reliability": "low"})
         out[repo] = res
     return out

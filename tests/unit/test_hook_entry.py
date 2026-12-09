@@ -207,7 +207,7 @@ class ShimTest(Tmp):
                            capture_output=True, text=True, timeout=30, check=False)
             times.append((time.perf_counter() - t) * 1000)
         med = statistics.median(times)
-        sys.stderr.write("\n[shim exit-path median %.1f ms over %d runs] " % (med, len(times)))
+        sys.stderr.write(f"\n[shim exit-path median {med:.1f} ms over {len(times)} runs] ")
         self.assertLess(med, 30)
 
 
@@ -242,7 +242,7 @@ class DoctorTest(Tmp):
         hook.run("Stop", '{"session_id":"s1"}', self.env)
         self.assertEqual(doctor.check_heartbeats(self.env)[0], doctor.OK)
         hb = paths.plugin_data(self.env).heartbeat("s1", "Stop")
-        hb.write_text("enter %.3f 1\n" % (time.time() - 1000))
+        hb.write_text(f"enter {time.time() - 1000:.3f} 1\n")
         status, text = doctor.check_heartbeats(self.env)
         self.assertEqual(status, doctor.FAIL)
         self.assertIn("s1/stop", text)

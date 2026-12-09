@@ -113,7 +113,7 @@ class FreshTest(Base):
 
     def test_no_snapshot_object_lands_in_the_repo(self):
         before = sorted(p.name for p in (self.app.checkout / ".git" / "objects").rglob("*") if p.is_file())
-        (self.wt / "new.txt").write_text("brand new %d\n" % time.time_ns())
+        (self.wt / "new.txt").write_text(f"brand new {time.time_ns()}\n")
         fresh.fresh(self.home, self.st())
         after = sorted(p.name for p in (self.app.checkout / ".git" / "objects").rglob("*") if p.is_file())
         self.assertEqual(before, after)

@@ -187,7 +187,7 @@ def digest_notes(home, st):
         if r.get("id") != "setup" and ev_tree and r.get("tree") == ev_tree:
             last[r["id"]] = r
     if last:
-        out["checks"] = ", ".join("%s %s" % (i, "passed" if r.get("exit") == 0 and
+        out["checks"] = ", ".join("{} {}".format(i, "passed" if r.get("exit") == 0 and
                                              not r.get("timed_out") else "failed")
                                   for i, r in sorted(last.items()))
     try:
@@ -196,14 +196,14 @@ def digest_notes(home, st):
         base = (st["bases"].get(c["repo"]) or {}).get("commit")
         now = gitx.rev(c["checkout"], ref)
         if base and now:
-            n = int(gitx.run(["rev-list", "--count", "%s..%s" % (base, now)], c["checkout"]).strip()
+            n = int(gitx.run(["rev-list", "--count", f"{base}..{now}"], c["checkout"]).strip()
                     or 0)
             ok = fetch.read_result(home, c["repo"]).get("last_ok")
-            age = (" (fetched %s ago)" % fetch.human_age(time.time() - ok)) if ok else ""
+            age = (f" (fetched {fetch.human_age(time.time() - ok)} ago)") if ok else ""
             short = ref.replace("refs/remotes/", "").replace("refs/heads/", "")
             out["drift"] = ("%s is %d commit%s ahead of this branch's base%s; rebasing is yours"
                             % (short, n, "" if n == 1 else "s", age)) if n else \
-                ("up to date with %s%s" % (short, age))
+                (f"up to date with {short}{age}")
     except (gitx.GitError, StopIteration, KeyError, ValueError, OSError):
         pass
     return out
@@ -260,7 +260,7 @@ def _uncalibrated(home, st):
         model, effort = profiles.role_model(role)
         prof = profiles.capture(home, model or "unknown")
         if not profiles.calibrated(prof, role, effort):
-            out.append("%s (%s, %s)" % (role, prof["model"], effort or "default"))
+            out.append("{} ({}, {})".format(role, prof["model"], effort or "default"))
     return out
 
 
@@ -387,25 +387,25 @@ def commit_request(payload, ctx, args):
             try:
                 c = box["c"] = stop.repo_context(home, s)
             except (KeyError, StopIteration, OSError) as e:
-                raise machine.Refused("repo %s is not set up on this machine (%s)" % (repo, e)) \
+                raise machine.Refused(f"repo {repo} is not set up on this machine ({e})") \
                     from None
             if not gitx.is_work_tree(c["worktree"]):
-                raise machine.Refused("the work tree %s is missing" % c["worktree"])
+                raise machine.Refused("the work tree {} is missing".format(c["worktree"]))
             b = gitx.head_branch(c["worktree"])
             if b is None or b == c["default"] or b != c["branch"]:
-                raise machine.Refused("the work tree is on %s, not %s" % (
+                raise machine.Refused("the work tree is on {}, not {}".format(
                     b or "a detached HEAD", c["branch"]))
             return []
         try:
             L.transact(guard)
         except machine.Refused as e:
-            return Decision.deny("janus: commit refused: %s. Next: %s." % (
-                e, machine.next_action(st).text)), ""
+            return Decision.deny(f"janus: commit refused: {e}. Next: {machine.next_action(st).text}."), ""
         return Decision(), _with_eval(home, L, _commit(ctx.environ, home, L, L.view().state,
                                                        box["c"], ctx.remaining))
     except OutOfTime as e:
-        return Decision(), requests.outcome(L, "janus: stopped before %s to stay inside the hook's time box; "
-                                "run `janus commit %s %s` again to continue" % (e, args[0], repo))
+        return Decision(), requests.outcome(L, f"janus: stopped before {e} to stay inside the "
+                                               f"hook's time box; "
+                                f"run `janus commit {args[0]} {repo}` again to continue")
 
 
 def _commit(environ, home, L, st, c, remaining):
@@ -415,9 +415,9 @@ def _commit(environ, home, L, st, c, remaining):
     tip, base = gitx.rev(wt, "HEAD"), (st["bases"].get(c["repo"]) or {}).get("commit")
     if tip and tip != (st["shipped"] or {}).get("commit") and change_commit(home, st, c, tip):
         by = "janus" if st["commit_inflight"] else "operator"
-        lines.append("commit %s is already on %s (by %s)" % (tip[:12], c["branch"], by))
+        lines.append("commit {} is already on {} (by {})".format(tip[:12], c["branch"], by))
         _record(environ, home, L, c, tip, by, remaining, lines)
-        return requests.outcome(L, "janus: found the commit on %s" % c["branch"], lines)
+        return requests.outcome(L, "janus: found the commit on {}".format(c["branch"]), lines)
     lock = gitx.git_path(wt, "index.lock")
     if os.path.exists(lock):
         try:
@@ -425,13 +425,13 @@ def _commit(environ, home, L, st, c, remaining):
         except OSError:
             age = 0
         if age > commit_timeout(home, c["repo"]) + KILL_GRACE_S + MARGIN_S:  # nothing alive holds it
-            text = ("git's index lock %s is %d s old, older than any commit janus runs: a git "
-                    "process was killed and left it. If no git command is running in that work "
-                    "tree, delete the file, then choose Try again." % (lock, age))[:EXCERPT]
+            text = (f"git's index lock {lock} is {age} s old, older than any commit janus runs: a "
+                    f"git process was killed and left it. If no git command is running in that "
+                    f"work tree, delete the file, then choose Try again.")[:EXCERPT]
             _commit_failed(L, c, text)
             return requests.outcome(L, "janus: a stale index lock blocks the commit", [text])
         return requests.outcome(L, "janus: a git process holds the work tree's index (an earlier commit may "
-                    "still be running); run `janus commit %s %s` again in a minute" % (
+                    "still be running); run `janus commit {} {}` again in a minute".format(
                         st["slug"], c["repo"]))
     # the message must be the one the approved diff card showed (9.3)
     msg = message_path(home, st)
@@ -452,7 +452,7 @@ def _commit(environ, home, L, st, c, remaining):
             gitx.rollback(wt, c["objdir"], c["index"], ev_tree)
         L.transact(lambda s: ledger.event("reconciled", {"phase": "ship", "tree": ev_tree,
                                                          "how": "restored"}))
-        lines.append("restored the evaluated tree (rollback point %s kept)" % point[:12])
+        lines.append(f"restored the evaluated tree (rollback point {point[:12]} kept)")
     mine_now = choice == parks.MINE
     if mine_now:  # in place: the operator's edits to these paths stay theirs (11), and the
         # change without them is checked again as RERUN would
@@ -485,16 +485,16 @@ def _commit(environ, home, L, st, c, remaining):
         ev_tree = now
         lines.append("checks green on the changed tree; it is the evaluated tree now")
         if mine_now:  # 17.4: janus commits only in a checkout that holds nothing but the change
-            text = ("%s stay yours and are left out of the change. janus does not commit in a "
+            text = ("{} stay yours and are left out of the change. janus does not commit in a "
                     "checkout that holds your own edits: commit the change yourself (`janus ship "
-                    "%s` prints the message and the commands)." % (", ".join(named), st["slug"]))
+                    "{}` prints the message and the commands).".format(", ".join(named), st["slug"]))
             _commit_failed(L, c, text[:EXCERPT])
             return requests.outcome(L, "janus: your paths are left out; the commit is yours", lines + [text])
     # 2. the tree to commit is the evaluated tree
     now = stop.evaluated_tree(home, st, c)
     if now != ev_tree:
         changed = [p for _, p in gitx.diff_names(wt, c["objdir"], c["index"], ev_tree, now)]
-        text = "Changed after the checks ran: %s%s" % (", ".join(changed[:10]),
+        text = "Changed after the checks ran: {}{}".format(", ".join(changed[:10]),
                                                        " …" if len(changed) > 10 else "")
         L.transact(lambda s: machine.commit_blocked(s, repo=c["repo"],
                                                     reason="changed_since_evaluation",
@@ -507,9 +507,9 @@ def _commit(environ, home, L, st, c, remaining):
     if provision.in_place(st):
         staged = gitx.staged_changes(wt)
         if staged:
-            text = ("your checkout has staged changes (%s); janus commits nothing but the "
-                    "change. Unstage them or commit them yourself, then choose Try again."
-                    % ", ".join(staged[:8]))
+            text = ("your checkout has staged changes ({}); janus commits nothing but the "
+                    "change. Unstage them or commit them yourself, then choose Try again.".format(
+                            ", ".join(staged[:8])))
             _commit_failed(L, c, text)
             return requests.outcome(L, "janus: staged changes in your checkout; nothing committed", [text])
         mine = inplace.mine(home, st)
@@ -517,7 +517,7 @@ def _commit(environ, home, L, st, c, remaining):
             try:
                 gitx.run(["add", "-A", "--"] + mine, wt, timeout=60, extra_env=inplace.LITERAL)
             except gitx.GitError as e:
-                text = ("staging the change failed: %s" % e)[:EXCERPT]
+                text = (f"staging the change failed: {e}")[:EXCERPT]
                 _commit_failed(L, c, text)
                 return requests.outcome(L, "janus: could not stage the change; nothing committed", [text])
     else:
@@ -536,16 +536,16 @@ def _commit(environ, home, L, st, c, remaining):
     # 5. read the result
     parent = gitx.rev(wt, "HEAD^") if new and new != old else None
     if new == old or parent != old:
-        excerpt = ("timed out after %d s\n" % timeout if timed_out else "") + output.strip()
-        excerpt = (excerpt or "git commit exited %s" % code)[:EXCERPT]
+        excerpt = (f"timed out after {timeout} s\n" if timed_out else "") + output.strip()
+        excerpt = (excerpt or f"git commit exited {code}")[:EXCERPT]
         _commit_failed(L, c, excerpt)
         return requests.outcome(L, "janus: the commit did not go through", [excerpt.splitlines()[0]])
     _record(environ, home, L, c, new, "janus", remaining, lines)
     who = gitx.config_get(wt, "user.name") or "your git identity"
     if c["remotes"] and L.view().state["stage"] != "done":  # done: the eval card says it
-        lines.append("janus never pushes; when ready: git push -u %s %s" % (c["remotes"][0],
+        lines.append("janus never pushes; when ready: git push -u {} {}".format(c["remotes"][0],
                                                                            c["branch"]))
-    return requests.outcome(L, "janus: committed %s as %s on %s" % (new[:12], who, c["branch"]), lines)
+    return requests.outcome(L, "janus: committed {} as {} on {}".format(new[:12], who, c["branch"]), lines)
 
 
 def _commit_failed(L, c, text):
@@ -577,7 +577,7 @@ def _record(environ, home, L, c, commit, by, remaining, lines):
         lines.append("the committed tree differs (a hook changed it?); the checks re-ran on it: "
                      "%s" % ("green" if green else "red"))
     except machine.Refused as e:  # e.g. the prompt-time detection recorded it first
-        lines.append("not recorded again: %s" % e)
+        lines.append(f"not recorded again: {e}")
 
 
 def _verify(environ, home, L, st, remaining):
@@ -592,8 +592,9 @@ def _verify(environ, home, L, st, remaining):
             s, repo=c["repo"], commit=tv["commit"], tree_matches=False, checks_green=green,
             tree=tv["tree"], detail={"text": text}, by=tv.get("by") or "operator"))
     except machine.Refused as e:
-        return requests.outcome(L, "janus: commit %s not recorded: %s" % (tv["commit"][:12], e))
-    return requests.outcome(L, "janus: checks on commit %s: %s" % (tv["commit"][:12], "green" if green else "red"))
+        return requests.outcome(L, "janus: commit {} not recorded: {}".format(tv["commit"][:12], e))
+    return requests.outcome(L, "janus: checks on commit {}: {}".format(
+            tv["commit"][:12], "green" if green else "red"))
 
 
 # --- commit detection (UserPromptSubmit) ---------------------------------------------------
@@ -625,9 +626,9 @@ def detect(environ, lease, sid):
         if tree == (st.get("evaluated") or {}).get("tree"):
             L.transact(lambda s: machine.commit_seen(s, repo=c["repo"], commit=tip, tree_matches=True,
                                                      tree=tree, by=by))
-            return "commit %s holds the evaluated tree; %s is done" % (tip[:12], st["slug"])
+            return "commit {} holds the evaluated tree; {} is done".format(tip[:12], st["slug"])
         L.transact(lambda s: machine.commit_detected(s, repo=c["repo"], commit=tip, tree=tree, by=by))
-        return "commit %s is not the evaluated tree; the checks re-run on it" % tip[:12]
+        return f"commit {tip[:12]} is not the evaluated tree; the checks re-run on it"
     except Exception:  # noqa: BLE001 - fail-safe: detection must never break the operator's prompt
         return None
 
@@ -645,13 +646,13 @@ def ship_request(payload, ctx, args):
     path = message_path(home, st)
     text = (_read(path) or "").rstrip()
     notes = digest_notes(home, st)
-    out = ["janus: commit message for %s (%s):" % (c["repo"], path), "", text, ""]
-    out += ["%s: %s" % (k.capitalize(), v) for k, v in sorted(notes.items())]
-    out += ["To commit by hand:", "  cd '%s'" % c["worktree"], "  git add -A",
-            "  git commit -F '%s'" % path,
+    out = ["janus: commit message for {} ({}):".format(c["repo"], path), "", text, ""]
+    out += [f"{k.capitalize()}: {v}" for k, v in sorted(notes.items())]
+    out += ["To commit by hand:", "  cd '{}'".format(c["worktree"]), "  git add -A",
+            f"  git commit -F '{path}'",
             "Then send any prompt; janus compares the commit with the evaluated tree."]
     if c["remotes"]:
-        out.append("Janus never pushes; when ready: git push -u %s %s" % (c["remotes"][0],
+        out.append("Janus never pushes; when ready: git push -u {} {}".format(c["remotes"][0],
                                                                          c["branch"]))
     return Decision(), "\n".join(out) + "\n"
 
@@ -666,13 +667,13 @@ def clean_request(payload, ctx, args):
     if not home.feature(slug).ledger.exists():
         if home.archived_feature(slug).exists():  # archived, lease left bound
             _unbind(ctx.environ, sid, lease)
-            return Decision(), "janus: %s is archived; this session is unbound from it.\n" % slug
-        return Decision.deny("janus: no feature %s." % slug), ""
+            return Decision(), f"janus: {slug} is archived; this session is unbound from it.\n"
+        return Decision.deny(f"janus: no feature {slug}."), ""
     restore_pending(home, L)
     st = L.view().state
     if st["stage"] not in machine.TERMINAL:
-        return Decision.deny("janus: `janus clean` is for a done or abandoned feature (stage %s); "
-                             "Abandon is on every park card. Next: %s." % (
+        return Decision.deny("janus: `janus clean` is for a done or abandoned feature (stage {}); "
+                             "Abandon is on every park card. Next: {}.".format(
                                  st["stage"], machine.next_action(st).text)), ""
     if machine.live_orders(st):
         return Decision.deny("janus: an order is live; wait for the agent."), ""
@@ -693,11 +694,11 @@ def clean_request(payload, ctx, args):
                 return Decision(), "janus: a card is pending: call AskUserQuestion.\n"
         return Decision(), _clean(ctx.environ, home, L, st, lease, sid)
     if st["cleaned"] or not st.get("bases") or not st.get("repo") or provision.in_place(st):
-        return Decision.deny("janus: nothing to clean for %s." % slug), ""
+        return Decision.deny(f"janus: nothing to clean for {slug}."), ""
     if st["clean_choice"] != machine.CLEAN_LABELS[0]:
         if machine.pending_gate(st) != "clean":
-            text = ("Remove the work tree of %s? Its branch %s stays, with its commits; while the "
-                    "work tree exists the branch cannot be checked out in your checkout." % (
+            text = ("Remove the work tree of {}? Its branch {} stays, with its commits; while the "
+                    "work tree exists the branch cannot be checked out in your checkout.".format(
                         slug, stop.repo_context(home, st)["branch"]))
             L.transact(lambda s: machine.issue_card(s, "clean", kind="confirm",
                                                     labels=machine.CLEAN_LABELS,
@@ -717,7 +718,7 @@ def _clean(environ, home, L, st, lease, sid):
                                          branch_kept=kept)
                if not s["cleaned"] else None)
     if not abandon:
-        return "janus: cleaned %s\n%s" % (st["slug"], "".join("  %s\n" % l for l in lines))
+        return "janus: cleaned {}\n{}".format(st["slug"], "".join(f"  {l}\n" for l in lines))
     return _archive(environ, home, st, lease, sid, lines)
 
 
@@ -735,7 +736,7 @@ def _clean_in_place(home, L, st, lines):
         base = (st["bases"].get(c["repo"]) or {}).get("commit")
         if mine:
             gitx.restore_paths(c["worktree"], c["objdir"], c["index"], base, mine)
-        lines.append("rolled back %s (rollback point %s kept)" % (", ".join(mine) or "nothing",
+        lines.append("rolled back {} (rollback point {} kept)".format(", ".join(mine) or "nothing",
                                                                   point[:12]))
     else:
         lines.append("kept the changes in your checkout")
@@ -755,11 +756,11 @@ def _clean_repo(home, L, st, abandon, lines):
         except gitx.GitError as e:
             why = str(e)
             L.transact(lambda s: ledger.event("clean_failed", {"repo": c["repo"], "why": why}))
-            return None, "janus: could not remove %s: %s\nnothing removed; commit or discard " \
-                         "what is there, then run `janus clean %s` again\n" % (wt, e, st["slug"])
-        lines.append("removed the work tree %s" % wt)
+            return None, "janus: could not remove {}: {}\nnothing removed; commit or discard " \
+                         "what is there, then run `janus clean {}` again\n".format(wt, e, st["slug"])
+        lines.append(f"removed the work tree {wt}")
     elif gitx.drop_registration(c["checkout"], wt):
-        lines.append("removed the stale registration of %s" % wt)
+        lines.append(f"removed the stale registration of {wt}")
     try:
         wt.parent.rmdir()  # wt/<slug>/, now empty
     except OSError:
@@ -770,10 +771,10 @@ def _clean_repo(home, L, st, abandon, lines):
         base = (st["bases"].get(c["repo"]) or {}).get("commit")
         if tip and tip == base:
             gitx.run(["update-ref", "-d", "refs/heads/" + c["branch"], base], c["checkout"])
-            lines.append("deleted the branch %s (it had no commits)" % c["branch"])
+            lines.append("deleted the branch {} (it had no commits)".format(c["branch"]))
         elif tip:
             kept = c["branch"]
-            lines.append("kept the branch %s: it has commits (%s)" % (c["branch"], tip[:12]))
+            lines.append("kept the branch {}: it has commits ({})".format(c["branch"], tip[:12]))
     # 3. snapshot files of this feature; the repo's snapshot objects only when no other
     # feature (open or done) is left that might roll back to them
     if abandon:
@@ -812,14 +813,14 @@ def _archive(environ, home, st, lease, sid, lines):
             dst, n = src.parent / ".archive" / ("%s-%d" % (st["slug"], n)), n + 1
         dst.parent.mkdir(parents=True, exist_ok=True)
         os.rename(src, dst)
-        lines.append("archived the feature under %s" % dst)
+        lines.append(f"archived the feature under {dst}")
         try:
             os.unlink(fp.snapshot_cache)
         except OSError:
             pass
     _unbind(environ, sid, lease)
-    return "janus: abandoned %s\n%snext: type /janus <what to change>\n" % (
-        st["slug"], "".join("  %s\n" % l for l in lines))
+    return "janus: abandoned {}\n{}next: type /janus <what to change>\n".format(
+        st["slug"], "".join(f"  {l}\n" for l in lines))
 
 
 def _unbind(environ, sid, lease):
@@ -859,6 +860,6 @@ def release_check(environ, lease, sid):
             return None
         L.transact(lambda s: machine.release_seen(s, how=how) if s.get("stage") == "awaiting_external"
                    else None)
-        return "the provider release of %s is on its base (%s)" % (st["repo"], how)
+        return "the provider release of {} is on its base ({})".format(st["repo"], how)
     except (gitx.GitError, StopIteration, KeyError, machine.Refused):
         return None

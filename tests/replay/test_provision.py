@@ -90,7 +90,7 @@ class FailureTest(Base):
     def test_resumed_run_does_not_repeat_a_passed_step(self):
         marker = self.ws.base / "fixed"
         self.approve(setup="open('s.txt','a').write('x')",
-                     test="import os,sys; sys.exit(0 if os.path.exists(%r) else 1)" % str(marker))
+                     test=f"import os,sys; sys.exit(0 if os.path.exists({str(marker)!r}) else 1)")
         self.run_provision()
         self.assertEqual(self.state()["park"]["reason"], "env_blocked")
         L = self.L
@@ -107,8 +107,8 @@ class FailureTest(Base):
         for copy, why in (([".gitignore"], "not ignored"), (["../outside"], "relative path"),
                           (["missing.env"], "not a regular file")):
             with self.subTest(copy=copy):
-                L = ledger.Ledger(self.home.feature("f-%d" % len(why)), fold=machine.FOLD)
-                L.transact(lambda st: machine.intake_small(st, feature_id="f9", slug="f-%d" % len(why),
+                L = ledger.Ledger(self.home.feature(f"f-{len(why)}"), fold=machine.FOLD)
+                L.transact(lambda st: machine.intake_small(st, feature_id="f9", slug=f"f-{len(why)}",
                                                           repo="app", checks_approved=True))
                 self.approve(copy=copy)
                 provision.provision(self.env, self.home, L, "app", self.base)

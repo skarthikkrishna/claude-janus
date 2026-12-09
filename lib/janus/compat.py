@@ -42,7 +42,7 @@ def discharge_slice(L, home, st, ctx, names, environ):
                                       environ=environ)
         if not failed:
             return {}, "check: " + ", ".join(ids)
-        return {"(compatibility check)": ["%s failed" % c for c in failed]}, \
+        return {"(compatibility check)": [f"{c} failed" for c in failed]}, \
             "check: " + ", ".join(ids)
     try:
         hits = discharge(home, st, repo, names)
@@ -55,7 +55,7 @@ def discharge_slice(L, home, st, ctx, names, environ):
                                       environ=environ)
         if not failed:
             return {}, "consumer build: " + ", ".join(builds)
-        hits = dict(hits or {}, **{"(consumer build)": ["%s failed" % c for c in failed]})
+        hits = dict(hits or {}, **{"(consumer build)": [f"{c} failed" for c in failed]})
         return hits, "consumer build: " + ", ".join(builds)
     return hits, "search"
 
@@ -118,7 +118,7 @@ def arm(home, st, ctx, base_tree, changed):
     for path in changed:
         old = new = None
         try:
-            old = gitx.run(["cat-file", "-p", "%s:%s" % (base_tree, path)], ctx["worktree"],
+            old = gitx.run(["cat-file", "-p", f"{base_tree}:{path}"], ctx["worktree"],
                            extra_env=env, check=False)
         except gitx.GitError:
             old = None
@@ -168,7 +168,7 @@ def discharge(home, st, repo, names):
             except gitx.GitError as e:
                 if e.exit == 1 and not isinstance(e, gitx.GitTimeout):  # no match
                     continue
-                hits.append("(search failed: %s)" % w)
+                hits.append(f"(search failed: {w})")
                 continue
             hits += [h[len(commit) + 1:][:160] for h in got.splitlines()][:5]
         if hits:

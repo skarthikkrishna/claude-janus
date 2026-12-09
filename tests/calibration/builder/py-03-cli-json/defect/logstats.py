@@ -30,7 +30,7 @@ def main(argv=None):
         print(json.dumps(counts, indent=2))
         return 0
     for key in ("2xx", "3xx", "4xx", "5xx", "skipped"):
-        print("%s %d" % (key, counts[key]))
+        print(f"{key} {counts[key]}")
     return 0
 
 

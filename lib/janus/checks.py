@@ -49,13 +49,13 @@ def check_hash(check):
 
 def make(repo, cid, argv, timeout_s=DEFAULT_TIMEOUT_S):
     if not ID.match(cid or ""):
-        raise CheckError("check id %r: lower-case letters, digits, '-', '_'" % cid)
+        raise CheckError(f"check id {cid!r}: lower-case letters, digits, '-', '_'")
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a for a in argv):
         raise CheckError("argv must be a non-empty list of strings")
     if argv[0] == SLOT:
         raise CheckError("the program itself cannot be a slot")
     if not isinstance(timeout_s, int) or not 1 <= timeout_s <= MAX_TIMEOUT_S:
-        raise CheckError("timeout_s must be 1 to %d" % MAX_TIMEOUT_S)
+        raise CheckError(f"timeout_s must be 1 to {MAX_TIMEOUT_S}")
     return {"id": cid, "repo": repo, "argv": list(argv), "timeout_s": timeout_s}
 
 
@@ -64,7 +64,7 @@ def fill(check, args):
     args = list(args or [])
     for a in args:
         if not isinstance(a, str) or not SLOT_ARG.match(a):
-            raise CheckError("check argument %r is not allowed (only [A-Za-z0-9_./:#-])" % (a,))
+            raise CheckError(f"check argument {a!r} is not allowed (only [A-Za-z0-9_./:#-])")
     slots = check["argv"].count(SLOT)
     if len(args) > slots:
         raise CheckError("check %s takes at most %d argument(s)" % (check["id"], slots))
@@ -293,7 +293,7 @@ def stage_set(home, repo, value):
     try:
         argv = shlex.split(text)
     except ValueError as e:
-        raise CheckError("cannot split %r: %s" % (text, e)) from None
+        raise CheckError(f"cannot split {text!r}: {e}") from None
     check = make(repo, cid, argv)
     doc = staged(home, repo)
     doc["checks"] = [c for c in doc["checks"] if c["id"] != cid] + [check]
@@ -305,12 +305,12 @@ def recipe_file_problem(checkout, rel):
     must be a relative path to a regular file in the checkout that git ignores (tracked
     files come with the work tree)."""
     if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
-        return "recipe file %r must be a relative path inside the checkout" % rel
+        return f"recipe file {rel!r} must be a relative path inside the checkout"
     full = os.path.join(checkout, rel)
     if os.path.islink(full) or not os.path.isfile(full) or not paths.is_within(full, checkout):
-        return "recipe file %r is not a regular file in the checkout" % rel
+        return f"recipe file {rel!r} is not a regular file in the checkout"
     if not gitx.ok(["check-ignore", "-q", "--", rel], checkout):
-        return "recipe file %r is not ignored by git; tracked files come with the work tree" % rel
+        return f"recipe file {rel!r} is not ignored by git; tracked files come with the work tree"
     return None
 
 
@@ -414,7 +414,7 @@ def run_all(L, home, repo, worktree, *, tree, environ, phase, token=None, skip=(
 
 
 def hung_text(check):
-    return "%s ran past %ss" % (check["id"], check["timeout_s"])
+    return "{} ran past {}s".format(check["id"], check["timeout_s"])
 
 
 def has_approved(home, repo):
@@ -434,9 +434,9 @@ def run(home, repo, cid, worktree, args=(), *, tree=None, timeout_s=None, enviro
     rec = approved(home, repo)
     check = next((c for c in rec["checks"] if c["id"] == cid), None)
     if check is None:
-        raise CheckError("check %s is not approved for %s" % (cid, repo))
+        raise CheckError(f"check {cid} is not approved for {repo}")
     if rec["hashes"].get(cid) != check_hash(check):
-        raise CheckError("check %s changed since it was approved; it does not run" % cid)
+        raise CheckError(f"check {cid} changed since it was approved; it does not run")
     argv = fill(check, args)
     t = timeout_s or check["timeout_s"]
     env = gitx.child_env(environ, ssh_command_set=True)
@@ -465,7 +465,7 @@ def excerpt(evidence, limit=600):
             data = f.read().decode("utf-8", "replace")
     except OSError:
         return ""
-    head = "check %s %s:\n" % (evidence["id"], "timed out" if evidence["timed_out"]
-                                else "exited %s" % evidence["exit"])
+    head = "check {} {}:\n".format(evidence["id"], "timed out" if evidence["timed_out"]
+                                else "exited {}".format(evidence["exit"]))
     room = max(0, limit - len(head))
     return head + data[-room:]

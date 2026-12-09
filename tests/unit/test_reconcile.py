@@ -181,7 +181,7 @@ class SnapshotCostTest(unittest.TestCase):
         return bad
 
     def run_case(self, reseed):
-        files = {"d%02d/f%04d.txt" % (i // 100, i): "content %d\n" % i for i in range(5000)}
+        files = {f"d{i // 100:02d}/f{i:04d}.txt": f"content {i}\n" for i in range(5000)}
         with Workspace(("big",), files=files) as ws:
             old = os.environ.get("GIT_CONFIG_GLOBAL")
             os.environ["GIT_CONFIG_GLOBAL"] = ws.env_git["GIT_CONFIG_GLOBAL"]
@@ -191,7 +191,7 @@ class SnapshotCostTest(unittest.TestCase):
                 gitx.worktree_add(c, wt, "feature/big", "origin/main")
                 objdir, index = ws.base / "objs", ws.base / "snap.index"
                 for i in range(0, 5000, 100):  # the builder edits 50 files
-                    (wt / ("d%02d/f%04d.txt" % (i // 100, i))).write_text("edited %d\n" % i)
+                    (wt / (f"d{i // 100:02d}/f{i:04d}.txt")).write_text(f"edited {i}\n")
                 first = gitx.snapshot(wt, objdir, index)
                 time.sleep(1.1)
                 if reseed:

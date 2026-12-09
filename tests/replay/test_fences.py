@@ -38,7 +38,7 @@ class Base(unittest.TestCase):
         self.assertFalse(pre.denied, pre.stderr)
 
     def prefix(self):
-        return "cd '%s' && " % self.wt
+        return f"cd '{self.wt}' && "
 
 
 class NoOrderTest(Base):
@@ -95,7 +95,7 @@ class BuilderFenceTest(Base):
     def test_bare_command_denied_with_the_prefix_in_the_message(self):
         pre, _ = self.agent.bash("npm test")
         self.assertTrue(pre.denied)
-        self.assertIn("cd '%s' && npm test" % self.wt, pre.stderr)
+        self.assertIn(f"cd '{self.wt}' && npm test", pre.stderr)
         pre, out = self.agent.bash(self.prefix() + "ls src")
         self.assertEqual(pre.decision, "allow")
         self.assertIn("app.py", out["stdout"])

@@ -28,7 +28,7 @@ class Sanitiser:
         self.uuids = {}
 
     def uuid(self, m):
-        return self.uuids.setdefault(m.group(0), "00000000-0000-4000-8000-%012d" % (len(self.uuids) + 1))
+        return self.uuids.setdefault(m.group(0), f"00000000-0000-4000-8000-{len(self.uuids) + 1:012d}")
 
     def text(self, s):
         s = s.replace(self.run_dir + "/work", "/probe/work")
@@ -37,7 +37,7 @@ class Sanitiser:
         s = re.sub(re.escape(self.home) + r"/\.claude/projects/[^/\"\s]+", "/home/USER/.claude/projects/PROJECT", s)
         s = SCRATCH.sub("/tmp/SCRATCH", s)
         s = s.replace(self.home, "/home/USER")
-        s = re.sub(r"\b%s\b" % re.escape(self.user), "USER", s)
+        s = re.sub(rf"\b{re.escape(self.user)}\b", "USER", s)
         s = EMAIL.sub(lambda m: m.group(0) if m.group(0) in ALLOWED_EMAILS else "user@example.invalid", s)
         return UUID.sub(self.uuid, s)
 
@@ -45,7 +45,7 @@ class Sanitiser:
         bad = [w for w in (self.home, "/" + self.user + "/") if w in s]
         bad += [e for e in EMAIL.findall(s) if e not in ALLOWED_EMAILS and e != "user@example.invalid"]
         if bad:
-            raise SystemExit("sanitise: %s still holds %r" % (name, bad[:3]))
+            raise SystemExit(f"sanitise: {name} still holds {bad[:3]!r}")
 
 
 def main(src, dest):
@@ -67,7 +67,7 @@ def main(src, dest):
             try:
                 json.loads(out)
             except ValueError as e:
-                raise SystemExit("sanitise: %s no longer parses: %s" % (name, e))
+                raise SystemExit(f"sanitise: {name} no longer parses: {e}")
         with open(os.path.join(dest, name), "w", encoding="utf-8") as f:
             f.write(out)
     return 0

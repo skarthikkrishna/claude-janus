@@ -77,7 +77,7 @@ class FixtureSetTest(unittest.TestCase):
             if f.is_file():
                 text = f.read_text(errors="replace")
                 self.assertNotIn(home, text, str(f))
-                self.assertNotIn("/%s/" % getpass.getuser(), text, str(f))
+                self.assertNotIn(f"/{getpass.getuser()}/", text, str(f))
 
 
 if __name__ == "__main__":

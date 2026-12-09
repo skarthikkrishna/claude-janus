@@ -60,7 +60,7 @@ def excludes(path, kind):
 
 def _replacer(d, i, n):
     for k in range(n):
-        tmp = os.path.join(d, ".tmp-%d-%d" % (i, k))
+        tmp = os.path.join(d, f".tmp-{i}-{k}")
         with open(tmp, "w") as f:
             f.write(json.dumps({"w": i, "k": k, "pad": "x" * 2000}))
             f.flush()

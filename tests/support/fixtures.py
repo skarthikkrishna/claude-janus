@@ -50,7 +50,7 @@ def newest():
     for name in sets():
         if VERSION.match(name).group(2) is None:
             return name
-    raise LookupError("no unlabelled fixture set under %s" % ROOT)
+    raise LookupError(f"no unlabelled fixture set under {ROOT}")
 
 
 def load(set_name=None):
@@ -130,10 +130,10 @@ HEADLESS = [
     ("UserPromptSubmit /probe", lambda p: p.event == "UserPromptSubmit"
         and p.data.get("prompt", "").startswith("/probe"), 1),
 ] + [
-    ("%s %s main" % (e, t), _tool(e, t, False), 1)
+    (f"{e} {t} main", _tool(e, t, False), 1)
     for e in ("PreToolUse", "PostToolUse") for t in ("Bash", "Read", "Write", "Edit", "Agent", "Workflow")
 ] + [
-    ("%s Bash agent" % e, _tool(e, "Bash", True), 1) for e in ("PreToolUse", "PostToolUse")
+    (f"{e} Bash agent", _tool(e, "Bash", True), 1) for e in ("PreToolUse", "PostToolUse")
 ] + [
     ("SubagentStart plugin agent", lambda p: p.event == "SubagentStart" and p.scenario == "plugin-agent"
         and p.data.get("agent_type") == "probe:lean", 1),

@@ -44,7 +44,7 @@ def _declared(home):
 
 
 def _git_error(e):
-    return "%s" % e
+    return f"{e}"
 
 
 def update_base(home, rec, path, base, index, declared):
@@ -81,7 +81,7 @@ def _targeted(home, rec, path, old, new, previous, declared, env=None):
 
 
 def _overlay_path(home, slug, repo):
-    return home.graph / "overlay" / slug / ("%s.json" % repo)
+    return home.graph / "overlay" / slug / (f"{repo}.json")
 
 
 def update_overlay(home, slug, rec, path, anchor, tree, objdir, declared):
@@ -128,15 +128,15 @@ def fresh(home, state):
     for repo in scope:
         r, path = workspace.located(home, repo)
         if r is None or not path:
-            return Verdict(UNVERIFIED, stamp, "repo %s is not registered on this machine" % repo)
+            return Verdict(UNVERIFIED, stamp, f"repo {repo} is not registered on this machine")
         ref = workspace.base_ref(r)
         try:
             base = gitx.rev(path, ref)
             if base is None:
-                return Verdict(UNVERIFIED, stamp, "%s: base ref %s does not resolve" % (repo, ref))
+                return Verdict(UNVERIFIED, stamp, f"{repo}: base ref {ref} does not resolve")
             done[repo] = update_base(home, r, path, base, index, declared)
         except gitx.GitError as e:
-            return Verdict(UNVERIFIED, stamp, "%s: %s" % (repo, _git_error(e)))
+            return Verdict(UNVERIFIED, stamp, f"{repo}: {_git_error(e)}")
         tree = None
         if repo in own:
             wt = provision.workdir(home, state, repo)
@@ -148,7 +148,7 @@ def fresh(home, state):
                         update_overlay(home, state["slug"], r, path, anchor, tree,
                                        home.objects(repo), declared)
                 except gitx.GitError as e:
-                    return Verdict(UNVERIFIED, stamp, "%s work tree: %s" % (repo, _git_error(e)))
+                    return Verdict(UNVERIFIED, stamp, f"{repo} work tree: {_git_error(e)}")
         stamp[repo] = {"base": base, "tree": tree,
                        "fetched_at": fetch.read_result(home, repo).get("last_ok")}
         if repo not in own:
@@ -167,7 +167,7 @@ def recheck(home, state, stamp):
         try:
             now = snapshot_tree(home, state["slug"], repo, wt)
         except gitx.GitError as e:
-            return "%s work tree: %s" % (repo, e)
+            return f"{repo} work tree: {e}"
         if now != s["tree"]:
-            return "the %s work tree changed after the freshness check" % repo
+            return f"the {repo} work tree changed after the freshness check"
     return None

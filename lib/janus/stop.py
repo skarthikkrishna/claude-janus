@@ -187,8 +187,8 @@ def run(environ, home, L, tok, payload):
     draft = orders.draft_dir(home, tok)
     got, problem = drafts.read_status("builder", draft)
     if problem:
-        return block_or("status", "janus: before you stop, write %s/status.json as %s."
-                        % (draft, drafts.shape_text("builder", draft)),
+        return block_or("status", "janus: before you stop, write {}/status.json as {}.".format(
+                draft, drafts.shape_text("builder", draft)),
                         lambda: finish(lambda s: machine.order_done(s, tok, status="wrong_output")))
     status, note = got["status"], got["note"]
 
@@ -197,7 +197,7 @@ def run(environ, home, L, tok, payload):
         base = json.loads(baseline_path(home, tok).read_text())
     except (OSError, ValueError):
         return finish(lambda s: machine.order_parked(s, tok, "foreign_change",
-                                                     {"text": "no release baseline for %s" % tok}))
+                                                     {"text": f"no release baseline for {tok}"}))
     ctx, now = gather(home, st)
     diff = gitx.diff_names(ctx["worktree"], ctx["objdir"], ctx["index"], base["tree"], now["tree"]) \
         if now["tree"] and base.get("tree") else []
@@ -226,8 +226,8 @@ def run(environ, home, L, tok, payload):
         detail = {"text": violation_text(bad)}
         park = lambda: finish(lambda s: machine.order_parked(s, tok, bad.park, detail))
         if bad.kind in SECOND_TIME:
-            return block_or("reconcile", "janus: you changed paths outside this task: %s. Put "
-                            "them back, then stop." % ", ".join(bad.detail.get("paths", [])), park)
+            return block_or("reconcile", "janus: you changed paths outside this task: {}. Put "
+                            "them back, then stop.".format(", ".join(bad.detail.get("paths", []))), park)
         return park()
 
     if status != "done":
@@ -264,10 +264,10 @@ def run(environ, home, L, tok, payload):
     if found.get("duplicates") and blocks == 0:
         L.transact(lambda s: ledger.event("stop_blocked", {"token": tok, "step": "hygiene"}))
         return Decision.block(
-            "janus: you added code that is already in this repository: %s. Call or move the "
+            "janus: you added code that is already in this repository: {}. Call or move the "
             "existing code instead of repeating it, then stop again. If it has to stay, stop "
-            "again as it is and say why in your status note."
-            % "; ".join(hygiene.duplicate_text(d) for d in found["duplicates"][:4]))
+            "again as it is and say why in your status note.".format(
+                    "; ".join(hygiene.duplicate_text(d) for d in found["duplicates"][:4])))
 
     # 5. re-snapshot after checks (in place: the owned tree; checks' outputs are not owned)
     after = evaluated_tree(home, st, ctx)
@@ -310,7 +310,7 @@ def verdicts_for(home, st, ctx, base, now, diff, accept=()):
 
 
 def violation_text(bad):
-    return "%s: %s" % (bad.kind.replace("_", " "),
+    return "{}: {}".format(bad.kind.replace("_", " "),
                        ", ".join(bad.detail.get("paths", [])) or bad.detail)
 
 
@@ -341,7 +341,7 @@ def hygiene_scan(home, L, st, tok, ctx, tree):
                          ctx["worktree"]).splitlines()
         found = hygiene.scan(ctx["worktree"], paths, added)
     except Exception as e:  # noqa: BLE001 - fail-safe: a scan that cannot run is reported, never a pass or a stop
-        found = {"duplicates": [], "unused": [], "skipped": "the scan failed (%s)" % type(e).__name__}
+        found = {"duplicates": [], "unused": [], "skipped": f"the scan failed ({type(e).__name__})"}
     L.transact(lambda s: ledger.event("hygiene_checked", dict(found, token=tok, tree=tree)))
     return found
 
@@ -370,9 +370,9 @@ def obligation_check(home, L, st, tok, ctx, base_tree, diff, tree):
         "token": tok, "repo": ctx["repo"], "tree": tree, "beyond": beyond, "inside": inside}))
     if not beyond:
         return None
-    text = "; ".join("%s: %s" % (p, ", ".join(n[:6])) for p, n in sorted(beyond.items()))
-    return {"text": ("exported surface changed beyond what was acknowledged: %s. A migration "
-                     "note is staged with `set note: <text>`." % text)[:600],
+    text = "; ".join("{}: {}".format(p, ", ".join(n[:6])) for p, n in sorted(beyond.items()))
+    return {"text": (f"exported surface changed beyond what was acknowledged: {text}. A migration "
+                     "note is staged with `set note: <text>`.")[:600],
             "paths": sorted(beyond)}
 
 
@@ -431,7 +431,7 @@ def evaluate(environ, home, L, tok, *, accept=(), adopt=False, new_base=None):
         L.transact(lambda s: ledger.event("reconciled", {"token": tok, "phase": "after_checks",
                                                          "tree": after}))
     return end(ok=True, **evaluated(home, ctx, base_commit, after,
-                                    "re-evaluated after: %s" % st.get("park_choice"),
+                                    "re-evaluated after: {}".format(st.get("park_choice")),
                                     hygiene_scan(home, L, st, tok, ctx, now["tree"])))
 
 
@@ -464,8 +464,8 @@ def role_run(environ, home, L, tok, payload, role):
         return finish("turn_cap")
     doc, problem = drafts.read_status(role, draft)
     if problem:
-        return block_or("status", "janus: before you stop, fix status.json: %s. Shape: %s"
-                        % (problem, drafts.shape_text(role, draft)))
+        return block_or("status", f"janus: before you stop, fix status.json: {problem}. Shape: "
+                                  f"{drafts.shape_text(role, draft)}")
     if role == "judge":
         return judge_verdict(environ, home, L, tok, doc)
     kind = (st["orders"].get(tok) or {}).get("kind")
@@ -496,10 +496,9 @@ def role_run(environ, home, L, tok, payload, role):
             except Exception as e:  # noqa: BLE001 - fail-safe: unknown is listed, never silently nothing
                 out["obligations"] = [{"task": None, "repo": st.get("repo"), "files": [],
                                        "fanout": "unknown", "consumers": [],
-                                       "error": "compatibility could not be predicted: %s"
-                                                % type(e).__name__}]
+                                       "error": f"compatibility could not be predicted: {type(e).__name__}"}]
         if kind == "converge":  # 14: discharge this slice's armed obligations by consumer search
-            prefix = "%s.s%s." % (st["feature"], st.get("slice"))  # this slice's tasks only
+            prefix = "{}.s{}.".format(st["feature"], st.get("slice"))  # this slice's tasks only
             names = sorted({n for e in L.events() if e["ev"] == "obligation_checked"
                             and e["data"].get("repo") == st["repo"]
                             and (e["data"].get("token") or "").startswith(prefix)
@@ -519,7 +518,7 @@ def role_run(environ, home, L, tok, payload, role):
             except (OSError, ValueError):
                 found = []
             out["remaining"] = len(found)
-            out["summary"] = "; ".join("%s %s: %s" % (f["class"], f.get("requirement") or f.get("where"),
+            out["summary"] = "; ".join("{} {}: {}".format(f["class"], f.get("requirement") or f.get("where"),
                                                       f["what"]) for f in found)[:1400]
         if kind in ("challenge", "decision"):  # 10 steps 3-6: one round, usually one card
             card, record = ingest.challenge_card(home, st, tok if kind == "decision" else None)

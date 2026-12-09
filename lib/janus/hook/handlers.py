@@ -52,7 +52,7 @@ def user_prompt_submit(payload, ctx):
     b = session.bind(ctx.environ, sid, text, cwd=payload.get("cwd"))
     nxt = intake.next_for(ctx.environ, b.lease).text if b.lease.get("state") == "active" \
         else "stop; this session is read-only"
-    line = "janus: %s · next: %s" % (b.message, nxt)
+    line = f"janus: {b.message} · next: {nxt}"
     if b.lease.get("state") == "active" and b.lease.get("workspace"):
         try:  # 15: the conductor's profile is created at bind (it is never spawned)
             home = session.home_of(b.lease, ctx.environ)
@@ -60,14 +60,14 @@ def user_prompt_submit(payload, ctx):
                 conductor.profile(home)
         except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
             _logged(ctx)
-    context = "janus: %s. janus next: %s" % (b.message, nxt)
+    context = f"janus: {b.message}. janus next: {nxt}"
     if b.state and b.lease.get("state") == "active":
         st = _feature_state(ctx, b.lease)
         line = render.status_line(st, nxt)
         editing = _in_place_editing(ctx, b.lease)
         if editing:
-            line = "%s  |  %s" % (editing, line)
-        context = "janus: %s.\n%s" % (b.message, session.rehydrate(st))  # 4.12: from the ledger
+            line = f"{editing}  |  {line}"
+        context = f"janus: {b.message}.\n{session.rehydrate(st)}"  # 4.12: from the ledger
     where = render.surface(ctx.environ, payload.get("transcript_path"))
     return Decision(context=context, status=render.status_message(where, line))
 
@@ -113,7 +113,7 @@ def _bound_prompt(payload, ctx):
     if editing:
         said = "; ".join(x for x in (said, editing) if x)
     nxt = intake.next_for(ctx.environ, lease)
-    context = ("janus: %s. " % said if said else "") + "janus next: %s" % nxt.text
+    context = (f"janus: {said}. " if said else "") + f"janus next: {nxt.text}"
     if not said:
         return Decision(context=context)
     where = render.surface(ctx.environ, payload.get("transcript_path"))
@@ -219,15 +219,15 @@ def request_verb(payload, ctx, lease, verb, args):
     """D5: the hook does the work and leaves output for the CLI; a refusal is a deny,
     so the CLI is never reached."""
     if not lease:
-        return Decision.deny("janus: `janus %s` needs a bound session; type /janus first." % verb)
+        return Decision.deny(f"janus: `janus {verb}` needs a bound session; type /janus first.")
     fn = requests.handler_for(verb)
     if fn is None:
-        return Decision.deny("janus: `janus %s` is not available in this version." % verb)
+        return Decision.deny(f"janus: `janus {verb}` is not available in this version.")
     decision, text = requests.run(fn, payload, ctx, args)
     if decision.kind == "deny":
         return decision
     requests.write_out(ctx.environ, verb, args, text)
-    return Decision.allow("janus request %s" % verb)
+    return Decision.allow(f"janus request {verb}")
 
 
 def subagent_start(payload, ctx):
@@ -296,7 +296,7 @@ def _continue(ctx, home, lease, payload):
     path = ctx.plugin_data.continue_file(payload["session_id"])
     if store.count_in_turn(path, payload.get("prompt_id"), "continue", cap=MAX_CONTINUES) is None:
         return None
-    return Decision.block("janus: next: %s" % act.text)
+    return Decision.block(f"janus: next: {act.text}")
 
 
 def _drift_once(ctx, home, lease, payload):
@@ -334,7 +334,7 @@ def _drift_once(ctx, home, lease, payload):
         L.transact(guard)
     except Exception:  # noqa: BLE001 - fail-safe: a best-effort step, logged
         _logged(ctx)
-    return "janus: this session differs from the conductor: %s" % text
+    return f"janus: this session differs from the conductor: {text}"
 
 
 def _compacted_mark(ctx, payload):

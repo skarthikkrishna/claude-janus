@@ -58,7 +58,7 @@ def _state(home, slug):
     try:
         fp = home.feature(slug)
     except paths.PathRefused as e:
-        raise SystemExit("janus: %s" % e) from None
+        raise SystemExit(f"janus: {e}") from None
     if not fp.ledger.exists():
         raise LookupError(slug)
     return machine.feature_ledger(home, slug).view().state
@@ -84,10 +84,10 @@ def cmd_pushback(environ, out, slug):
     try:
         st = _state(home, slug)
     except LookupError:
-        out.write("janus: no feature %s\n" % slug)
+        out.write(f"janus: no feature {slug}\n")
         return 1
     m = pushback.metrics(home.feature(slug).dir, st)
-    out.write("pushback for %s: %s\n" % (slug, ", ".join("%s %d" % kv for kv in m.items())))
+    out.write("pushback for {}: {}\n".format(slug, ", ".join("%s %d" % kv for kv in m.items())))
     return 0
 
 
@@ -95,11 +95,11 @@ def cmd_next(environ, out, slug):
     try:
         st = _state(_home(environ), slug)
     except LookupError:
-        out.write("janus: no feature %s\n" % slug)
+        out.write(f"janus: no feature {slug}\n")
         return 1
     L = machine.feature_ledger(_home(environ), slug)
     a = machine.next_action(st, orphaned=recover.orphaned(environ, L, st))
-    out.write("%s: %s\n" % ({"main": "do", "agent": "wait", "operator": "wait for the operator",
+    out.write("{}: {}\n".format({"main": "do", "agent": "wait", "operator": "wait for the operator",
                             "none": "done"}[a.who], a.text))
     return 0
 
@@ -108,7 +108,7 @@ def cmd_card(environ, out, slug):
     try:
         st = _state(_home(environ), slug)
     except LookupError:
-        out.write("janus: no feature %s\n" % slug)
+        out.write(f"janus: no feature {slug}\n")
         return 1
     gate = machine.pending_gate(st)
     if gate is None and st["stage"] == "done":  # the eval card, again (17.4)
@@ -117,7 +117,7 @@ def cmd_card(environ, out, slug):
             out.write(card + "\n")
             return 0
     if gate is None:
-        out.write("janus: no card is pending for %s\n" % slug)
+        out.write(f"janus: no card is pending for {slug}\n")
         return 1
     c = st["cards"][gate]
     out.write(json.dumps({"gate": gate, "epoch": c["epoch"], "kind": c["kind"],
@@ -129,8 +129,8 @@ def cmd_request(environ, out, err, verb, args):
     try:
         code, text = requests.read_out(environ, verb, args)
     except requests.NotFresh as e:
-        err.write("janus: no result for `janus %s`: %s. Run `janus doctor`.\n"
-                  % (" ".join([verb] + args), e))
+        err.write("janus: no result for `janus {}`: {}. Run `janus doctor`.\n".format(
+                " ".join([verb] + args), e))
         return EXIT_HOOKS
     out.write(text)
     return code
@@ -148,7 +148,7 @@ def main(argv=None, environ=None, out=None, err=None):
         return doctor.run(environ, out=out, rebaseline=args.rebaseline)
     ok, why = hooks_running(environ)
     if not ok:
-        err.write("janus: %s\n" % why)
+        err.write(f"janus: {why}\n")
         return EXIT_HOOKS
     if args.verb == "status" and args.pushback:
         return cmd_pushback(environ, out, args.pushback)

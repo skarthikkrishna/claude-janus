@@ -23,11 +23,11 @@ class GoldenTest(unittest.TestCase):
         if os.environ.get("UPDATE_GOLDEN") == "1":
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text)
-        self.assertTrue(p.exists(), "golden %s missing (UPDATE_GOLDEN=1 to create)" % name)
-        self.assertEqual(text, p.read_text(), "golden %s differs (UPDATE_GOLDEN=1 to accept)" % name)
+        self.assertTrue(p.exists(), f"golden {name} missing (UPDATE_GOLDEN=1 to create)")
+        self.assertEqual(text, p.read_text(), f"golden {name} differs (UPDATE_GOLDEN=1 to accept)")
 
     def test_diff_digest(self):
-        files = [("src/app.py", 3, 1)] + [("tests/t%d.py" % i, 10, 0) for i in range(7)]
+        files = [("src/app.py", 3, 1)] + [(f"tests/t{i}.py", 10, 0) for i in range(7)]
         self.check("diff_digest.txt", render.digest_diff(files, "feature/fix", "Return hello") + "\n")
         self.check("diff_digest_one.txt", render.digest_diff([("README.md", 1, 1)], "feature/x", "") + "\n")
 
@@ -78,12 +78,12 @@ class GoldenTest(unittest.TestCase):
 
 class LimitTest(unittest.TestCase):
     def q(self, header="Approve", text="Approve the diff?", n=2):
-        return render.question(header, text, [("Opt %d" % i, "d") for i in range(n)])
+        return render.question(header, text, [(f"Opt {i}", "d") for i in range(n)])
 
     def test_the_tools_limits(self):
-        render.tool_input([self.q(text="q%d" % i) for i in range(4)])
+        render.tool_input([self.q(text=f"q{i}") for i in range(4)])
         with self.assertRaises(RenderError):
-            render.tool_input([self.q(text="q%d" % i) for i in range(5)])
+            render.tool_input([self.q(text=f"q{i}") for i in range(5)])
         with self.assertRaises(RenderError):
             render.tool_input([])
         for n in (2, 3, 4):

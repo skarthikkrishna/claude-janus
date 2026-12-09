@@ -59,14 +59,14 @@ def capture_role(home, role):
 
 def calibrated(profile, role, effort):
     """True only with a passing calibration result for (role, effort)."""
-    r = ((profile or {}).get("calibration") or {}).get("%s/%s" % (role, effort or "default"))
+    r = ((profile or {}).get("calibration") or {}).get("{}/{}".format(role, effort or "default"))
     return bool(r and r.get("passed"))
 
 
 def record_calibration(home, model, role, effort, result):
     """Written by the calibration harness (P2-10)."""
     doc = capture(home, model)
-    doc.setdefault("calibration", {})["%s/%s" % (role, effort or "default")] = result
+    doc.setdefault("calibration", {})["{}/{}".format(role, effort or "default")] = result
     store.write_text(path(home, doc["model"]), store.dumps(doc))
     return doc
 

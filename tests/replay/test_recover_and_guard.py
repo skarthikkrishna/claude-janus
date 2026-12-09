@@ -199,7 +199,7 @@ class AllowlistTest(Base):
 class TurnCapTest(Base):
     def test_turn_cap_denies_then_records_turn_cap(self):
         self.spawn_and_take()
-        prefix = "cd '%s' && " % self.wt
+        prefix = f"cd '{self.wt}' && "
         p = fences.turns_path(self.home, TOK)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(str(fences.TURN_CAPS["builder"]))

@@ -86,8 +86,8 @@ def on_register(environ, home, lease, option, answers, sid):
     try:
         workspace.commit(home)
     except workspace.SetRefused as e:
-        ensure_register_card(home, sid, note="Not registered: %s" % e)
-        return "not registered: %s" % e
+        ensure_register_card(home, sid, note=f"Not registered: {e}")
+        return f"not registered: {e}"
     footprint.record_registered(home)  # spec 18: before janus first touches a repo
     text = lease.get("intake")
     if text:
@@ -127,11 +127,11 @@ def issue_intake(environ, home, text, sid=None, *, repo=None, note=None):
         if branch:
             detail["in_place_branch"] = branch
         elif why == "uncommitted":
-            detail["note"] = ((detail.get("note") or "") + " %s has uncommitted changes, so a "
-                              "worktree will be used." % repo).strip()
+            detail["note"] = ((detail.get("note") or "") + f" {repo} has uncommitted changes, so a "
+                              "worktree will be used.").strip()
     if repo is None:
         detail["note"] = ((note + " ") if note else "") + \
-            "Name the repo: set repo: <id> (one of %s)." % ", ".join(registered(home))
+            "Name the repo: set repo: <id> (one of {}).".format(", ".join(registered(home)))
     W = machine.workspace_ledger(home, session=sid)
 
     def guard(s):
@@ -154,7 +154,7 @@ def slug_for(home, text):
             pass
     slug, n = base, 2
     while slug in taken:
-        slug, n = "%s-%d" % (base, n), n + 1
+        slug, n = f"{base}-{n}", n + 1
     return paths.check_name("feature", slug)
 
 
@@ -170,7 +170,7 @@ def next_feature_id(home):
                     n = max(n, int(m.group(1)))
         except (OSError, store.StoreError, ValueError):
             continue
-    return "f%d" % (n + 1)
+    return f"f{n + 1}"
 
 
 def on_intake(environ, home, lease, option, answers, sid, rec):
@@ -181,8 +181,8 @@ def on_intake(environ, home, lease, option, answers, sid, rec):
         return "no repo named; the intake card is re-issued"
     if workspace.repo_status(home).get(repo) != "ok":
         issue_intake(environ, home, text, sid, repo=repo,
-                     note="%s is missing on this machine; set path: first." % repo)
-        return "%s is missing" % repo
+                     note=f"{repo} is missing on this machine; set path: first.")
+        return f"{repo} is missing"
     if option == "Feature":
         return _start_feature(environ, home, lease, answers, sid, text, repo)
     slug = slug_for(home, text)
@@ -203,7 +203,7 @@ def on_intake(environ, home, lease, option, answers, sid, rec):
             check_ids=[c["id"] for c in checks.runnable(home, repo)] if approved else [],
             **common)
     _create(environ, home, lease, answers, sid, slug, repo, "S", small, text)
-    return "feature %s created" % slug
+    return f"feature {slug} created"
 
 
 def _start_feature(environ, home, lease, answers, sid, text, repo):
@@ -217,7 +217,7 @@ def _start_feature(environ, home, lease, answers, sid, text, repo):
     _create(environ, home, lease, answers, sid, slug, repo, "feature",
             lambda s, **common: machine.intake_feature(s, knowledge_missing=missing, where=where,
                                                        **common), text)
-    return "feature %s created; the planner writes the spec" % slug
+    return f"feature {slug} created; the planner writes the spec"
 
 
 def _create(environ, home, lease, answers, sid, slug, repo, size, intake, text):
@@ -260,14 +260,14 @@ def handle_set(environ, lease, sid, prompt):
     if parsed is None:
         return None
     home = session.home_of(lease, environ)
-    text = "Stage this value?\n%s" % prompt.strip()[:700]
+    text = f"Stage this value?\n{prompt.strip()[:700]}"
     try:
         cards.issue_generic(home, verbs.CONFIRM_GATE, "confirm", verbs.CONFIRM_LABELS,
                             {"verb": "set", "arg": prompt.strip()[:2000], "text": text},
                             feature=lease.get("feature"), session=sid)
     except machine.Refused as e:
-        return "not staged: %s" % e
-    return "`%s` needs your confirmation on a card; the session will show it" % prompt.strip()[:80]
+        return f"not staged: {e}"
+    return f"`{prompt.strip()[:80]}` needs your confirmation on a card; the session will show it"
 
 
 def apply_set(environ, lease, sid, prompt):
@@ -280,35 +280,35 @@ def apply_set(environ, lease, sid, prompt):
     try:
         if not home.workspace_json.exists():
             if field not in workspace.FIELDS:
-                raise IntakeRefused("the register card takes: %s" % ", ".join(workspace.FIELDS))
+                raise IntakeRefused("the register card takes: {}".format(", ".join(workspace.FIELDS)))
             workspace.stage_set(home, field, value, repo, network=False)
             if needs_resolve(workspace.load_draft(home)):
-                return "staged %s; run `janus prepare` to read its default branch" % field
+                return f"staged {field}; run `janus prepare` to read its default branch"
             ensure_register_card(home, sid, note="")
-            return "staged %s on the register card" % field
+            return f"staged {field} on the register card"
         if field == "discovery":  # 7.5, plan 4.9: facts the readers cannot see
             try:
                 n = discovery.add_static(home, value, registered(home))
             except ValueError as e:
-                raise IntakeRefused("discovery file refused: %s" % e) from None
-            return "listed the discovery file (%d facts); the graph uses it from now on" % n
+                raise IntakeRefused(f"discovery file refused: {e}") from None
+            return f"listed the discovery file ({n} facts); the graph uses it from now on"
         if not lease.get("feature"):
             W = machine.workspace_ledger(home, session=sid)
             c = W.view().state["cards"].get("intake") or {}
             if field != "repo" or c.get("status") in (None, "passed", "answered"):
-                raise IntakeRefused("nothing pending takes `set %s:` now" % field)
+                raise IntakeRefused(f"nothing pending takes `set {field}:` now")
             rid = value.strip()
             if rid not in registered(home):
-                raise IntakeRefused("no registered repo %r (one of %s)"
-                                    % (rid, ", ".join(registered(home))))
+                raise IntakeRefused("no registered repo {!r} (one of {})".format(
+                        rid, ", ".join(registered(home))))
             issue_intake(environ, home, (c.get("detail") or {}).get("text", ""), sid, repo=rid)
-            return "staged repo %s on the intake card" % rid
+            return f"staged repo {rid} on the intake card"
         L = machine.feature_ledger(home, lease["feature"], session=sid,
                           actor="main")
         st = L.view().state
         if field == "message" and st["stage"] == "diff_review" and st["park"] is None:
             line = ship.set_message(home, L, value)
-            return "staged the commit message on the diff card: %s" % line
+            return f"staged the commit message on the diff card: {line}"
         if field == "note" and (st["park"] or {}).get("reason") == "obligation_armed":
             L.transact(lambda s: ledger.event("value_set", {"field": "migration_note",
                                                             "value": value[:1500]}))
@@ -321,7 +321,7 @@ def apply_set(environ, lease, sid, prompt):
             return "staged the migration note on the plan card"
         if field == "check" and st["stage"] == "setup" and st["park"] is None:
             checks.ensure_staged(home, st["repo"], workspace.repo_paths(home).get(st["repo"]))
-            checks.stage_set(home, st["repo"], value if repo is None else "%s %s" % (repo, value))
+            checks.stage_set(home, st["repo"], value if repo is None else f"{repo} {value}")
             L.transact(lambda s: machine.bump_card(s, "setup"))
             return "staged the check on the setup card"
         if field == "recipe" and st["stage"] == "setup" and st["park"] is None:
@@ -330,9 +330,9 @@ def apply_set(environ, lease, sid, prompt):
             checks.stage_recipe(home, st["repo"], path, value)
             L.transact(lambda s: machine.bump_card(s, "setup"))
             return "staged the recipe files on the setup card"
-        raise IntakeRefused("nothing pending takes `set %s:` now (stage %s)" % (field, st["stage"]))
+        raise IntakeRefused("nothing pending takes `set {}:` now (stage {})".format(field, st["stage"]))
     except (IntakeRefused, workspace.SetRefused, checks.CheckError, machine.Refused) as e:
-        return "not staged: %s" % e
+        return f"not staged: {e}"
 
 
 def handle_note(environ, lease, sid, prompt):
@@ -345,6 +345,6 @@ def handle_note(environ, lease, sid, prompt):
     try:
         evs = L.transact(lambda s: machine.stage_note(s, prompt))
     except machine.Refused as e:
-        return "change text not staged: %s" % e
-    return "change text staged for %s" % evs[-1]["data"]["token"]
+        return f"change text not staged: {e}"
+    return "change text staged for {}".format(evs[-1]["data"]["token"])
 

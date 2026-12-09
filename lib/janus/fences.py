@@ -24,7 +24,7 @@ from janus import tasks as tasks_mod
 from janus.hook.decision import Decision
 
 D13_WORDS = ("push", "commit", "gh", "remote", "fetch", "pull")
-D13 = re.compile(r"(?<![A-Za-z0-9_-])(%s)(?![A-Za-z0-9_-])" % "|".join(D13_WORDS))
+D13 = re.compile(r"(?<![A-Za-z0-9_-])({})(?![A-Za-z0-9_-])".format("|".join(D13_WORDS)))
 WRITE_TOOLS = session.WRITE_TOOLS
 READ_TOOLS = {"Read": "file_path", "Grep": "path", "Glob": "path", "LS": "path"}
 ALWAYS = {"SubagentHandback"}  # hands back to a workflow; writes nothing [probed]
@@ -110,7 +110,7 @@ def check(payload, ctx, lease):
         p = _target(payload, WRITE_TOOLS.get(tool, "file_path")) if tool in WRITE_TOOLS else None
         if p and paths.same_path(p, draft / "status.json"):
             return Decision.allow()
-        return Decision.deny("janus: turn cap reached. Write %s/status.json and stop." % draft)
+        return Decision.deny(f"janus: turn cap reached. Write {draft}/status.json and stop.")
     if role == "builder":
         return _builder(payload, tool, ti, home, lease, st, worktree, draft)
     return _reader_role(payload, tool, ti, home, lease, worktree, draft)
@@ -128,40 +128,39 @@ def _builder(payload, tool, ti, home, lease, st, worktree, draft):
             if here:  # 11: ownership in place is what the builder wrote
                 rel = os.path.relpath(paths.real(p), paths.real(worktree)).replace(os.sep, "/")
                 if rel in inplace.excluded(home, st):
-                    return Decision.deny("janus: %s is the operator's (excluded); leave it." % rel)
+                    return Decision.deny(f"janus: {rel} is the operator's (excluded); leave it.")
                 if inplace.operator_edited(home, st, worktree, rel):
-                    return Decision.deny("janus: %s has the operator's uncommitted edits; it is "
-                                         "not yours to change. Say so in your status note." % rel)
+                    return Decision.deny(f"janus: {rel} has the operator's uncommitted edits; it is "
+                                         "not yours to change. Say so in your status note.")
                 inplace.record(home, st, [rel])
             return Decision.allow()
-        return Decision.deny("janus: %s is outside this task. You may edit under %s, and write "
-                             "status.json under %s." % (p, worktree, draft))
+        return Decision.deny(f"janus: {p} is outside this task. You may edit under {worktree}, and write "
+                             f"status.json under {draft}.")
     if tool == "Bash":
         cmd = ti.get("command") or ""
-        prefix = "cd '%s' && " % worktree
+        prefix = f"cd '{worktree}' && "
         if not cmd.startswith(prefix):
-            return Decision.deny("janus: every shell command must start with: %s"
-                                 "(for example: %snpm test)" % (prefix, prefix))
+            return Decision.deny(f"janus: every shell command must start with: {prefix}"
+                                 f"(for example: {prefix}npm test)")
         m = D13.search(cmd[len(prefix):])
         if m:
-            return Decision.deny("janus: `%s` is not allowed for a builder: janus commits and "
-                                 "talks to remotes, never an agent." % m.group(1))
+            return Decision.deny(f"janus: `{m.group(1)}` is not allowed for a builder: janus commits and "
+                                 "talks to remotes, never an agent.")
         if here:
             m = inplace.DENY.search(cmd[len(prefix):]) or inplace.DENY_FORMS.search(cmd[len(prefix):])
             if m:
-                return Decision.deny("janus: `%s` is not allowed here: this is the operator's "
-                                     "checkout, and only janus may undo or move files in it."
-                                     % m.group(1))
+                return Decision.deny(f"janus: `{m.group(1)}` is not allowed here: this is the operator's "
+                                     "checkout, and only janus may undo or move files in it.")
         return Decision.allow()
     if tool in READ_TOOLS:
         p = _target(payload, READ_TOOLS[tool])
         if p is None and tool in ("Grep", "Glob", "LS"):
-            return Decision.deny("janus: give %s a path under %s." % (tool, worktree))
+            return Decision.deny(f"janus: give {tool} a path under {worktree}.")
         if p and (paths.is_within(p, worktree) or paths.is_within(p, home.feature(lease["feature"]).dir)
                   or paths.is_within(p, draft) or paths.is_within(p, home.orders_dir)):
             return Decision.allow()
-        return Decision.deny("janus: read only under %s." % worktree)
-    return Decision.deny("janus: a builder may not use %s." % tool)
+        return Decision.deny(f"janus: read only under {worktree}.")
+    return Decision.deny(f"janus: a builder may not use {tool}.")
 
 
 def _reader_role(payload, tool, ti, home, lease, worktree, draft):
@@ -170,7 +169,7 @@ def _reader_role(payload, tool, ti, home, lease, worktree, draft):
         p = _target(payload, WRITE_TOOLS[tool])
         if p and paths.is_within(p, draft):
             return Decision.allow()
-        return Decision.deny("janus: write only under %s." % draft)
+        return Decision.deny(f"janus: write only under {draft}.")
     if tool == "Bash":
         if requests.words(ti.get("command")):
             return None if requests.parse(ti.get("command")) else Decision.allow()
@@ -181,4 +180,4 @@ def _reader_role(payload, tool, ti, home, lease, worktree, draft):
                   or paths.is_within(p, home.feature(lease["feature"]).dir) or paths.is_within(p, draft)):
             return Decision.allow()
         return Decision.deny("janus: read only the feature's work trees and state.")
-    return Decision.deny("janus: this role may not use %s." % tool)
+    return Decision.deny(f"janus: this role may not use {tool}.")

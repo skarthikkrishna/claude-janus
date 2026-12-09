@@ -33,7 +33,7 @@ class ShipBase(Base):
         its work trees share). It leaves a marker outside the checkout."""
         p = self.app.checkout / ".git" / "hooks" / "pre-commit"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("#!/bin/sh\necho ran >> '%s'\n%s" % (self.marker, body))
+        p.write_text(f"#!/bin/sh\necho ran >> '{self.marker}'\n{body}")
         p.chmod(0o755)
         self.before = self.ws.inventory()
 
@@ -88,7 +88,7 @@ class ShipBase(Base):
         return requests.read_out(self.env, "clean", [self.slug])[1]
 
     def commit(self):
-        pre, _ = self.main.bash("janus commit %s app" % self.slug)
+        pre, _ = self.main.bash(f"janus commit {self.slug} app")
         self.assertFalse(pre.denied, pre.stderr)
         return requests.read_out(self.env, "commit", [self.slug, "app"])[1]
 
@@ -96,7 +96,7 @@ class ShipBase(Base):
         return [e["data"] for e in self.L().events() if e["ev"] == name]
 
     def commits(self):
-        return self.gitc("rev-list", "%s..refs/heads/%s" % (self.base, self.branch)).split()
+        return self.gitc("rev-list", f"{self.base}..refs/heads/{self.branch}").split()
 
 
 class CommitForMeTest(ShipBase):
@@ -105,20 +105,20 @@ class CommitForMeTest(ShipBase):
         card, _ = self.card("Approve and commit")
         q = card["questions"][0]["question"]
         self.assertIn("Commit message: make greet say hello", q)
-        self.assertIn("run `janus commit %s app`" % self.slug, machine.next_action(self.st()).text)
+        self.assertIn(f"run `janus commit {self.slug} app`", machine.next_action(self.st()).text)
         out = self.commit()
         self.assertIn("committed", out)
         st = self.st()
         self.assertEqual(st["stage"], "done")
         self.assertEqual(self.evs("ship_committed")[-1]["by"], "janus")
         # the eval card (P1-22): committed as <user.name> on <branch>, the push command
-        branch = "feature/%s" % self.slug
-        self.assertIn("janus eval, for the operator · f1 %s · repo app" % self.slug, out)
-        self.assertIn("Committed as Replay Operator on %s: " % branch, out)
+        branch = f"feature/{self.slug}"
+        self.assertIn(f"janus eval, for the operator · f1 {self.slug} · repo app", out)
+        self.assertIn(f"Committed as Replay Operator on {branch}: ", out)
         self.assertIn("(by janus)", out)
-        self.assertEqual(out.count("git push -u origin %s" % branch), 1)
-        self.assertIn("Work tree: %s" % self.wt, out)
-        self.assertIn("`janus clean %s` removes it" % self.slug, out)
+        self.assertEqual(out.count(f"git push -u origin {branch}"), 1)
+        self.assertIn(f"Work tree: {self.wt}", out)
+        self.assertIn(f"`janus clean {self.slug}` removes it", out)
         import io
         from janus import cli
         buf = io.StringIO()
@@ -127,7 +127,7 @@ class CommitForMeTest(ShipBase):
         buf = io.StringIO()
         self.assertEqual(cli.main(["card", self.slug], environ=self.env, out=buf,
                                   err=io.StringIO()), 0)
-        self.assertIn("Committed as Replay Operator on %s" % branch, buf.getvalue())
+        self.assertIn(f"Committed as Replay Operator on {branch}", buf.getvalue())
         commits = self.commits()
         self.assertEqual(len(commits), 1)
         tree = self.gitc("rev-parse", commits[0] + "^{tree}").strip()
@@ -259,7 +259,7 @@ class DetectionTest(ShipBase):
         (self.wt / "src" / "app.py").write_text("def greet():\n    return 'hello!'\n")
         self.gitc("commit", "-q", "-am", "greet louder", cwd=self.wt)
         out = self.prompt("done")
-        self.assertIn("run `janus commit %s app`" % self.slug, self.context(out))
+        self.assertIn(f"run `janus commit {self.slug} app`", self.context(out))
         self.commit()
         self.assertEqual(self.st()["stage"], "done")
         self.assertTrue([r for r in self.evs("check_run") if r.get("phase") == "ship"])
@@ -477,7 +477,7 @@ class AbandonMoreTest(ShipBase):
         self.card("Park")
         self.card("Abandon")
         out = self.clean()
-        self.assertIn("kept the branch %s" % self.branch, out)
+        self.assertIn(f"kept the branch {self.branch}", out)
         self.assertTrue(self.gitc("rev-parse", "--verify", self.branch).strip())
         self.assertFalse(self.wt.exists())
         self.assertEqual(self.ws.violations(self.before), [])
@@ -522,7 +522,7 @@ class RerunCapsTest(ShipBase):
     def test_a_rerun_tree_over_the_caps_parks_resize(self):
         self.to_diff()
         self.card("Approve and commit")
-        (self.wt / "src" / "app.py").write_text(FIXED + "".join("x%d = %d\n" % (i, i)
+        (self.wt / "src" / "app.py").write_text(FIXED + "".join(f"x{i} = {i}\n"
                                                                 for i in range(200)))
         self.commit()
         self.card("Re-run checks on it")
@@ -579,7 +579,7 @@ class SecondReviewTest(ShipBase):
     def test_raise_the_cap_after_a_rerun_reviews_and_commits_the_new_tree(self):
         self.to_diff()
         self.card("Approve and commit")
-        (self.wt / "src" / "app.py").write_text(FIXED + "".join("x%d = %d\n" % (i, i)
+        (self.wt / "src" / "app.py").write_text(FIXED + "".join(f"x{i} = {i}\n"
                                                                 for i in range(200)))
         self.commit()
         self.card("Re-run checks on it")

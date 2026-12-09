@@ -123,10 +123,10 @@ def grant_args(state):
     for tid in _slice_tasks(state):
         cur = (state.get("task") or {}).get("id") == tid
         n = state["attempt"] if cur else 0
-        t = "%s.%s" % (scope, tid)
+        t = f"{scope}.{tid}"
         built = cur and state.get("evaluated") is not None and \
-            (state["orders"].get("%s.b%d" % (t, n + 1)) or {}).get("status") == "completed"
-        judged = (state["orders"].get("%s.j%d" % (t, n + 1)) or {}).get("status") == "completed"
+            (state["orders"].get(f"{t}.b{n + 1}") or {}).get("status") == "completed"
+        judged = (state["orders"].get(f"{t}.j{n + 1}") or {}).get("status") == "completed"
         steps.append("%s%s.%d%s" % ("=" if built else "", tid, n + 1, "-" if judged else ""))
     conv = None
     if preset(state).get("converge") and state["slice"] not in (state.get("converged") or []):
@@ -154,9 +154,9 @@ def _spawn_action(state, tok):
     session's Stop fires before the agent's start releases the order: live P5-09)."""
     role = tokens.role_of(tok)
     model = routed_model(state, role, state.get("economy"))
-    how = "spawn janus:%s with prompt %s%s" % (role, tok, " and model %s" % model if model else "")
+    how = "spawn janus:{} with prompt {}{}".format(role, tok, f" and model {model}" if model else "")
     if state["orders"][tok].get("spawned"):
-        return Action("agent", "wait for the %s (%s); if it never started, %s" % (role, tok, how))
+        return Action("agent", f"wait for the {role} ({tok}); if it never started, {how}")
     return Action("main", how, "Agent")
 
 
@@ -217,7 +217,7 @@ def _next_task(state):
     if todo:
         open_ = sorted(set((state.get("consumes") or {}).get(todo[0]) or ()) & decisions.open_topics(state))
         if open_:  # 4.6, 4.12: an open question blocks only the tasks that consume it
-            return park(state, "needs_decision", {"text": "%s consumes open topics: %s" % (
+            return park(state, "needs_decision", {"text": "{} consumes open topics: {}".format(
                 todo[0], ", ".join(open_)), "task": todo[0]})
         started = event("task_started", {"id": todo[0], "slice": state["slice"]})
         after = _after(state, started)
@@ -251,7 +251,8 @@ def _converged(state, data):
     out.append(moved)
     after = _after(after, *(out[1:]))
     return out + _role_order(after, "design_delta",
-                             note=("converge found remaining work: %s" % data.get("summary", ""))[:1500])
+                             note=("converge found remaining work: {}".format(
+                                     data.get("summary", "")))[:1500])
 
 
 def _slice_end(state):
@@ -259,7 +260,7 @@ def _slice_end(state):
     gate itself (16.2) unless a main-checkout change waits to be acknowledged."""
     g = state.get("grant") or {}
     nxt_tasks = (state.get("plan") or {}).get(str(state["slice"] + 1))
-    dis = (state.get("discharges") or {}).get("%s/%s" % (state.get("repo"), state["slice"]), {})
+    dis = (state.get("discharges") or {}).get("{}/{}".format(state.get("repo"), state["slice"]), {})
     if g.get("kind") == "ship_prep" and not state.get("checkout_changed") and dis == {} and \
             (repo_last(state) or nxt_tasks):  # a slice still to be designed gets its card
         # (an obligation with consumer hits, or one search cannot discharge, stops it: 4.12)
@@ -300,13 +301,13 @@ def _require_live(state):
     if state["feature"] is None:
         raise Refused("no feature")
     if state["stage"] in TERMINAL:
-        raise Refused("feature is %s" % state["stage"])
+        raise Refused("feature is {}".format(state["stage"]))
 
 
 def _require_released(state, tok):
     o = state["orders"].get(tok)
     if not o or o["status"] != "released":
-        raise Refused("order %s is not live" % tok)
+        raise Refused(f"order {tok} is not live")
     return o
 
 
@@ -319,9 +320,9 @@ def _scope(state):
 def _require_stage(state, *stages):
     _require_live(state)
     if state["park"] is not None:
-        raise Refused("feature is parked (%s)" % state["park"]["reason"])
+        raise Refused("feature is parked ({})".format(state["park"]["reason"]))
     if state["stage"] not in stages:
-        raise Refused("stage is %s, not %s" % (state["stage"], " or ".join(stages)))
+        raise Refused("stage is {}, not {}".format(state["stage"], " or ".join(stages)))
 
 
 # --- guards: intake, prepare, build, ship ----------------------------------------
@@ -367,11 +368,11 @@ def release_order(state, tok, agent_id):
     """`janus order <token>`: exactly one authorised order, released once."""
     _require_stage(state, "build", *F_STAGES)
     if tok != state["authorised"]:
-        raise Refused("token %s is not the authorised order" % tok)
+        raise Refused(f"token {tok} is not the authorised order")
     if pending_gate(state):
-        raise Refused("the %s card is waiting for the operator" % pending_gate(state))
+        raise Refused(f"the {pending_gate(state)} card is waiting for the operator")
     if state["orders"][tok]["status"] != "authorised":
-        raise Refused("order %s already released" % tok)
+        raise Refused(f"order {tok} already released")
     if live_orders(state):
         raise Refused("another order is live")
     return [event("order_released", {"token": tok, "agent_id": agent_id})]
@@ -384,7 +385,7 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
     _require_stage(state, "build")
     _require_released(state, tok)
     if tokens.role_of(tok) != "builder":
-        raise Refused("order %s is not a builder's" % tok)
+        raise Refused(f"order {tok} is not a builder's")
     done = event("order_completed", {"token": tok, "status": status})
     if status == "done":
         if not (checks_green and reconciled):
@@ -400,7 +401,7 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
         return [done] + park(after, status, {"text": note[:600]} if note else None)
     if status in ("test_defect", "env_blocked", "turn_cap", "wrong_output"):
         return [done] + park(state, status)
-    raise Refused("unknown status %r" % status)
+    raise Refused(f"unknown status {status!r}")
 
 
 _PRESETS = None
@@ -509,9 +510,9 @@ def judge_done(state, tok, *, verdict, note="", evidence=None, demoted=False):
     _require_stage(state, "build")
     _require_released(state, tok)
     if verdict not in ("approve", "reject", "concern"):
-        raise Refused("unknown verdict %r" % verdict)
+        raise Refused(f"unknown verdict {verdict!r}")
     if tokens.role_of(tok) != "judge":
-        raise Refused("order %s is not a judge's" % tok)
+        raise Refused(f"order {tok} is not a judge's")
     vd = {"token": tok, "verdict": verdict, "note": note, "demoted": demoted}
     if verdict in ("approve", "concern"):
         vd["stage"] = "diff_review"
@@ -529,12 +530,11 @@ def judge_done(state, tok, *, verdict, note="", evidence=None, demoted=False):
         return out + park(after, "judge_reject", {"text": note})
     n = after["attempt"] + 1
     why = "; ".join(e.get("command") or (
-        "duplicated code at %s:%s" % (e["duplicate"], e.get("line")) if e.get("duplicate") else
-        "%s at %s:%s" % (e.get("requirement"), e.get("file"), e.get("line")))
+        "duplicated code at {}:{}".format(e["duplicate"], e.get("line")) if e.get("duplicate") else
+        "{} at {}:{}".format(e.get("requirement"), e.get("file"), e.get("line")))
         for e in evidence or [])
     retry = event("changes_requested", {"attempt": n, "stage": "build", "by": "judge",
-                                        "note": ("the judge rejected it: %s. Evidence: %s"
-                                                 % (note, why))[:1000]})
+                                        "note": (f"the judge rejected it: {note}. Evidence: {why}")[:1000]})
     return out + [retry] + _enter(_after(after, retry), "build", n)
 
 
@@ -549,7 +549,7 @@ def role_done(state, tok, *, status, data=None):
     _require_live(state)
     o = _require_released(state, tok)
     if status not in ROLE_STATUSES:
-        raise Refused("unknown role status %r" % status)
+        raise Refused(f"unknown role status {status!r}")
     done = event("order_completed", dict(data or {}, token=tok, status=status))
     if status == "wrong_output" and state["park"] is None and o.get("kind") in FEATURE_KINDS:
         # 4.12: only wrong_output retries, once, with evidence (found live: a handed-back
@@ -557,7 +557,7 @@ def role_done(state, tok, *, status, data=None):
         # The note is kept for a Resume after the park too (live P6-07: the resumed
         # planner was handed the first attempt's problems, not the latest).
         note = event("value_set", {"field": "retry_note", "value": (
-            "your previous draft was rejected: %s" % (data or {}).get("problems", ""))[:1200]})
+            "your previous draft was rejected: {}".format((data or {}).get("problems", "")))[:1200]})
         if not any(x.get("kind") == o.get("kind") and x.get("result") == "wrong_output"
                    for t, x in state["orders"].items() if t != tok):
             after = _after(state, done, note)
@@ -604,7 +604,7 @@ def order_parked(state, tok, reason, detail=None):
     _require_stage(state, "build")
     _require_released(state, tok)
     if not (PARKS.get(reason) or {}).get("stop"):
-        raise Refused("the stop pipeline cannot park %r" % reason)
+        raise Refused(f"the stop pipeline cannot park {reason!r}")
     return [event("order_completed", {"token": tok, "status": reason})] + park(state, reason, detail)
 
 
@@ -648,7 +648,7 @@ def commit_seen(state, *, repo, commit, tree_matches, checks_green=None, tree=No
     green is `done`, red parks check_failed. The commit is recorded either way."""
     pre, state = _ship_unpark(state)
     if (state.get("shipped") or {}).get("commit") == commit:
-        raise Refused("commit %s is already recorded" % commit[:12])
+        raise Refused(f"commit {commit[:12]} is already recorded")
     if not tree_matches and checks_green is None:
         raise Refused("the committed tree differs from the evaluated tree: checks must re-run")
     shipped = event("ship_committed", {"repo": repo, "commit": commit, "tree": tree,
@@ -693,13 +693,18 @@ def _open_next_slice(state):
     return [opened] + _approval_card(after)
 
 
+def _void_pending(state, gate, why):
+    """[card_voided] when the gate's card is issued or on screen, else []."""
+    if (state["cards"].get(gate) or {}).get("status") in ("issued", "shown"):
+        return [event("card_voided", {"gate": gate, "why": why})]
+    return []
+
+
 def release_seen(state, *, how):
     """6.2: a fetch shows the release landed (ancestry, patch-id or tree): the pending
     release card is answered for the operator as Released."""
     _require_stage(state, "awaiting_external")
-    out = []
-    if (state["cards"].get("release") or {}).get("status") in ("issued", "shown"):
-        out.append(event("card_voided", {"gate": "release", "why": "release seen: %s" % how}))
+    out = _void_pending(state, "release", f"release seen: {how}")
     out.append(event("release_confirmed", {"repo": state["repo"], "how": how, "by": "fetch"}))
     after = _after(state, *out)
     return out + _open_next_slice(after)
@@ -737,10 +742,8 @@ def _ship_unpark(state):
         _require_stage(state, "ship_prep")
         return [], state
     if p["reason"] not in SHIP_PARKS or p["stage"] != "ship_prep":
-        raise Refused("feature is parked (%s)" % p["reason"])
-    evs = []
-    if (state["cards"].get("park") or {}).get("status") in ("issued", "shown"):
-        evs.append(event("card_voided", {"gate": "park", "why": "a commit appeared"}))
+        raise Refused("feature is parked ({})".format(p["reason"]))
+    evs = _void_pending(state, "park", "a commit appeared")
     evs.append(event("resumed", {"reason": p["reason"], "stage": "ship_prep",
                                  "option": None, "by": "commit"}))
     return evs, _after(state, *evs)
@@ -760,19 +763,19 @@ def commit_check(state, repo):
     Appends nothing; the caller checks 17.1 against the work tree."""
     _require_stage(state, "ship_prep")
     if repo != state["repo"]:
-        raise Refused("repo %s is not this feature's" % repo)
+        raise Refused(f"repo {repo} is not this feature's")
     if not state["commit_requested"]:
         raise Refused("no commit was requested")
     if state["ship"].get(repo, "none") != "none":
-        raise Refused("%s is already committed" % repo)
+        raise Refused(f"{repo} is already committed")
     if state["commit_withheld"]:
-        raise Refused("commit for me is withheld: %s" % state["commit_withheld"])
+        raise Refused("commit for me is withheld: {}".format(state["commit_withheld"]))
     if live_orders(state):
         raise Refused("an order is live")
     gate = "diff" if not is_feature(state) else (
         "ship" if "ship" in state["cards"] else "slice")  # the card that asked for the commit
     if (state["cards"].get(gate) or {}).get("status") != "passed":
-        raise Refused("the %s card has not passed at its current epoch" % gate)
+        raise Refused(f"the {gate} card has not passed at its current epoch")
     return []
 
 
@@ -781,7 +784,7 @@ def commit_blocked(state, *, repo, reason, detail=None):
     or `Re-run checks on it` went red: park, nothing committed."""
     _require_stage(state, "ship_prep")
     if not (PARKS.get(reason) or {}).get("commit"):
-        raise Refused("a commit cannot park %r" % reason)
+        raise Refused(f"a commit cannot park {reason!r}")
     return park(state, reason, dict(detail or {}, repo=repo))
 
 
@@ -791,7 +794,7 @@ def commit_detected(state, *, repo, commit, tree, by="operator"):
     pre, state = _ship_unpark(state)
     if (state.get("to_verify") or {}).get("commit") == commit or \
             (state.get("shipped") or {}).get("commit") == commit:
-        raise Refused("commit %s is already known" % commit[:12])
+        raise Refused(f"commit {commit[:12]} is already known")
     return pre + [event("commit_detected", {"repo": repo, "commit": commit, "tree": tree,
                                             "by": by})]
 
@@ -813,7 +816,7 @@ def ship_prepped(state, *, repo, tree, message_hash, first_line):
     """Ship prep recorded (17.4): the drafted message for the evaluated tree."""
     _require_live(state)
     if state["stage"] not in ("diff_review", "ship_prep", "slice_ready"):
-        raise Refused("stage is %s" % state["stage"])
+        raise Refused("stage is {}".format(state["stage"]))
     if state.get("prepped_tree") == tree and state.get("message_hash") == message_hash:
         return []
     return [event("ship_prepped", {"repo": repo, "tree": tree, "message_hash": message_hash,
@@ -832,11 +835,11 @@ def stage_message(state, *, repo, message_hash, first_line):
 def cleaned(state, *, repo, removed, branch_kept=None):
     """`janus clean` did its work (17.5): after Abandon, or after the clean card."""
     if state["stage"] not in TERMINAL:
-        raise Refused("feature is %s, not done or abandoned" % state["stage"])
+        raise Refused("feature is {}, not done or abandoned".format(state["stage"]))
     if state["cleaned"]:
         raise Refused("already cleaned")
     if state["stage"] == "done" and state["clean_choice"] != CLEAN_LABELS[0]:
-        raise Refused("the clean card has not been answered `%s`" % CLEAN_LABELS[0])
+        raise Refused(f"the clean card has not been answered `{CLEAN_LABELS[0]}`")
     if live_orders(state):
         raise Refused("an order is live")
     return [event("cleaned", {"repo": repo, "removed": removed, "branch_kept": branch_kept})]
@@ -845,9 +848,9 @@ def cleaned(state, *, repo, removed, branch_kept=None):
 def park(state, reason, detail=None):
     _require_live(state)
     if reason not in PARKS:
-        raise Refused("unknown park reason %r" % reason)
+        raise Refused(f"unknown park reason {reason!r}")
     if state["park"] is not None:
-        raise Refused("already parked (%s)" % state["park"]["reason"])
+        raise Refused("already parked ({})".format(state["park"]["reason"]))
     detail = dict(detail or {}, reason=reason, stage=state["stage"])
     detail.update({k: True for k, on in (("feature", is_feature(state)),
                                          ("in_place", state.get("mode") == "in_place")) if on})
@@ -917,9 +920,9 @@ def pending_gate(state):
 def issue_card(state, gate, *, kind, labels, detail=None):
     """Issue a generic card (register, intake, confirm, ...)."""
     if gate in ON_ANSWER:
-        raise Refused("%s cards are issued by the machine" % gate)
+        raise Refused(f"{gate} cards are issued by the machine")
     if state["cards"].get(gate, {}).get("status") in ("issued", "shown"):
-        raise Refused("a %s card is already pending" % gate)
+        raise Refused(f"a {gate} card is already pending")
     return [_issue(state, gate, kind=kind, labels=labels, detail=detail)]
 
 
@@ -945,12 +948,10 @@ def bump_card(state, gate, *, detail=None):
     pending, issue it again with a new epoch. `detail` replaces the issued detail."""
     c = state["cards"].get(gate)
     if not c or c.get("status") in (None, "passed", "answered"):
-        raise Refused("no %s card to re-issue" % gate)
+        raise Refused(f"no {gate} card to re-issue")
     if gate in ON_ANSWER and gate != current_gate(state):
-        raise Refused("the %s card no longer applies" % gate)
-    out = []
-    if c["status"] in ("issued", "shown"):
-        out.append(event("card_voided", {"gate": gate, "why": "a staged value changed it"}))
+        raise Refused(f"the {gate} card no longer applies")
+    out = _void_pending(state, gate, "a staged value changed it")
     labels = park_labels(state["park"]["reason"], c.get("detail")) if gate == "park" else c["labels"]
     out.append(_issue(state, gate, kind=c["kind"], labels=labels,
                       detail=c.get("detail") if detail is None else detail))
@@ -963,7 +964,7 @@ def show_card(state, tool_use_id, *, hash=None, artifacts=None, gate=None):
         raise Refused("no card is pending")
     c = state["cards"].get(gate) or {}
     if c.get("status") != "issued":
-        raise Refused("the %s card is not waiting to be shown (%s)" % (gate, c.get("status")))
+        raise Refused("the {} card is not waiting to be shown ({})".format(gate, c.get("status")))
     return [event("card_shown", {"gate": gate, "tool_use_id": tool_use_id, "hash": hash,
                                  "artifacts": artifacts or {}})]
 
@@ -984,7 +985,7 @@ def answer_card(state, tool_use_id, option, *, answers=None, artifacts_now=None)
     tool_use_id. Free text never approves."""
     gate = shown_gate(state, tool_use_id)
     if gate is None:
-        raise Refused("no card was shown for %s" % tool_use_id)
+        raise Refused(f"no card was shown for {tool_use_id}")
     c = state["cards"][gate]
     if c.get("shown_epoch") != c["epoch"]:
         return [event("card_voided", {"gate": gate, "why": "epoch"})]
@@ -1001,7 +1002,7 @@ def answer_card(state, tool_use_id, option, *, answers=None, artifacts_now=None)
     after = _after(state, answered)
     if gate in ON_ANSWER:
         if gate != current_gate(state):
-            raise Refused("the %s card no longer applies" % gate)
+            raise Refused(f"the {gate} card no longer applies")
         return [answered] + ON_ANSWER[gate](after, option)
     return [answered, event("gate_passed", {"gate": gate, "option": option})]
 
@@ -1021,7 +1022,7 @@ def _on_diff(state, option):
     if state.get("checkout_changed"):  # D9: acknowledged on this card, or not approved
         if (state["cards"]["diff"].get("answers") or {}).get(ACK_HEADER) != ACK_LABELS[0]:
             c = state["cards"]["diff"]
-            note = "Approving needs the main-checkout change acknowledged (%s)." % ACK_HEADER
+            note = f"Approving needs the main-checkout change acknowledged ({ACK_HEADER})."
             return [_issue(state, "diff", labels=c["labels"],
                            detail=dict(c.get("detail") or {}, note=note))]
         out.append(event("checkout_acknowledged", {"paths": state["checkout_changed"]}))
@@ -1258,8 +1259,8 @@ def _approval_card(state, detail=None):
         # card: the planner designs the listed slices first (asked once)
         asked = event("value_set", {"field": "designs_asked", "value": True})
         return [asked] + _role_order(_after(state, asked), "design_delta", note=(
-            "every slice is approved on this one plan card: add the tasks of slice%s %s to "
-            "tasks.jsonl, keeping every existing task as it is" % (
+            "every slice is approved on this one plan card: add the tasks of slice{} {} to "
+            "tasks.jsonl, keeping every existing task as it is".format(
                 "s" if len(missing) > 1 else "", ", ".join(str(n) for n in missing))))
     if gate == "plan" and (state.get("size") == "L" or missing):
         # U6: no one-shot grant for L; nor while a listed slice has no design to approve
@@ -1403,11 +1404,11 @@ def _decision_order(state, note):
 
 def _builder_after_ruling(state, rulings):
     """The ruling goes to builder attempt n+1 as its note."""
-    text = "; ".join("%s: %s" % (r.get("topic"), r.get("answer")) for r in rulings) or \
+    text = "; ".join("{}: {}".format(r.get("topic"), r.get("answer")) for r in rulings) or \
         "no ruling was needed"
     n = state["attempt"] + 1
     ev = event("changes_requested", {"attempt": n, "stage": "build", "by": "janus",
-                                     "note": ("the operator decided: %s" % text)[:1000]})
+                                     "note": (f"the operator decided: {text}")[:1000]})
     return [ev] + _enter(_after(state, ev), "build", n)
 
 
@@ -1417,11 +1418,11 @@ def undo_decision(state, did, consumers=()):
     _require_live(state)
     r = next((r for r in state.get("rulings") or [] if r.get("id") == did), None)
     if r is None:
-        raise Refused("no decision %s" % did)
+        raise Refused(f"no decision {did}")
     if r.get("undone"):
-        raise Refused("decision %s is already undone" % did)
+        raise Refused(f"decision {did} is already undone")
     if r.get("superseded_by"):
-        raise Refused("decision %s was superseded by %s; undo that one" % (did, r["superseded_by"]))
+        raise Refused("decision {} was superseded by {}; undo that one".format(did, r["superseded_by"]))
     return [event("decision_undone", {"id": did, "topic": r.get("topic"),
                                       "stale": sorted(set(consumers))})]
 
@@ -1432,7 +1433,7 @@ def defer_decision(state, did):
     _require_live(state)
     r = next((r for r in state.get("rulings") or [] if r.get("id") == did), None)
     if r is None or r.get("undone") or r.get("superseded_by"):
-        raise Refused("no active decision %s" % did)
+        raise Refused(f"no active decision {did}")
     return [event("decision_undone", {"id": did, "topic": r.get("topic"), "stale": [],
                                       "deferred": True})]
 
@@ -1441,7 +1442,7 @@ def stop_grant(state):
     """`stop` (7.5): end the grant and park operator_stop. Always acts; fails safe."""
     _require_live(state)
     if state["park"] is not None:
-        raise Refused("already parked (%s)" % state["park"]["reason"])
+        raise Refused("already parked ({})".format(state["park"]["reason"]))
     if not state.get("grant"):
         return park(state, "operator_stop")
     g = state["grant"]
@@ -1500,7 +1501,7 @@ def _on_plan(state, option):
     if option == REQUEST_CHANGES:
         return _change_request(state, "plan")
     if option not in GRANTS or (option == "Approve and run to ship prep" and state.get("size") == "L"):
-        raise Refused("%r is not a grant here" % option)
+        raise Refused(f"{option!r} is not a grant here")
     approved = state["cards"]["plan"].get("artifacts") or {}
     # a repo's first slice prepares it first (17.3): base, work tree, recipe, first check
     stage = "build" if state.get("repo") in (state.get("bases") or {}) else "prepare"
@@ -1564,9 +1565,9 @@ class Action:
 def _card_action(state, gate):
     """Show the pending card, or wait for its answer once it is on screen."""
     if state["cards"][gate]["status"] == "issued":
-        return Action("main", "call AskUserQuestion (janus shows the %s card)" % gate,
+        return Action("main", f"call AskUserQuestion (janus shows the {gate} card)",
                       "AskUserQuestion")
-    return Action("operator", "answer the %s card" % gate)
+    return Action("operator", f"answer the {gate} card")
 
 
 def next_action(state, *, orphaned=False):
@@ -1582,30 +1583,30 @@ def next_action(state, *, orphaned=False):
             return _card_action(state, gate)
         if not state["cleaned"] and (stage == "abandoned" or (
                 state["clean_choice"] and state.get("bases"))):
-            return Action("main", "run `janus clean %s`" % f, "janus clean")
-        return Action("none", "feature %s is %s" % (f, stage))
+            return Action("main", f"run `janus clean {f}`", "janus clean")
+        return Action("none", f"feature {f} is {stage}")
     if gate:
         return _card_action(state, gate)
     gate = current_gate(state)
     if gate:  # its card went unanswered or was voided: wait for the operator's prompt
-        return Action("operator", "send any prompt to see the %s card again" % gate)
+        return Action("operator", f"send any prompt to see the {gate} card again")
     if stage == "prepare" or (stage == "awaiting_external" and state.get("release_wait")):
-        return Action("main", "run `janus prepare %s`" % f, "janus prepare")
+        return Action("main", f"run `janus prepare {f}`", "janus prepare")
     if stage == "build" and workflow_due(state):
-        return Action("main", "call the Workflow tool (not Skill) with name janus:slice and args %s"
-                      % json.dumps(grant_args(state), separators=(",", ":")), "Workflow")
+        return Action("main", "call the Workflow tool (not Skill) with name janus:slice and args {}".format(
+                json.dumps(grant_args(state), separators=(",", ":"))), "Workflow")
     if stage == "build" and state.get("workflow") and \
             state.get("workflow") == (state.get("grant") or {}).get("id"):
-        return Action("agent", "wait for the workflow janus:slice (grant %s)" % state["workflow"])
+        return Action("agent", "wait for the workflow janus:slice (grant {})".format(state["workflow"]))
     if stage == "build" or stage in F_STAGES:  # an order: spawn it, wait for it, recover it
         tok = state["authorised"]
         if tok and state["orders"][tok]["status"] == "authorised":
             return _spawn_action(state, tok)
         if live_orders(state):
             if state.get("recover_choice") or orphaned:
-                return Action("main", "run `janus recover %s`" % f, "janus recover")
+                return Action("main", f"run `janus recover {f}`", "janus recover")
             live = live_orders(state)[0]
-            return Action("agent", "wait for the %s (%s)" % (tokens.role_of(live), live))
+            return Action("agent", f"wait for the {tokens.role_of(live)} ({live})")
         if state.get("awaiting_note"):
             return Action("operator", "type what should change; your next prompt goes to "
                           "the %s" % ("builder" if stage == "build" else "planner"))
@@ -1613,13 +1614,13 @@ def next_action(state, *, orphaned=False):
             return Action("operator", "send any prompt to continue")
         if state.get("awaiting_go"):
             return Action("operator", "type `go` for the next task (stepwise)")
-        return Action("main", "run `janus recover %s`" % f, "janus recover")
+        return Action("main", f"run `janus recover {f}`", "janus recover")
     if stage == "ship_prep":
         if state["commit_requested"] or state["to_verify"]:
-            return Action("main", "run `janus commit %s %s`" % (f, state["repo"]), "janus commit")
+            return Action("main", "run `janus commit {} {}`".format(f, state["repo"]), "janus commit")
         if state["shipped"]:
-            return Action("operator", "checks failed on commit %s: commit a fix on the feature "
-                          "branch" % state["shipped"]["commit"][:12])
-        return Action("operator", "commit the change on the feature branch (`janus ship %s` "
-                      "prints the message and the commands)" % f)
-    raise AssertionError("stage %r has no next action" % stage)
+            return Action("operator", "checks failed on commit {}: commit a fix on the feature "
+                          "branch".format(state["shipped"]["commit"][:12]))
+        return Action("operator", f"commit the change on the feature branch (`janus ship {f}` "
+                      "prints the message and the commands)")
+    raise AssertionError(f"stage {stage!r} has no next action")

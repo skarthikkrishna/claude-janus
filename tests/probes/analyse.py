@@ -27,7 +27,7 @@ def response_summary(r):
         return short(r, 50)
     for k in ("stdout", "status", "result", "content"):
         if k in r:
-            return "%s=%s" % (k, short(r[k], 50))
+            return f"{k}={short(r[k], 50)}"
     return short(r, 50)
 
 
@@ -51,31 +51,31 @@ def timeline(d):
         rows.append((meta.get("t_start", 0), m.group(1), int(m.group(2)), p, meta))
     rows.sort(key=lambda r: (r[0], r[1], r[2]))
     t0 = rows[0][0] if rows else 0
-    print("== %s" % d.name)
+    print(f"== {d.name}")
     last_ctx = None
     for t, ev, n, p, meta in rows:
         dur = (meta.get("t_end", t) - t) if meta else 0
         aid = (p.get("agent_id") or "")[:6]
         extra = ""
         if ev in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
-            extra = "%s %s" % (p.get("tool_name"), short(p.get("tool_input", {}), 60))
+            extra = "{} {}".format(p.get("tool_name"), short(p.get("tool_input", {}), 60))
             if ev != "PreToolUse":
                 extra += " -> " + response_summary(p.get("tool_response", p.get("error")))
         elif ev == "UserPromptSubmit":
             tr = meta.get("transcript", {})
-            extra = "%s transcript_exists=%s" % (short(p.get("prompt", ""), 50), tr.get("exists"))
+            extra = "{} transcript_exists={}".format(short(p.get("prompt", ""), 50), tr.get("exists"))
         elif ev in ("SubagentStart", "SubagentStop"):
-            extra = "%s %s" % (p.get("agent_type"), short(p.get("last_assistant_message", ""), 50))
+            extra = "{} {}".format(p.get("agent_type"), short(p.get("last_assistant_message", ""), 50))
         elif ev == "Stop":
             last_ctx = context(meta) or last_ctx
-            extra = "ctx=%s" % context(meta)
-        rule = " rule=%s" % meta["rule"] if meta.get("rule") is not None else ""
-        print("  %7.2f %6.2fs %-18s %-6s %s%s" % (t - t0, dur, "%s-%d" % (ev, n), aid, extra, rule))
+            extra = f"ctx={context(meta)}"
+        rule = " rule={}".format(meta["rule"]) if meta.get("rule") is not None else ""
+        print("  %7.2f %6.2fs %-18s %-6s %s%s" % (t - t0, dur, f"{ev}-{n}", aid, extra, rule))
     res = d / "result.json"
     if res.exists() and res.read_text().strip():
         r = json.loads(res.read_text())
-        print("  final_ctx=%s cost=%s turns=%s" % (last_ctx, r.get("total_cost_usd"), r.get("num_turns")))
-        print("  result: %s" % short(r.get("result", ""), 600))
+        print("  final_ctx={} cost={} turns={}".format(last_ctx, r.get("total_cost_usd"), r.get("num_turns")))
+        print("  result: {}".format(short(r.get("result", ""), 600)))
     print()
 
 

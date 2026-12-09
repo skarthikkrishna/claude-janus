@@ -52,7 +52,7 @@ class ReleaseTest(Base):
         code, text, _ = self.cli("order", TOK)
         self.assertEqual(code, 0)
         self.assertIn("ROLE builder   TASK f1.s0.t01   ATTEMPT 1", text)
-        self.assertIn("EVERY SHELL COMMAND STARTS: cd '%s' &&" % self.wt, text)
+        self.assertIn(f"EVERY SHELL COMMAND STARTS: cd '{self.wt}' &&", text)
         self.assertIn("DO: make greet() return 'hello'", text)
         self.assertEqual(orders.order_file(self.home, TOK).read_text(), text)
         self.assertTrue(orders.draft_dir(self.home, TOK).is_dir())

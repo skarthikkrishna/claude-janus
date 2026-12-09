@@ -66,7 +66,7 @@ def scan(root, paths, added):
         size += len(texts[p])
         if size > MAX_BYTES:
             return {"duplicates": [], "unused": [],
-                    "skipped": "more than %d MB of code" % (MAX_BYTES // (1024 * 1024))}
+                    "skipped": f"more than {MAX_BYTES // (1024 * 1024)} MB of code"}
     norm = {p: normalise(t) for p, t in texts.items()}
     mine = {p: {n for a, b in ranges for n in range(a, b + 1)}
             for p, ranges in added.items() if p in norm}
@@ -119,7 +119,7 @@ def _unused(texts, mine):
                 continue
             if everything is None:
                 everything = "\n".join(texts.values())
-            if len(re.findall(r"\b%s\b" % re.escape(m.group(1)), everything)) < 2:
+            if len(re.findall(rf"\b{re.escape(m.group(1))}\b", everything)) < 2:
                 out.append({"file": p, "line": n, "name": m.group(1)})
                 if len(out) >= MAX_FINDINGS:
                     return out
@@ -135,13 +135,13 @@ def summary(found, limit=3):
     parts = []
     dups, unused = found.get("duplicates") or [], found.get("unused") or []
     if dups:
-        parts.append("duplicated code: %s%s" % (
+        parts.append("duplicated code: {}{}".format(
             "; ".join(duplicate_text(d) for d in dups[:limit]),
-            " +%d more" % (len(dups) - limit) if len(dups) > limit else ""))
+            f" +{len(dups) - limit} more" if len(dups) > limit else ""))
     if unused:
-        parts.append("added and not used yet: %s%s" % (
+        parts.append("added and not used yet: {}{}".format(
             ", ".join("%s (%s:%d)" % (u["name"], u["file"], u["line"]) for u in unused[:limit]),
-            " +%d more" % (len(unused) - limit) if len(unused) > limit else ""))
+            f" +{len(unused) - limit} more" if len(unused) > limit else ""))
     if found.get("skipped"):
-        parts.append("not scanned: %s" % found["skipped"])
+        parts.append("not scanned: {}".format(found["skipped"]))
     return "Hygiene: " + ". ".join(parts) + "." if parts else ""

@@ -25,4 +25,4 @@ class Settings:
         try:
             return int(value)
         except ValueError:
-            raise ValueError("setting %s is not an integer: %r" % (name, value))
+            raise ValueError(f"setting {name} is not an integer: {value!r}")

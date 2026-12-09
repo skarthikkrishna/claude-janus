@@ -78,14 +78,15 @@ def requirements(state, task):
 
 def pack(state, task, diff_text, out_of_scope=()):
     """The judge order's DO text and its CONTEXT block (the diff)."""
-    reqs = "; ".join("%s: %s" % (r, t) if t else r for r, t in requirements(state, task))
-    scope = ", ".join("%s (%s)" % (p, owner) for p, owner in out_of_scope) or "nothing listed"
-    do = ("Judge task %s's diff below against its requirements: %s. Out of scope, owned by "
-          "later tasks: %s. For each requirement, check the boundaries it names (zero, empty, "
-          "out of range, invalid input) against the changed lines." % (task.get("id", "t01"), reqs, scope))
+    reqs = "; ".join(f"{r}: {t}" if t else r for r, t in requirements(state, task))
+    scope = ", ".join(f"{p} ({owner})" for p, owner in out_of_scope) or "nothing listed"
+    do = ("Judge task {}'s diff below against its requirements: {}. Out of scope, owned by "
+          "later tasks: {}. For each requirement, check the boundaries it names (zero, empty, "
+          "out of range, invalid input) against the changed lines.".format(
+                  task.get("id", "t01"), reqs, scope))
     rul = active_rulings(state)
     if rul:  # the builder was told them; a judge that is not rejects the ruling (live P5-09)
-        do += " The operator ruled (this overrides the requirements where they conflict): %s." % rul
+        do += f" The operator ruled (this overrides the requirements where they conflict): {rul}."
     lines = number_diff(diff_text)
     block = {"path": "evaluated diff", "lines": [1, len(lines)], "text": "\n".join(lines),
              "why": "base to evaluated tree; the numbers are each file's own line numbers",
@@ -95,7 +96,7 @@ def pack(state, task, diff_text, out_of_scope=()):
 
 def active_rulings(state, cap=600):
     """The operator's standing rulings (4.6): not undone, not superseded."""
-    out = ["%s: %s" % (r.get("topic", "?"), r.get("answer", "")) for r in state.get("rulings") or []
+    out = ["{}: {}".format(r.get("topic", "?"), r.get("answer", "")) for r in state.get("rulings") or []
            if not r.get("undone") and not r.get("superseded_by")]
     text = "; ".join(out)
     return text if len(text) <= cap else text[:cap - 3] + "..."
@@ -127,7 +128,7 @@ def number_diff(diff_text):
             if not line.startswith("+"):
                 old_left -= 1
             new_left -= 1
-            out.append("%5d  %s" % (n, line))
+            out.append(f"{n:5d}  {line}")
             n += 1
     return out or ["(empty diff)"]
 

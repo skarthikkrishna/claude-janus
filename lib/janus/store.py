@@ -28,8 +28,8 @@ class StoreError(Exception):
 
 class SchemaTooNew(StoreError):
     def __init__(self, path, kind, found, supported):
-        super().__init__("%s: %s schema %s is newer than this janus supports (%s); "
-                         "update the plugin" % (path, kind, found, supported))
+        super().__init__(f"{path}: {kind} schema {found} is newer than this janus supports ({supported}); "
+                         "update the plugin")
         self.found, self.supported = found, supported
 
 
@@ -92,7 +92,7 @@ def dumps(doc):
 def schema_of(path, doc):
     v = doc.get("schema") if isinstance(doc, dict) else None
     if not isinstance(v, int) or isinstance(v, bool) or v < 1:
-        raise SchemaMissing("%s: no integer 'schema' field" % path)
+        raise SchemaMissing(f"{path}: no integer 'schema' field")
     return v
 
 
@@ -141,7 +141,7 @@ def append_jsonl(path, obj):
         data = (line + "\n").encode("utf-8")
         written = os.write(fd, data)
         if written != len(data):
-            raise StoreError("short write to %s" % path)
+            raise StoreError(f"short write to {path}")
         os.fsync(fd)
     finally:
         os.close(fd)
@@ -182,5 +182,5 @@ def read_jsonl(path):
             try:
                 out.append(json.loads(raw))
             except ValueError as e:
-                raise StoreError("%s line %d: %s" % (path, n, e)) from None
+                raise StoreError(f"{path} line {n}: {e}") from None
     return out

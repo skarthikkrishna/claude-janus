@@ -31,9 +31,9 @@ class Reported(Home):
             with self.subTest(run=run):
                 self.setUp()
                 got = sum(self.ingest(f, role=r)["usd"] for f, r in (
-                    (FIX / ("%s.main.jsonl" % run), "main"),
-                    (FIX / ("%s.agent.jsonl" % run), "builder")))
-                want = json.loads((FIX / ("%s.result.json" % run)).read_text())["reported_total_cost_usd"]
+                    (FIX / (f"{run}.main.jsonl"), "main"),
+                    (FIX / (f"{run}.agent.jsonl"), "builder")))
+                want = json.loads((FIX / (f"{run}.result.json")).read_text())["reported_total_cost_usd"]
                 self.assertLess(abs(got - want) / want, 0.05, (run, got, want))
                 self.assertAlmostEqual(meter.month_total(self.home, "2026-12"), got, places=6)
 
@@ -83,7 +83,7 @@ class Rules(Home):
         mp = self.home.meter_month(meter.month_of())
         mp.parent.mkdir(parents=True, exist_ok=True)
         for agent, usd in (("a1", 0.01), ("a1", 0.02), ("a2", 0.05)):
-            store.append_jsonl(mp, {"id": "%s%s" % (agent, usd), "role": "builder", "session": "s",
+            store.append_jsonl(mp, {"id": f"{agent}{usd}", "role": "builder", "session": "s",
                                     "agent": agent, "usd": usd})
         store.append_jsonl(mp, {"id": "m", "role": "main", "session": "s", "agent": None, "usd": 9})
         means = meter.role_means(self.home)

@@ -41,7 +41,7 @@ def read_pom(path, text, ctx):
     try:
         root = ET.fromstring(text)
     except ET.ParseError as e:
-        return unparsed(path, "not XML: %s" % e)
+        return unparsed(path, f"not XML: {e}")
     if _strip(root.tag) != "project":
         return unparsed(path, "root element is not <project>")
     profiles = _child(root, "profiles")
@@ -69,11 +69,11 @@ def read_pom(path, text, ctx):
         return unparsed(path, "no groupId or artifactId")
     out = []
     g, a = _fill(g, props), _fill(a, props)
-    out.append(fact("provides", "maven:%s:%s" % (g, a), {"version": _fill(v, props)}, "medium"))
-    out.append(fact("module", "maven-props:%s:%s" % (g, a),
-                    {"props": props, "parent": "maven:%s:%s" % (pg, pa) if pg else None}, "medium"))
+    out.append(fact("provides", f"maven:{g}:{a}", {"version": _fill(v, props)}, "medium"))
+    out.append(fact("module", f"maven-props:{g}:{a}",
+                    {"props": props, "parent": f"maven:{pg}:{pa}" if pg else None}, "medium"))
     if pg and pa:
-        out.append(fact("requires", "maven:%s:%s" % (pg, pa),
+        out.append(fact("requires", f"maven:{pg}:{pa}",
                         {"version": pv, "parent": True,
                          "relativePath": _text(parent, "relativePath")}, "medium"))
     mods = _child(root, "modules")
@@ -92,7 +92,7 @@ def read_pom(path, text, ctx):
                 return unparsed(path, "a dependency without groupId or artifactId")
             if managed and (_text(d, "scope") == "import"):
                 return unparsed(path, "a BOM import (scope import)")
-            out.append(fact("requires", "maven:%s:%s" % (_fill(dg, props), _fill(da, props)),
+            out.append(fact("requires", f"maven:{_fill(dg, props)}:{_fill(da, props)}",
                             {"version": _fill(_text(d, "version"), props),
                              "scope": _text(d, "scope"), "managed": managed}, "medium"))
     return out

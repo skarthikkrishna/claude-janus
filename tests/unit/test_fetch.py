@@ -45,7 +45,7 @@ class Base(unittest.TestCase):
         other = self.ws.base / "other"
         if not other.exists():
             git(self.ws.env_git, self.ws.base, "clone", "-q", str(self.app.remote), str(other))
-        (other / "up.txt").write_text("upstream %d\n" % time.time_ns())
+        (other / "up.txt").write_text(f"upstream {time.time_ns()}\n")
         git(self.ws.env_git, other, "add", "-A")
         git(self.ws.env_git, other, "commit", "-q", "-m", "upstream")
         git(self.ws.env_git, other, "push", "-q", "origin", "main")
@@ -90,7 +90,7 @@ class CommandTest(Base):
     def test_password_remote_fails_fast_without_asking(self):
         marker = self.ws.base / "asked"
         askpass = self.ws.base / "askpass.sh"
-        askpass.write_text("#!/bin/sh\ntouch '%s'\necho secret\n" % marker)
+        askpass.write_text(f"#!/bin/sh\ntouch '{marker}'\necho secret\n")
         askpass.chmod(0o755)
         use_git_env(self, self.env, GIT_ASKPASS=str(askpass), SSH_ASKPASS=str(askpass))
 
@@ -107,7 +107,7 @@ class CommandTest(Base):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
-        self.g("remote", "set-url", "origin", "http://127.0.0.1:%d/app.git" % srv.server_port)
+        self.g("remote", "set-url", "origin", f"http://127.0.0.1:{srv.server_port}/app.git")
         t = time.monotonic()
         r = fetch.run_fetch(self.home, self.spec, time.time(), timeout_s=10)
         self.assertLess(time.monotonic() - t, 8)
@@ -169,7 +169,7 @@ class StartTest(Base):
             time.sleep(0.05)
         self.assertTrue(fetch.read_result(self.home, "app").get("pid"), "no fetch was started")
         self.assertIsNone(fetch.read_result(self.home, "app").get("finished"))
-        print("\n[bind with stalled fetch: %.0f ms] " % (elapsed * 1000), end="")
+        print(f"\n[bind with stalled fetch: {elapsed * 1000:.0f} ms] ", end="")
         self.assertLess(elapsed, 0.2)
 
 
