@@ -27,7 +27,7 @@ MAX_NEEDS = 2  # needs_decision / needs_context twice on S parks resize
 LABELS = {
     "setup": ("Approve", "Not now"),
     "diff": ("Approve and commit", "Approve", "Request changes", "Park"),
-    "park": ("Resume", "Abandon"),  # default; PARK_LABELS has reason-specific options
+    "park": ("Resume", "Abandon"),  # default; PARKS has each reason's own options
     "hand_edit": ("Adopt my edit", "Exclude it"),  # 11: an edit between orders
     # feature path (6.2, 9.1); the challenge card's labels are its items' (P3-04)
     "spec": ("Approve", "Request changes", "Park"),
@@ -47,151 +47,86 @@ LARGE = {"tasks": 15, "repos": 1}  # 6.2: more than 15 tasks, or more than one r
 # planner and reviewer order kinds, and the scope their tokens use (8.1): s0 for the
 # spec, s<n> for slice n's design
 SPEC_KINDS, DESIGN_KINDS = ("spec", "spec_delta"), ("design", "design_delta")
-# Reason-specific park options (6.3); Abandon is always last. "{age}" is filled from
-# the park's detail. Reasons not listed get the default pair.
-PARK_LABELS = {
-    "fetch_stale": ("Try again", "Use the base fetched {age} ago", "Abandon"),
-    "env_blocked": ("Re-run setup", "Edit the recipe", "Abandon"),
-    # over the S caps: "Re-size to a feature" joins when the feature path exists (Phase 2)
-    "resize": ("Raise the cap for this change", "Abandon"),
-    "commit_failed": ("Try again", "I'll commit", "Abandon"),
-    # worktree mode; `They are mine: leave them out` joins with in-place mode (P2-12)
-    "changed_since_evaluation": ("Re-run checks on it", "Restore the evaluated tree", "Abandon"),
-    "judge_reject": ("Retry with a note", "Accept as is", "Abandon"),
-    # 6.3, 14: the built change breaks more exported surface than the plan card showed
-    "obligation_armed": ("Acknowledge the wider change", "Retry with a note", "Abandon"),
-    # 6.3, the options whose machinery exists by Phase 2; planner deltas (Add pointers,
-    # Split the task) and the reviewer route for needs_decision join in Phase 3
-    "check_failed": ("Retry with a note", "I fixed it", "Abandon"),
-    "check_hung": ("Re-run", "Raise the time box", "Abandon"),
-    "test_defect": ("Unlock the named tests for this task", "Retry with a note", "Abandon"),
-    "needs_decision": ("Retry with a note", "Abandon"),
-    "needs_context": ("Retry with a note", "Abandon"),
-    "turn_cap": ("Retry", "Abandon"),
-    "wrong_output": ("Retry", "Abandon"),
-    "irreversible": ("Acknowledge", "Roll back the task", "Abandon"),
-    "fresh_unverified": ("Re-check", "Abandon"),
-    "repo_missing": ("Re-check", "Abandon"),
-    "worktree_missing": ("Re-create at the last snapshot", "Abandon"),
-    "default_branch": ("Re-check", "Abandon"),
-    "head_moved": ("Adopt the new HEAD", "Roll back to the base", "Abandon"),
-    "outside_ownership": ("Retry with a note", "Accept the paths into this task", "Abandon"),
-    "test_edited": ("Retry with a note", "Accept the paths into this task", "Abandon"),
-    "foreign_change": ("Re-check", "Adopt it", "Abandon"),
-    "artifact_edited": ("Re-open the gate with my edit", "Restore the approved version", "Abandon"),
-    "in_place_moved": ("Adopt the new HEAD", "Re-check", "Abandon"),
-    "in_place_foreign": ("They are mine: leave them out", "Roll back those paths", "Abandon"),
-    "budget_80": ("Continue", "Abandon"),
-    "budget_100": ("Re-check", "Abandon"),
-    "conductor_drift": ("Re-check", "Abandon"),
-    "answer_timeout": ("Re-check", "Abandon"),
-}
 ADOPT_EDIT, EXCLUDE_EDIT = "Adopt my edit", "Exclude it"
 RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
 ACK_WIDER = "Acknowledge the wider change"
 RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
+RAISE_CAP = "Raise the cap for this change"
+
+
+def _park(*labels, build=False, stop=False, commit=False, ship=False):
+    return {"labels": labels, "build": build, "stop": stop, "commit": commit, "ship": ship}
+
+
+# Every park reason (6.3), one row each: its options, then who is concerned.
+# - labels: the card's options. `Abandon` is always added last; a reason with no
+#   options of its own gets `Resume`. "{age}" is filled from the park's detail.
+# - build: the options act on a builder's work, so the same reason parked in another
+#   stage gets the plain `Resume`.
+# - stop: the stop pipeline may end an order on it. commit: `janus commit` may park it.
+# - ship: a commit seen on the branch resolves it.
+PARKS = {
+    "operator_stop": _park(),
+    "denials": _park(),
+    "fetch_stale": _park("Try again", "Use the base fetched {age} ago"),
+    "env_blocked": _park("Re-run setup", "Edit the recipe"),
+    "resize": _park(RAISE_CAP, commit=True),
+    "commit_failed": _park("Try again", "I'll commit", ship=True),
+    "changed_since_evaluation": _park(RERUN, RESTORE, commit=True, ship=True),
+    "judge_reject": _park(RETRY_NOTE, ACCEPT_AS_IS),
+    # 14: the built change breaks more exported surface than the plan card showed
+    "obligation_armed": _park(ACK_WIDER, RETRY_NOTE, stop=True),
+    "check_failed": _park(RETRY_NOTE, "I fixed it", build=True, stop=True, commit=True),
+    "check_hung": _park("Re-run", "Raise the time box", build=True, stop=True),
+    "test_defect": _park("Unlock the named tests for this task", RETRY_NOTE, build=True),
+    "needs_decision": _park(RETRY_NOTE, build=True),
+    "needs_context": _park(RETRY_NOTE, build=True),
+    "turn_cap": _park("Retry", build=True),
+    "wrong_output": _park("Retry", build=True),
+    "irreversible": _park("Acknowledge", "Roll back the task", build=True, stop=True),
+    "fresh_unverified": _park("Re-check"),
+    "repo_missing": _park("Re-check"),
+    "worktree_missing": _park("Re-create at the last snapshot", build=True, stop=True),
+    "default_branch": _park("Re-check", stop=True),
+    "head_moved": _park("Adopt the new HEAD", "Roll back to the base", build=True, stop=True),
+    "outside_ownership": _park(RETRY_NOTE, "Accept the paths into this task", build=True, stop=True),
+    "test_edited": _park(RETRY_NOTE, "Accept the paths into this task", build=True, stop=True),
+    "foreign_change": _park("Re-check", "Adopt it", build=True, stop=True),
+    "artifact_edited": _park("Re-open the gate with my edit", "Restore the approved version"),
+    "in_place_moved": _park("Adopt the new HEAD", "Re-check", build=True, stop=True),
+    "in_place_foreign": _park("They are mine: leave them out", "Roll back those paths", build=True),
+    "budget_80": _park("Continue"),
+    "budget_100": _park("Re-check"),
+    "conductor_drift": _park("Re-check"),
+    "answer_timeout": _park("Re-check"),
+}
+# What a park option does when it is not a plain resume of the wrapped stage:
+# redirect: leaves for another stage. recover: `janus recover` changes the work tree
+# or its inputs, then the order goes ahead or a new attempt starts. reevaluate:
+# `janus recover` re-runs the stop pipeline's checks on the work as it is.
+PARK_OPTIONS = {
+    "Abandon": "redirect", "Edit the recipe": "redirect", RAISE_CAP: "redirect",
+    ACCEPT_AS_IS: "redirect", "Raise the time box": "redirect",
+    "Roll back the task": "recover", "Roll back to the base": "recover",
+    "Re-create at the last snapshot": "recover",
+    "Unlock the named tests for this task": "recover",
+    "Restore the approved version": "recover", "They are mine: leave them out": "recover",
+    "Roll back those paths": "recover",
+    "I fixed it": "reevaluate", "Re-run": "reevaluate",
+    "Accept the paths into this task": "reevaluate", "Adopt it": "reevaluate",
+    "Acknowledge": "reevaluate", "Adopt the new HEAD": "reevaluate", "Re-check": "reevaluate",
+    ACK_WIDER: "reevaluate",
+}
+REDIRECTS, RECOVER_ACTS, REEVALUATE = (
+    tuple(o for o, k in PARK_OPTIONS.items() if k == kind)
+    for kind in ("redirect", "recover", "reevaluate"))
+SHIP_PARKS = tuple(r for r, p in PARKS.items() if p["ship"])
 CLEAN_LABELS = ("Remove the work trees", "Not now")
 # the diff card's second question when the main checkout changed during the order
 # (D9, 11 step 5): approving needs it acknowledged
 ACK_HEADER, ACK_LABELS = "Checkout", ("Acknowledge", "Not yet")
-SHIP_PARKS = ("commit_failed", "changed_since_evaluation")  # a commit seen resolves them
-RAISE_CAP = "Raise the cap for this change"
-# park options that leave the wrapped stage for another (not a plain resume)
-REDIRECTS = ("Abandon", "Edit the recipe", RAISE_CAP, "Accept as is", "Raise the time box")
 GATE_OF_STAGE = {"setup": "setup", "diff_review": "diff", "slice_ready": "slice",
                  "awaiting_external": "release"}
-
-# Table 6.1 as data: (stage, cause) -> stages it may lead to. "parked" means a
-# park wrapping the stage; a park's Resume returns to the stage it wrapped.
-# The guards below implement the rows; tests/unit/test_machine.py checks that
-# every transition they produce is a row here and that every row is reachable.
-TABLE = {
-    (None, "intake"): {"setup", "prepare"},
-    ("setup", "card:Approve"): {"prepare"},
-    ("setup", "card:Not now"): {"parked"},
-    ("prepare", "prepared"): {"build", "parked"},
-    ("build", "release"): {"build"},
-    ("build", "order_done"): {"diff_review", "parked", "build", "slice_ready", "ship_prep"},
-    ("build", "judge_done"): {"diff_review", "build", "parked", "slice_ready", "ship_prep"},
-    ("build", "go"): {"build", "slice_ready", "ship_prep", "parked"},
-    ("ship_prep", "card:Commit for me"): {"ship_prep"},
-    ("ship_prep", "card:I'll commit"): {"ship_prep"},
-    ("ship_prep", "card:Park"): {"parked"},
-    # stays in diff_review (card re-issued) while a main-checkout change is unacknowledged
-    ("diff_review", "card:Approve"): {"ship_prep", "diff_review"},
-    ("diff_review", "card:Approve and commit"): {"ship_prep", "diff_review"},
-    ("diff_review", "card:Request changes"): {"build"},
-    ("diff_review", "card:Park"): {"parked"},
-    ("ship_prep", "commit_seen"): {"done", "parked", "design", "awaiting_external"},
-    # provider first (6.2, P6-05)
-    ("awaiting_external", "card:Released"): {"design"},
-    ("awaiting_external", "card:Released, no pin change needed"): {"design"},
-    ("awaiting_external", "card:Park"): {"parked"},
-    ("awaiting_external", "release_seen"): {"design"},
-    ("ship_prep", "commit_failed"): {"parked"},
-    ("ship_prep", "commit_blocked"): {"parked"},
-    ("ship_prep", "commit_detected"): {"ship_prep"},
-    ("ship_prep", "message_changed"): {"diff_review"},
-    ("parked", "commit_seen"): {"done", "parked", "design", "awaiting_external"},
-    ("parked", "commit_detected"): {"ship_prep"},
-    ("parked", "card:Resume"): {"setup", "prepare", "build", "diff_review", "ship_prep",
-                                "spec", "design", "slice_ready", "awaiting_external"},
-    ("parked", "card:Abandon"): {"abandoned"},
-    ("parked", "card:Edit the recipe"): {"setup"},
-    ("parked", "card:" + RAISE_CAP): {"diff_review"},
-    ("parked", "card:Accept as is"): {"diff_review"},
-    ("parked", "card:Raise the time box"): {"setup"},
-    ("build", "reevaluated"): {"diff_review", "parked", "build", "slice_ready", "ship_prep"},
-    ("build", "retry_builder"): {"build"},
-    ("build", "hand_edit"): {"build"},
-    ("build", "card:Adopt my edit"): {"build"},
-    ("build", "card:Exclude it"): {"build"},
-    ("build", "change_note"): {"build"},
-    ("build", "card:challenge"): {"build"},  # a needs_decision ruled: builder n+1
-    # feature path (6.2) through the plan card
-    (None, "intake_feature"): {"spec"},
-    # a role's result recorded while parked, or in build (the judge's goes through
-    # judge_done): nothing moves but a turn cap or wrong output parking
-    ("parked", "role_done"): {"parked"},
-    ("build", "role_done"): {"build", "parked", "slice_ready", "design", "ship_prep"},  # converge
-    ("spec", "release"): {"spec"},
-    ("spec", "role_done"): {"spec", "parked"},
-    ("spec", "card:challenge"): {"spec"},
-    ("spec", "card:Approve"): {"design"},
-    ("spec", "card:Request changes"): {"spec"},
-    ("spec", "card:Park"): {"parked"},
-    ("spec", "change_note"): {"spec"},
-    ("design", "release"): {"design"},
-    ("design", "role_done"): {"design", "parked"},
-    ("design", "card:challenge"): {"design"},
-    ("design", "card:Approve and run to ship prep"): {"build", "prepare"},
-    ("design", "card:Approve and run this slice"): {"build", "prepare"},
-    ("design", "card:Approve, stepwise"): {"build", "prepare"},
-    # slices (6.2, P5-01)
-    ("slice_ready", "card:Approve"): {"design", "ship_prep"},
-    ("slice_ready", "card:Approve and commit"): {"ship_prep"},
-    ("slice_ready", "card:Request changes"): {"design"},
-    ("slice_ready", "card:Park"): {"parked"},
-    ("design", "card:Request changes"): {"design"},
-    ("design", "change_note"): {"design"},
-    # `scope: <text>` confirmed (7.5): back to the spec with a planner delta
-    ("spec", "scope"): {"spec"},
-    ("design", "scope"): {"spec"},
-    ("build", "scope"): {"spec"},
-    ("parked", "scope"): {"spec"},
-    ("prepare", "scope"): {"spec"},
-    ("slice_ready", "scope"): {"spec"},
-    ("ship_prep", "scope"): {"spec"},
-}
-
-PARK_REASONS = frozenset((
-    "check_failed", "check_hung", "env_blocked", "test_defect", "needs_decision",
-    "needs_context", "judge_reject", "turn_cap", "obligation_armed", "irreversible",
-    "fresh_unverified", "repo_missing", "artifact_edited", "budget_80", "budget_100",
-    "conductor_drift", "resize", "operator_stop", "denials",
-    "worktree_missing", "fetch_stale", "default_branch", "head_moved", "outside_ownership",
-    "test_edited", "foreign_change", "in_place_moved", "in_place_foreign", "commit_failed",
-    "changed_since_evaluation", "wrong_output", "answer_timeout"))
 
 
 class Refused(Exception):
@@ -610,15 +545,10 @@ def _issue(state, gate, *, kind=None, labels=None, detail=None):
                                  "labels": list(labels or LABELS[gate]), "detail": detail or {}})
 
 
-BUILD_PARKS = ("check_failed", "check_hung", "test_defect", "needs_decision", "needs_context",
-               "turn_cap", "wrong_output", "irreversible", "worktree_missing", "head_moved",
-               "outside_ownership", "test_edited", "foreign_change", "in_place_moved",
-               "in_place_foreign")
-
-
 def park_labels(reason, detail=None):
-    labels = PARK_LABELS.get(reason, LABELS["park"])
-    if reason in BUILD_PARKS and (detail or {}).get("stage", "build") != "build":
+    row = PARKS.get(reason) or _park()
+    labels = row["labels"] + ("Abandon",) if row["labels"] else LABELS["park"]
+    if row["build"] and (detail or {}).get("stage", "build") != "build":
         labels = LABELS["park"]  # their options act on a builder's work; elsewhere, Resume
     if reason == "env_blocked" and (detail or {}).get("stage") == "build":
         # a builder that reports its environment blocked may only lack a fact the
@@ -880,13 +810,6 @@ def _task_done(state, before, data):
         _move(after, event("task_done", data), "diff_review")
 
 
-RECOVER_ACTS = ("Roll back the task", "Roll back to the base", "Re-create at the last snapshot",
-                "Unlock the named tests for this task", "Restore the approved version",
-                "They are mine: leave them out", "Roll back those paths")
-REEVALUATE = ("I fixed it", "Re-run", "Accept the paths into this task", "Adopt it",
-              "Acknowledge", "Adopt the new HEAD", "Re-check", ACK_WIDER)
-
-
 def reevaluated(state, *, ok, files=0, lines=0, evidence=None, park_reason=None, detail=None):
     """`janus recover` re-evaluated the work tree after a park option that keeps the
     work (P2-06): the diff goes on as if the builder had just finished, or parks again."""
@@ -1032,18 +955,12 @@ def role_done(state, tok, *, status, data=None):
     return [done]
 
 
-STOP_PARKS = ("check_failed", "check_hung", "outside_ownership", "test_edited", "head_moved",
-              "obligation_armed",
-              "in_place_moved",
-              "default_branch", "foreign_change", "irreversible", "worktree_missing")
-
-
 def order_parked(state, tok, reason, detail=None):
     """The stop pipeline ends an order on a park (8.4): order_completed with the
     reason as its status, then the park."""
     _require_stage(state, "build")
     o = _require_released(state, tok)
-    if reason not in STOP_PARKS:
+    if not (PARKS.get(reason) or {}).get("stop"):
         raise Refused("the stop pipeline cannot park %r" % reason)
     return [event("order_completed", {"token": tok, "status": reason})] + park(state, reason, detail)
 
@@ -1204,14 +1121,11 @@ def commit_check(state, repo):
     return []
 
 
-COMMIT_BLOCKS = ("changed_since_evaluation", "check_failed", "resize")
-
-
 def commit_blocked(state, *, repo, reason, detail=None):
     """`janus commit` found the tree to commit is not the evaluated tree (step 2),
     or `Re-run checks on it` went red: park, nothing committed."""
     _require_stage(state, "ship_prep")
-    if reason not in COMMIT_BLOCKS:
+    if not (PARKS.get(reason) or {}).get("commit"):
         raise Refused("a commit cannot park %r" % reason)
     return park(state, reason, dict(detail or {}, repo=repo))
 
@@ -1275,7 +1189,7 @@ def cleaned(state, *, repo, removed, branch_kept=None):
 
 def park(state, reason, detail=None):
     _require_live(state)
-    if reason not in PARK_REASONS:
+    if reason not in PARKS:
         raise Refused("unknown park reason %r" % reason)
     if state["park"] is not None:
         raise Refused("already parked (%s)" % state["park"]["reason"])

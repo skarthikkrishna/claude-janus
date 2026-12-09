@@ -12,6 +12,90 @@ from janus.machine import Refused
 
 
 
+# Tables 6.1 and 6.2 as data: (stage, cause) -> stages it may lead to. "parked" means
+# a park wrapping the stage; a park's Resume returns to the stage it wrapped. This is
+# the specification the property test holds machine.py's guards to: every transition
+# they produce is a row here, and every row is reached.
+TABLE = {
+    (None, "intake"): {"setup", "prepare"},
+    ("setup", "card:Approve"): {"prepare"},
+    ("setup", "card:Not now"): {"parked"},
+    ("prepare", "prepared"): {"build", "parked"},
+    ("build", "release"): {"build"},
+    ("build", "order_done"): {"diff_review", "parked", "build", "slice_ready", "ship_prep"},
+    ("build", "judge_done"): {"diff_review", "build", "parked", "slice_ready", "ship_prep"},
+    ("build", "go"): {"build", "slice_ready", "ship_prep", "parked"},
+    ("ship_prep", "card:Commit for me"): {"ship_prep"},
+    ("ship_prep", "card:I'll commit"): {"ship_prep"},
+    ("ship_prep", "card:Park"): {"parked"},
+    # stays in diff_review (card re-issued) while a main-checkout change is unacknowledged
+    ("diff_review", "card:Approve"): {"ship_prep", "diff_review"},
+    ("diff_review", "card:Approve and commit"): {"ship_prep", "diff_review"},
+    ("diff_review", "card:Request changes"): {"build"},
+    ("diff_review", "card:Park"): {"parked"},
+    ("ship_prep", "commit_seen"): {"done", "parked", "design", "awaiting_external"},
+    # provider first (6.2, P6-05)
+    ("awaiting_external", "card:Released"): {"design"},
+    ("awaiting_external", "card:Released, no pin change needed"): {"design"},
+    ("awaiting_external", "card:Park"): {"parked"},
+    ("awaiting_external", "release_seen"): {"design"},
+    ("ship_prep", "commit_failed"): {"parked"},
+    ("ship_prep", "commit_blocked"): {"parked"},
+    ("ship_prep", "commit_detected"): {"ship_prep"},
+    ("ship_prep", "message_changed"): {"diff_review"},
+    ("parked", "commit_seen"): {"done", "parked", "design", "awaiting_external"},
+    ("parked", "commit_detected"): {"ship_prep"},
+    ("parked", "card:Resume"): {"setup", "prepare", "build", "diff_review", "ship_prep",
+                                "spec", "design", "slice_ready", "awaiting_external"},
+    ("parked", "card:Abandon"): {"abandoned"},
+    ("parked", "card:Edit the recipe"): {"setup"},
+    ("parked", "card:" + machine.RAISE_CAP): {"diff_review"},
+    ("parked", "card:Accept as is"): {"diff_review"},
+    ("parked", "card:Raise the time box"): {"setup"},
+    ("build", "reevaluated"): {"diff_review", "parked", "build", "slice_ready", "ship_prep"},
+    ("build", "retry_builder"): {"build"},
+    ("build", "hand_edit"): {"build"},
+    ("build", "card:Adopt my edit"): {"build"},
+    ("build", "card:Exclude it"): {"build"},
+    ("build", "change_note"): {"build"},
+    ("build", "card:challenge"): {"build"},  # a needs_decision ruled: builder n+1
+    # feature path (6.2) through the plan card
+    (None, "intake_feature"): {"spec"},
+    # a role's result recorded while parked, or in build (the judge's goes through
+    # judge_done): nothing moves but a turn cap or wrong output parking
+    ("parked", "role_done"): {"parked"},
+    ("build", "role_done"): {"build", "parked", "slice_ready", "design", "ship_prep"},  # converge
+    ("spec", "release"): {"spec"},
+    ("spec", "role_done"): {"spec", "parked"},
+    ("spec", "card:challenge"): {"spec"},
+    ("spec", "card:Approve"): {"design"},
+    ("spec", "card:Request changes"): {"spec"},
+    ("spec", "card:Park"): {"parked"},
+    ("spec", "change_note"): {"spec"},
+    ("design", "release"): {"design"},
+    ("design", "role_done"): {"design", "parked"},
+    ("design", "card:challenge"): {"design"},
+    ("design", "card:Approve and run to ship prep"): {"build", "prepare"},
+    ("design", "card:Approve and run this slice"): {"build", "prepare"},
+    ("design", "card:Approve, stepwise"): {"build", "prepare"},
+    # slices (6.2, P5-01)
+    ("slice_ready", "card:Approve"): {"design", "ship_prep"},
+    ("slice_ready", "card:Approve and commit"): {"ship_prep"},
+    ("slice_ready", "card:Request changes"): {"design"},
+    ("slice_ready", "card:Park"): {"parked"},
+    ("design", "card:Request changes"): {"design"},
+    ("design", "change_note"): {"design"},
+    # `scope: <text>` confirmed (7.5): back to the spec with a planner delta
+    ("spec", "scope"): {"spec"},
+    ("design", "scope"): {"spec"},
+    ("build", "scope"): {"spec"},
+    ("parked", "scope"): {"spec"},
+    ("prepare", "scope"): {"spec"},
+    ("slice_ready", "scope"): {"spec"},
+    ("ship_prep", "scope"): {"spec"},
+}
+
+
 def grant_tokens(args):
     """The tokens slice.js asks for, from grant_args' compact form (tests and doctor)."""
     out = []
@@ -888,7 +972,7 @@ class PropertyTest(unittest.TestCase):
                 if s.state["stage"] in machine.TERMINAL:
                     break
         self.directed(seen_rows)
-        missing = set(machine.TABLE) - seen_rows
+        missing = set(TABLE) - seen_rows
         self.assertEqual(missing, set(), "rows never exercised")
 
     def directed(self, seen_rows):
@@ -1061,11 +1145,11 @@ class PropertyTest(unittest.TestCase):
         if name in ("show", "reissue", "snap") or (name == "answer" and cause == "card:"):
             self.assertEqual(b, after, ctx)
             return
-        if name == "park" or (b != "parked" and after == "parked" and (b, cause) not in machine.TABLE):
+        if name == "park" or (b != "parked" and after == "parked" and (b, cause) not in TABLE):
             self.assertEqual(after, "parked", ctx)  # a park may wrap any live stage
             return
-        self.assertIn((b, cause), machine.TABLE, ctx)
-        self.assertIn(after, machine.TABLE[(b, cause)], ctx)
+        self.assertIn((b, cause), TABLE, ctx)
+        self.assertIn(after, TABLE[(b, cause)], ctx)
         seen_rows.add((b, cause))
 
 
