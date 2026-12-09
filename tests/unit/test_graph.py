@@ -2,6 +2,7 @@
 edges on the 12-repo fixture equal P4-02's hand-written expectation."""
 import importlib.util
 import json
+from pathlib import Path
 import os
 import shutil
 import tempfile
@@ -13,7 +14,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location("ws12", os.path.join(HERE, "fixtures", "workspace12", "gen.py"))
 gen = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gen)
-EXPECTED = json.load(open(os.path.join(HERE, "fixtures", "workspace12", "expectation.json")))
+EXPECTED = json.loads(Path(os.path.join(HERE, "fixtures", "workspace12", "expectation.json")).read_text())
 
 
 def f(repo, kind, key, path="m"):
@@ -44,7 +45,7 @@ class Fixture(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix="janus-graph-")
         gen.generate(os.path.join(cls.tmp, "src"))
         cls.home = paths.state_home("default", {"JANUS_HOME": os.path.join(cls.tmp, "janus")})
-        declared = json.load(open(os.path.join(cls.tmp, "src", "declared.json")))["keys"]
+        declared = json.loads(Path(os.path.join(cls.tmp, "src", "declared.json")).read_text())["keys"]
         cls.fb = {}
         for rid in sorted(gen.REPOS):
             co = os.path.join(cls.tmp, "src", rid)

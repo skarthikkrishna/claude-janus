@@ -3,6 +3,7 @@ force-push of the base and an uncommitted manifest edit each give exactly the ta
 update; time budgets: under 150 ms warm for 10 repos, under 2 s after a 500-file pull."""
 import importlib.util
 import json
+from pathlib import Path
 import os
 import shutil
 import subprocess
@@ -33,7 +34,7 @@ class Base(unittest.TestCase):
         self.home = paths.state_home("default", self.env)
         workspace.start_registration(self.home, [self.src], network=False)
         ws = workspace.commit(self.home)
-        ws["declared_keys"] = json.load(open(os.path.join(self.src, "declared.json")))["keys"]
+        ws["declared_keys"] = json.loads(Path(os.path.join(self.src, "declared.json")).read_text())["keys"]
         store.write_json(self.home.workspace_json, "workspace", ws)
         self.state = {"repo": "core-lib", "slug": "feat", "bases": {}, "mode": "worktree"}
 
@@ -95,7 +96,7 @@ class TargetedUpdates(Base):
         gitx.worktree_add(self.co("core-lib"), wt, "feature/feat", base)
         self.state["bases"] = {"core-lib": {"commit": base, "mode": "worktree"}}
         self.run_fresh()
-        overlay = json.load(open(self.home.graph / "overlay" / "feat" / "core-lib.json"))
+        overlay = json.loads((self.home.graph / "overlay" / "feat" / "core-lib.json").read_text())
         self.assertEqual(overlay["changed"], [])
         with open(os.path.join(wt, "pom.xml")) as f:
             pom = f.read()
@@ -104,7 +105,7 @@ class TargetedUpdates(Base):
         with open(os.path.join(wt, "NOTES.md"), "w") as f:
             f.write("not a manifest\n")
         self.run_fresh()
-        overlay = json.load(open(self.home.graph / "overlay" / "feat" / "core-lib.json"))
+        overlay = json.loads((self.home.graph / "overlay" / "feat" / "core-lib.json").read_text())
         self.assertEqual(overlay["changed"], ["pom.xml"])
         self.assertIn("maven:junit:junit-jupiter", {f["key"] for f in overlay["facts"]})
         # the base layer is untouched by the work tree

@@ -82,11 +82,16 @@ def _lifetime(u):
         else "1h"
 
 
-def rotation(home, transcript, *, now=None):
-    """(kind, text): kind None, 'advice' or 'hard'."""
+COMPACTED = ("this session's context was compacted, so part of what it was told is gone: a "
+             "new session is safer (open one and type /janus; it rehydrates from the ledger)")
+
+
+def rotation(home, transcript, *, now=None, compacted=False):
+    """(kind, text): kind None, 'advice' or 'hard'. A compaction counts as past the soft
+    threshold whatever the context size now reads (7.2)."""
     row = last_row(transcript)
     if row is None:
-        return None, ""
+        return ("advice", COMPACTED) if compacted else (None, "")
     _, u, ts = row
     ctx = meter.prompt_tokens(u)
     th = profile(home)["thresholds"]
@@ -96,7 +101,7 @@ def rotation(home, transcript, *, now=None):
     try:
         then = datetime.datetime.fromisoformat((ts or "").replace("Z", "+00:00"))
     except ValueError:
-        return None, ""
+        return ("advice", COMPACTED) if compacted else (None, "")
     now = now or datetime.datetime.now(datetime.timezone.utc)
     gap = (now - then).total_seconds()
     if gap > LIFETIME_S[_lifetime(u)] and ctx > th["rotate_above"]:
@@ -105,4 +110,4 @@ def rotation(home, transcript, *, now=None):
         return "advice", ("the prompt cache has expired and the context is %dk: this turn re-writes "
                           "it (about %.2f USD). Rotating now is cheaper: open a new session and "
                           "type /janus" % (ctx // 1000, cold))
-    return None, ""
+    return ("advice", COMPACTED) if compacted else (None, "")

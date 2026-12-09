@@ -2,7 +2,9 @@
 session's /janus moves the lease with no card and gets a ledger summary within its
 size and the same next action; a live, non-transferable holder needs the takeover
 card, after which the old session denies everything."""
-from janus import ledger, machine, session
+import json
+
+from janus import hook, ledger, machine, session
 from support.replay import PayloadBuilder
 from tests.replay.test_small_path import Base
 
@@ -43,6 +45,16 @@ class Rotation(Base):
         self.assertIn("lease_transferred", [e["ev"] for e in self.L().events()])
         self.assertEqual(self.spawn(b2, tok).decision, "allow")
         self.assertTrue(self.r.feed(self.b.pre_tool("Bash", {"command": "ls", "description": "x"})).denied)
+
+
+class Compaction(Rotation):
+    def test_a_compaction_is_said_once_at_the_next_prompt(self):
+        self.to_prepare()
+        raw = json.dumps({"session_id": self.b.session_id, "hook_event_name": "PreCompact",
+                          "trigger": "auto"})
+        self.assertEqual(hook.run("PreCompact", raw, self.ws.env())[0], 0)
+        self.assertIn("context was compacted", self.context(self.prompt("how is it going")))
+        self.assertNotIn("compacted", self.context(self.prompt("and now")))
 
 
 class Takeover(Rotation):

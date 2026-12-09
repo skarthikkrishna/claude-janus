@@ -118,10 +118,14 @@ def _rotation(ctx, lease, payload):
     if not lease.get("feature"):
         return None
     home = session.home_of(lease, ctx.environ)
+    mark = _compacted_mark(ctx, payload)
     try:
-        kind, text = conductor.rotation(home, payload.get("transcript_path"))
+        kind, text = conductor.rotation(home, payload.get("transcript_path"),
+                                        compacted=mark.exists())
     except Exception:
         return None
+    if mark.exists():  # said once
+        mark.unlink()
     if kind == "hard":
         sid = payload.get("session_id")
         L = machine.feature_ledger(home, lease["feature"], session=sid)
@@ -308,6 +312,17 @@ def _drift_once(ctx, home, lease, payload):
     return "janus: this session differs from the conductor: %s" % text
 
 
+def _compacted_mark(ctx, payload):
+    return ctx.plugin_data.path / "compacted" / (paths.check_session(payload["session_id"]) + ".txt")
+
+
+def pre_compact(payload, ctx):
+    """7.2: record the compaction; the next prompt's rotation advice says so."""
+    if _lease(payload, ctx) and not payload.get("agent_id"):
+        store.write_text(_compacted_mark(ctx, payload), "compacted\n", durable=False)
+    return Decision()
+
+
 DEFAULT = {
     "Stop": main_stop,
     "UserPromptSubmit": user_prompt_submit,
@@ -316,4 +331,5 @@ DEFAULT = {
     "PostToolUse": post_tool_use,
     "SubagentStart": subagent_start,
     "SubagentStop": subagent_stop,
+    "PreCompact": pre_compact,
 }
