@@ -103,15 +103,19 @@ def _duplicates(norm, mine, index):
     return out
 
 
+DECORATOR = re.compile(r"^\s*@")  # registered by a decorator: reached through a table
+
+
 def _unused(texts, mine):
     out = []
     everything = None
     for p in sorted(mine):
-        for n, line in enumerate(texts[p].splitlines(), 1):
+        lines = texts[p].splitlines()
+        for n, line in enumerate(lines, 1):
             if n not in mine[p]:
                 continue
             m = DEFINITION.match(line)
-            if not m or ENTRY.match(m.group(1)):
+            if not m or ENTRY.match(m.group(1)) or (n > 1 and DECORATOR.match(lines[n - 2])):
                 continue
             if everything is None:
                 everything = "\n".join(texts.values())

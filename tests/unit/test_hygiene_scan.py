@@ -78,6 +78,12 @@ class Scan(unittest.TestCase):
         self.assertEqual([u["name"] for u in found["unused"]], ["helper_one"])
         self.assertEqual(found["duplicates"], [])
 
+    def test_a_decorated_definition_is_not_unused(self):
+        (self.root / "r.py").write_text("@register('x', 1)\ndef read_thing(path):\n    return 1\n\n\n"
+                                        "def lonely_one():\n    return 2\n")
+        found = hygiene.scan(self.root, ["r.py"], {"r.py": [(1, 7)]})
+        self.assertEqual([u["name"] for u in found["unused"]], ["lonely_one"])
+
     def test_nothing_to_say_is_an_empty_summary(self):
         (self.root / "a.py").write_text("x = 1\n")
         self.assertEqual(hygiene.summary(hygiene.scan(self.root, ["a.py"], {"a.py": [(1, 1)]})), "")
