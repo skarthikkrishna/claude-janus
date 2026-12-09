@@ -1,11 +1,13 @@
-"""The main thread in a bound session (spec 7.6; P1-19).
+"""The main thread in a bound session (spec 7.6).
 
 Allowed: Bash that is exactly one janus verb; Agent with a janus role and a prompt
 equal to the authorised token; AskUserQuestion (cards.show decides); Read under
 the feature's state directory; the janus skill; the host app's own UI tools,
 which change nothing in a repository (probe P0-06: desktop calls
-mcp__ccd_turn__update_plan and mcp__ccd_turn__wrap_up on every turn). Workflow is
-denied until grants exist (Phase 5), and any platform resume always (7.6).
+mcp__ccd_turn__update_plan and mcp__ccd_turn__wrap_up on every turn); Workflow
+named janus:slice with exactly the current grant's args. An inline script and
+every platform resume are denied: a grant restarts with fresh args.
+Past the hard context threshold no agent or workflow starts in this session.
 Everything else is denied with one line naming the single legal next action.
 Plan mode is refused: a hook's allow has no effect there. Three denials of the
 same rule in one operator turn park the feature (`denials`).

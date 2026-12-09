@@ -1,5 +1,12 @@
-"""Default hook handlers (spec 7.2). Phase 1 so far: binding, rehydration stub,
-the state-home rule, detached-lease denial, agent bookkeeping."""
+"""Default hook handlers (spec 7.2), one per event.
+
+UserPromptSubmit binds on /janus and, in a bound session, routes typed verbs,
+`set` lines and change notes, detects commits and releases, and names the next
+action. PreToolUse applies the main-session allowlist, the agent fences, the
+state-home rule, card display and request verbs. PostToolUse captures card
+answers. SubagentStop runs the stop pipeline. Stop meters the main session and
+keeps it moving while the next action is its own. SessionStart rehydrates a
+resumed session from the ledger."""
 from janus import fences, paths, requests, session
 from janus.hook.decision import Decision
 

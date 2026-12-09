@@ -1,5 +1,6 @@
-"""Ship prep, commit for me, commit detection, abandon and clean (spec 17.4, 17.5;
-P1-21). Small path, single repo, worktree mode.
+"""Ship prep, commit for me, commit detection, release detection, abandon and clean
+(spec 17.4, 17.5, 6.2). One repo at a time: a multi-repo feature ships each repo
+after its last slice. Worktree mode and in-place mode.
 
 - prep(): when the diff card is about to be shown (and on `janus ship`), draft a
   commit message in the repo's convention, read from the base's `git log`, into

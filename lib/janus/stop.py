@@ -1,9 +1,12 @@
-"""The builder's stop pipeline (spec 8.4; P1-18). Replaces the tracer's step.
+"""The stop pipelines (spec 8.4): `run` for a builder, `role_run` for a planner,
+reviewer, judge or cartographer, and `evaluate`, which re-runs the builder's
+steps 3-6 on the work tree after a park option that keeps the work.
 
-SubagentStop for an agent holding a released order. Each step appends its event
-before the next begins, and every step first looks in the ledger for its own
-event for this order, so a run killed half way is finished by the next call
-(`janus recover`, P1-19) without re-running the builder or a passed check:
+The builder's pipeline, at SubagentStop for an agent holding a released order.
+Each step appends its event before the next begins, and every step first looks
+in the ledger for its own event for this order, so a run killed half way is
+finished by the next call (`janus recover`) without re-running the builder or a
+passed check:
 
 1. spend      usage_recorded: tokens by message id, priced into the month file (meter.py)
 2. status     status.json; missing or invalid blocks once

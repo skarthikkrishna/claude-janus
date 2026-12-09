@@ -1,4 +1,4 @@
-"""Agent fences, part one (spec 7.7, 8.2, 8.5, D12, D13; P1-11).
+"""Agent fences (spec 7.7, 8.2, 8.5).
 
 For a tool call by an agent (agent_id present) in a bound session:
 - No held order: only `janus order <token>` (and SubagentHandback) is considered;
@@ -9,8 +9,11 @@ For a tool call by an agent (agent_id present) in a bound session:
   In scope is `allow`, which skips the permission prompt (7.7).
 - Holding an order, other roles: writes under the draft directory only; Bash is
   exactly one janus verb.
+- In place (the operator's checkout), a builder may not write a path the operator
+  excluded or has uncommitted edits in, and its shell may not undo or move files.
+- Every tool call of an order's holder counts as a turn. Past the role's cap only
+  the write of status.json is allowed.
 String rules are a guard rail in front of reconciliation, not a boundary.
-Not yet: the hook-counted turn cap (P1-19), in-place extras (P2-12).
 """
 import os
 import re

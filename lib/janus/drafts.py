@@ -260,7 +260,7 @@ VALIDATORS = {"challenge": validate_challenge, "decision": validate_decision,
 
 def validate(kind, draft, ctx=None):
     if kind not in VALIDATORS:
-        return {}, []  # verdict-only roles (judge, reviewer in Phase 2) have no draft files
+        return {}, []  # a verdict-only role (the judge) has no draft files
     try:
         return VALIDATORS[kind](draft, ctx or {})
     except NotText as e:

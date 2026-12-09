@@ -122,7 +122,7 @@ def _paths(it):
 def irreversible_class(it, ctx):
     """The irreversible class an item falls in, or None (10 step 4). Declared security
     paths come from the repo record's `security_paths`; the exported-surface class
-    uses `external_consumers` until the graph (Phase 4) can name consumers."""
+    uses the repo record's `external_consumers` flag."""
     paths = _paths(it)
     for p in paths:
         for sec in ctx.get("security_paths") or ():

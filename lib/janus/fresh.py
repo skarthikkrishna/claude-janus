@@ -1,11 +1,11 @@
-"""The freshness gate (spec 13.3, 4.9): Phase 1's interface (P1-16), Phase 4's body (P4-12).
+"""The freshness gate (spec 13.3, 4.9).
 
 fresh(scope) is local: it reads refs and objects already on disk and never
-fetches (the background fetcher, 13.5, keeps the base ref current). Before the
-graph exists its scope is the feature's repos; it resolves each base ref and
-work-tree snapshot, returns UNVERIFIED on any git error, and produces the stamp
-{repo: {base, tree, fetched_at}}. The fetch age is reported, never a verdict by
-itself. Phase 4 replaces the body behind the same interface.
+fetches (the background fetcher, 13.5, keeps the base ref current). Its scope is
+the feature's repos and their graph neighbours. It brings each repo's graph facts
+up to its base ref, overlays the feature's work trees, returns UNVERIFIED on any
+git error, and produces the stamp {repo: {base, tree, fetched_at}}. The fetch age
+is reported, never a verdict by itself.
 
 recheck() runs inside the order-release transaction: a base ref the fetcher moved
 in between does not refuse (the order is valid for the stamped sha); a work-tree

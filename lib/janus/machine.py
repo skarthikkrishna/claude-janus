@@ -1,5 +1,6 @@
-"""The state machine (spec 6): small path (6.1); feature path (6.2) through `design`
-(Phase 3; the slice driver after the plan card is Phase 5). Pure: no I/O.
+"""The state machine (spec 6): the small path (6.1) and the feature path (6.2), with
+slices, grants, converge, ship and release. No I/O apart from reading the preset
+table once.
 
 Three parts:
 - FOLD: ledger events -> state. Any event whose data carries "stage" moves the
@@ -20,7 +21,7 @@ S_STAGES = ("setup", "prepare", "build", "diff_review", "ship_prep") + TERMINAL
 S_CAPS = {"repos": 1, "files": 5, "lines": 150}  # [assumed] spec 6.1; tuned in the beta
 MAX_NEEDS = 2  # needs_decision / needs_context twice on S parks resize
 
-# Card kinds and their fixed labels (spec 9.1). Phase 1: the S path's gates.
+# Card kinds and their fixed labels (spec 9.1).
 LABELS = {
     "setup": ("Approve", "Not now"),
     "diff": ("Approve and commit", "Approve", "Request changes", "Park"),
@@ -211,7 +212,7 @@ def initial():
             "approved": {}, "last_tree": None,
             # judge and test lock (P2-05)
             "test_lock": {}, "judge_rejects": 0, "judge": None,
-            # feature path (Phase 3): the slice whose design is open, the grant
+            # feature path: the slice whose design is open, the grant
             "slice": 0, "grant": None}
 
 
@@ -997,8 +998,8 @@ ROLE_STATUSES = {"approve", "reject", "concern", "done", "needs_context", "turn_
 
 def role_done(state, tok, *, status, data=None):
     """A non-builder role's stop pipeline finished (8.4 steps 1-3, 7). Records the
-    result; what the stage does with it is the stage's (judge: P2-05; planner,
-    reviewer: Phase 3). A turn cap or wrong output parks."""
+    result; what the stage does with it follows below, by order kind (the judge's
+    result goes through judge_done). A turn cap or wrong output parks."""
     _require_live(state)
     o = state["orders"].get(tok)
     if not o or o["status"] != "released":
