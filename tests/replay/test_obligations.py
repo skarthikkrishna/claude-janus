@@ -146,9 +146,9 @@ class Obligations(TwoRepos):
     def test_the_wider_change_can_be_acknowledged_with_a_note(self):
         self.beyond()
         self.set_line("set note: app must call welcome")
-        card, _ = self.card("Acknowledge the wider change")
+        card, _ = self.card("Acknowledge with a migration note")
         self.assertEqual([o["label"] for o in card["questions"][0]["options"]],
-                         ["Acknowledge the wider change", "Retry with a note", "Abandon"])
+                         ["Acknowledge with a migration note", "Rework", "Abandon"])
         pre, _ = self.main.bash("janus recover " + self.lease()["feature"])
         self.assertFalse(pre.denied, pre.stderr)
         st = self.st()
@@ -158,6 +158,15 @@ class Obligations(TwoRepos):
         self.assertEqual([o["files"] for o in st["obligations"] if o.get("wider")], [["src/lib.py"]])
         checked = [e["data"] for e in self.L().events() if e["ev"] == "obligation_checked"]
         self.assertEqual((checked[-1]["beyond"], sorted(checked[-1]["inside"])), ({}, ["src/lib.py"]))
+
+    def test_rework_sends_the_builder_back_inside_the_acknowledged_surface(self):
+        self.beyond()
+        self.card("Rework")
+        st = self.st()
+        self.assertIsNone(st["park"])
+        self.assertEqual(st["stage"], "build")
+        self.assertTrue(st["authorised"].endswith(".b2"), st["authorised"])
+        self.assertIn("keep those names and signatures", st["change_note"])
 
     def test_unknown_fanout_is_never_discharged_by_search(self):
         self.to_build()

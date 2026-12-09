@@ -7,7 +7,7 @@ APPROVE, APPROVE_COMMIT = "Approve", "Approve and commit"
 REQUEST_CHANGES, PARK, ABANDON = "Request changes", "Park", "Abandon"
 ADOPT_EDIT, EXCLUDE_EDIT = "Adopt my edit", "Exclude it"
 RETRY_NOTE, ACCEPT_AS_IS = "Retry with a note", "Accept as is"
-ACK_WIDER = "Acknowledge the wider change"
+ACK_WIDER, REWORK = "Acknowledge with a migration note", "Rework"
 RERUN, RESTORE = "Re-run checks on it", "Restore the evaluated tree"
 RAISE_CAP, RESIZE = "Raise the cap for this change", "Re-size to a feature"
 ADD_POINTERS, SPLIT_TASK = "Add pointers", "Split the task"
@@ -40,7 +40,7 @@ PARKS = {
     "changed_since_evaluation": _park(RERUN, RESTORE, commit=True, ship=True, in_place=MINE),
     "judge_reject": _park(RETRY_NOTE, ACCEPT_AS_IS),
     # 14: the built change breaks more exported surface than the plan card showed
-    "obligation_armed": _park(ACK_WIDER, RETRY_NOTE, stop=True),
+    "obligation_armed": _park(ACK_WIDER, REWORK, stop=True),
     "check_failed": _park(RETRY_NOTE, "I fixed it", build=True, stop=True, commit=True),
     "check_hung": _park("Re-run", "Raise the time box", build=True, stop=True),
     "test_defect": _park("Unlock the named tests for this task", RETRY_NOTE, build=True),

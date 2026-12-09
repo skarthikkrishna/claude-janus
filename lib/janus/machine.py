@@ -20,7 +20,7 @@ from janus import decisions, pushback, tokens
 from janus.ledger import Fold, Ledger, event
 from janus.parks import ABANDON, ACCEPT_AS_IS, ACK_WIDER, ADD_POINTERS, ADOPT_EDIT, APPROVE, \
     APPROVE_COMMIT, EXCLUDE_EDIT, NO_OPTIONS, PARK, PARKS, RAISE_CAP, RECOVER_ACTS, REEVALUATE, \
-    REQUEST_CHANGES, RESIZE, RETRY_NOTE, SHIP_PARKS, SPLIT_TASK
+    REQUEST_CHANGES, RESIZE, RETRY_NOTE, REWORK, SHIP_PARKS, SPLIT_TASK
 
 TERMINAL = ("done", "abandoned")
 S_CAPS = {"repos": 1, "files": 5, "lines": 150}  # [assumed] spec 6.1; tuned in the beta
@@ -1414,6 +1414,17 @@ def _on_park(state, option):
                     "files": list(pd.get("paths") or []), "note": state.get("migration_note")}),
                 event("resumed", {"reason": state["park"]["reason"], "stage": stage,
                                   "option": option})]
+    if option == REWORK:  # obligation_armed: builder n+1 keeps to what was acknowledged
+        pd = state["cards"]["park"].get("detail") or {}
+        note = ("the change broke exported surface beyond what the plan card acknowledged "
+                "(%s): keep those names and signatures as they were" % (
+                    ", ".join(pd.get("paths") or []) or "see the park"))
+        resumed = event("resumed", {"reason": state["park"]["reason"], "stage": "build",
+                                    "option": option})
+        ev = event("changes_requested", {"attempt": state["attempt"] + 1, "stage": "build",
+                                         "by": "janus", "note": note})
+        out = [event("gate_passed", {"gate": "park", "option": option}), resumed, ev]
+        return out + _enter(_after(state, *out), "build", state["attempt"] + 1)
     if option == ACCEPT_AS_IS:  # judge_reject: the operator overrides the judge
         resumed = event("resumed", {"reason": state["park"]["reason"], "stage": "diff_review",
                                     "option": option, "override": True})
