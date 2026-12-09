@@ -186,6 +186,47 @@ class StartTest(Base):
         self.assertLess(elapsed, 0.2)
 
 
+class WhenTest(Base):
+    """13.5 'when': a plan or intake card issued, or an order authorised, starts fetches
+    for the feature's repos and graph neighbours (rate-limited); other events do not."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+        real = fetch.start_all
+        fetch.start_all = lambda home, ws, repos, environ=None: self.calls.append((ws, list(repos)))
+        self.addCleanup(setattr, fetch, "start_all", real)
+        ledger.observe(fetch.on_appended)
+
+    def test_plan_card_and_authorised_order_start_fetches(self):
+        L = machine.feature_ledger(self.home, "f-one")
+        L.transact(lambda s: [ledger.event("feature_created", {
+            "id": "f1", "slug": "f-one", "size": "feature", "repo": "app"})])
+        self.assertEqual(self.calls, [])
+        L.transact(lambda s: [ledger.event("card_issued", {
+            "gate": "plan", "epoch": 1, "kind": "plan", "labels": ["Approve"]})])
+        self.assertEqual(self.calls, [("default", ["app"])])
+        L.transact(lambda s: [ledger.event("order_authorised", {
+            "token": "f1.s1.t01.b1", "kind": "builder"})])
+        self.assertEqual(len(self.calls), 2)
+        L.transact(lambda s: [ledger.event("card_issued", {
+            "gate": "diff", "epoch": 1, "kind": "diff", "labels": ["Approve"]})])
+        self.assertEqual(len(self.calls), 2, "a diff card is not a fetch moment")
+
+    def test_intake_card_on_the_workspace_ledger_fetches_every_repo(self):
+        L = machine.workspace_ledger(self.home)
+        L.transact(lambda s: [ledger.event("card_issued", {
+            "gate": "intake", "epoch": 1, "kind": "intake", "labels": ["Small fix"]})])
+        self.assertEqual(self.calls, [("default", ["app"])])
+
+    def test_a_failing_observer_never_breaks_the_append(self):
+        fetch.start_all = lambda *a, **k: 1 / 0
+        L = machine.feature_ledger(self.home, "f-two")
+        out = L.transact(lambda s: [ledger.event("card_issued", {
+            "gate": "plan", "epoch": 1, "kind": "plan", "labels": ["Approve"]})])
+        self.assertEqual(len(out), 1)
+
+
 class WaitTest(Base):
     def test_wait_point_sees_a_fresh_fetch(self):
         new = self.upstream_commit()

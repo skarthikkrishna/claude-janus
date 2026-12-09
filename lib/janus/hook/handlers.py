@@ -11,10 +11,12 @@ import json
 import os
 import sys
 import traceback
-from janus import cards, conductor, fences, hostos, intake, ledger, machine, mainguard, meter, \
-    paths, render, requests, session, ship, stop, store, verbs
+from janus import cards, conductor, fences, fetch, hostos, intake, ledger, machine, mainguard, \
+    meter, paths, render, requests, session, ship, stop, store, verbs
 from janus.hook import log_error
 from janus.hook.decision import Decision
+
+ledger.observe(fetch.on_appended)  # 13.5: plan and intake cards, authorised orders
 
 
 def _logged(ctx):

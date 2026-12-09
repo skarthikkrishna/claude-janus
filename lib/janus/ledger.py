@@ -14,6 +14,15 @@ from typing import Any, Callable
 from janus import __version__, hostos, store
 
 CACHE_EVERY = 64  # rewrite the snapshot cache after this many newly folded events
+_OBSERVERS = []  # fn(ledger, envelopes), called after an append, outside the lock
+
+
+def observe(fn):
+    """Register fn(ledger, envelopes) to run after every append in this process. An
+    observer is best effort: what it raises is swallowed, and it never runs under the
+    ledger lock (spec 13.5: no fetch inside a ledger transaction)."""
+    if fn not in _OBSERVERS:
+        _OBSERVERS.append(fn)
 
 
 class LedgerCorrupt(Exception):
@@ -193,7 +202,12 @@ class Ledger:
                             "code": self.code, "data": p.get("data", {})})
             if out:
                 self._append(out)
-            return out
+        for fn in list(_OBSERVERS) if out else ():
+            try:
+                fn(self, out)
+            except Exception:  # an observer must never break the transaction it watches
+                pass
+        return out
 
     def _append(self, envelopes):
         blob = b"".join(

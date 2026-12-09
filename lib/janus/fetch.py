@@ -17,7 +17,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from janus import gitx, hostos, paths, store, workspace
+from janus import gitx, graph, hostos, paths, store, workspace
 
 WAIT_CAP_S = 10.0
 POLL_S = 0.05
@@ -105,6 +105,43 @@ def run_fetch(home, spec, requested_at, *, timeout_s=None, now=time.time):
             return doc
     except hostos.LockBusy:
         return None  # one is running; it serves this request
+
+
+# --- when (13.5): the moments a hook starts fetches --------------------------------
+
+FETCH_GATES = ("intake", "plan")  # issuing one of these cards starts fetches
+
+
+def scope_repos(home, state):
+    """The feature's repos (every slice's) and their graph neighbours, from the facts
+    already on disk (never a bootstrap: this runs in a hook)."""
+    own = sorted({r for r in [state.get("repo")] + list((state.get("slice_repo") or {}).values())
+                  if r})
+    try:
+        facts = graph.all_facts(home, list(graph.read_index(home)))
+        return own + graph.neighbours(facts, own)
+    except Exception:
+        return own
+
+
+def due(envelopes):
+    return any((e["ev"] == "card_issued" and e.get("data", {}).get("gate") in FETCH_GATES)
+               or e["ev"] == "order_authorised" for e in envelopes)
+
+
+def on_appended(L, envelopes, *, environ=None):
+    """Ledger observer (registered by the hook package): an intake or plan card issued,
+    or an order authorised, starts a background fetch for the repos it touches, subject
+    to min_interval_s. Before a feature exists (the workspace ledger) that is every
+    registered repo."""
+    if not due(envelopes):
+        return
+    home = L.fp.home
+    if L.fp.slug == "workspace":
+        repos = sorted(repo_specs(home))
+    else:
+        repos = scope_repos(home, L.view().state)
+    start_all(home, home.path.name, repos, environ=environ)
 
 
 # --- starting and waiting (hook side) ------------------------------------------------
