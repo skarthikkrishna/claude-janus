@@ -213,6 +213,24 @@ def conductor_turn_usd(context_tokens, *, warm, model="claude-opus-5-5", lifetim
     return cost(model, u, table)[0]
 
 
+def role_means(home, now=None):
+    """{role: {"mean_usd", "runs"}}: what one agent run of each role has cost on this
+    machine, from this month's and last month's rows. One run is one agent."""
+    month = month_of(now)
+    runs = {}
+    for r in month_rows(home, _prev_month(month)) + month_rows(home, month):
+        if r.get("role") and r.get("role") != "main" and r.get("agent"):
+            key = (r["role"], r.get("session"), r["agent"])
+            runs[key] = runs.get(key, 0.0) + float(r.get("usd") or 0)
+    out = {}
+    for (role, _, _), usd in runs.items():
+        m = out.setdefault(role, {"mean_usd": 0.0, "runs": 0})
+        m["mean_usd"], m["runs"] = m["mean_usd"] + usd, m["runs"] + 1
+    for m in out.values():
+        m["mean_usd"] = m["mean_usd"] / m["runs"]
+    return out
+
+
 def projected(tasks_by_role, profiles, *, conductor=None):
     """Plan-card projection: sum over roles of count x the profile's measured mean
     (`mean_usd`, from calibration), plus the conductor's turns. A role without a

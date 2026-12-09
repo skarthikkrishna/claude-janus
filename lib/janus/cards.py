@@ -14,8 +14,8 @@ Cards before any feature (register, intake) live in the workspace ledger.
 import json
 import os
 
-from janus import checks, drafts, fresh, gitx, inplace, intake, ledger, machine, provision, \
-    recover, render, session, ship, stop, store, verbs, workspace
+from janus import checks, drafts, fresh, gitx, inplace, intake, ledger, machine, meter, \
+    provision, recover, render, session, ship, stop, store, verbs, workspace
 from janus.hook.decision import Decision
 
 def _register_artifacts(environ, home, state):
@@ -154,7 +154,14 @@ def _plan_detail(environ, home, state):
         if branch:
             where.append({"repo": repo, "branch": branch})
     obl = [o for o in state.get("obligations") or [] if not o.get("acknowledged")]
+    n = len((state.get("plan") or {}).get(str(state.get("slice"))) or [])
+    roles = {"builder": n, **({"judge": n} if machine.preset(state).get("judge") else {})}
+    try:  # 15: this slice's agents at what each role has cost here so far
+        cost = meter.projected(roles, meter.role_means(home))
+    except Exception:
+        cost = None
     return {"path": str(fdir / "design.md"), "tasks": len(tasks), "size": state.get("size"),
+            "projected": cost,
             "slice": state.get("slice"), "where": where[:3], "obligations": obl,
             "reopens": {t: v for t, v in (state.get("reopens") or {}).items()
                         if t in set(state.get("plan", {}).get(str(state.get("slice"))) or [])},
@@ -352,6 +359,12 @@ def _plan_card(d, state, labels):
     text = "Design for slice %s: %d tasks (feature size %s). Read it at %s.\nApprove, and how " \
            "far should it run?" % (d.get("slice", "?"), d.get("tasks", 0), d.get("size") or "?",
                                    d.get("path", "design.md"))
+    cost = d.get("projected")
+    if cost and not cost["unknown"]:  # 15: agents only; the main session is extra
+        text += "\nThis slice's agents: about %.2f USD at what they have cost here so far." % cost["usd"]
+    elif cost:
+        text += "\nThis slice's cost is not projected: no %s run is measured here yet." % (
+            " or ".join(cost["unknown"]))
     obl = d.get("obligations")
     if obl:  # 14: approving acknowledges them, with the migration note
         lines = [o.get("error") or "%s changes exported surface in %s (%s%s; consumers: %s)" % (

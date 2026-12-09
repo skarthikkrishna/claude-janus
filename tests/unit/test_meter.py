@@ -79,6 +79,20 @@ class Rules(Home):
         store.append_jsonl(mp, {"id": "y", "usd": 1.0})
         self.assertEqual(meter.gate(self.home, "2026-12"), "budget_100")
 
+    def test_role_means_are_per_agent_run(self):
+        mp = self.home.meter_month(meter.month_of())
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        for agent, usd in (("a1", 0.01), ("a1", 0.02), ("a2", 0.05)):
+            store.append_jsonl(mp, {"id": "%s%s" % (agent, usd), "role": "builder", "session": "s",
+                                    "agent": agent, "usd": usd})
+        store.append_jsonl(mp, {"id": "m", "role": "main", "session": "s", "agent": None, "usd": 9})
+        means = meter.role_means(self.home)
+        self.assertEqual(sorted(means), ["builder"])
+        self.assertAlmostEqual(means["builder"]["mean_usd"], 0.04)
+        self.assertEqual(means["builder"]["runs"], 2)
+        p = meter.projected({"builder": 3, "judge": 3}, means)
+        self.assertEqual((p["usd"], p["unknown"]), (0.12, ["judge"]))
+
     def test_projected_includes_the_conductor(self):
         p = meter.projected({"builder": 4, "judge": 4, "planner": 1},
                             {"builder": {"mean_usd": 0.01}, "judge": {"mean_usd": 0.005}},
