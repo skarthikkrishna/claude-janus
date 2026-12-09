@@ -20,12 +20,7 @@ def requirement_texts(home, state):
         text = home.feature(state["slug"]).spec.read_text(encoding="utf-8")
     except OSError:
         return {}
-    out = {}
-    for line in text.splitlines():
-        m = drafts.REQ_LINE.match(line)
-        if m:
-            out[m.group(1)] = line[m.end():].strip(" :.)*")
-    return out
+    return {r: body for r, _, body in drafts.requirements(text)}
 
 
 def current(home, state):

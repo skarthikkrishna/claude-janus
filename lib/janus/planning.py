@@ -11,7 +11,7 @@ released order in this feature can run them.
 """
 import re
 
-from janus import gitx, workspace
+from janus import compiler, gitx, workspace
 from janus.drafts import SPEC_CAPS
 
 STOP_WORDS = frozenset("""about after again also because before being between both could
@@ -168,8 +168,7 @@ def planner_spec(home, state, tok, kind, draft, feature_dir, note=None):
     return {"do": do, "code": code, "checks": [],
             "done_when": "%s in your draft directory and pass janus's validation when you stop"
                          % files,
-            "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"done\", \"note\": \"...\"} "
-                      "(or \"needs_context\" with what is missing), then stop." % draft}
+            "finish": compiler.finish(draft, compiler.DONE_SHAPE + ' (or "needs_context" with what is missing)')}
 
 
 def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
@@ -194,8 +193,7 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
               % (state.get("slice") or 1, wt, feature_dir, feature_dir, done))
         return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
                 "done_when": "findings.json in your draft directory passes janus's validation",
-                "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"done\", \"note\": "
-                          "\"...\"}, then stop." % draft}
+                "finish": compiler.finish(draft)}
     if kind == "decision":
         do = ("A builder working on this change stopped because it needs a decision. The change: "
               "%s. The builder's note: %s. Turn it into exactly one item the operator can rule on: "
@@ -206,8 +204,7 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
         return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
                 "done_when": "items.json with one item in your draft directory passes janus's "
                              "validation when you stop",
-                "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"done\", \"note\": "
-                          "\"...\"}, then stop." % draft}
+                "finish": compiler.finish(draft)}
     if state["stage"] == "spec":
         what = "the spec at %s/spec.md" % feature_dir
     else:
@@ -221,8 +218,7 @@ def reviewer_spec(home, state, tok, draft, feature_dir, kind="challenge"):
           % (what, pushback.ITEM_SHAPE, repo, repo))
     return {"do": do, "code": [], "checks": [], "previous": None, "owns": [], "new": [],
             "done_when": "items.json in your draft directory passes janus's validation when you stop",
-            "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"done\", \"note\": \"...\"}, "
-                      "then stop." % draft}
+            "finish": compiler.finish(draft)}
 
 
 def cartographer_spec(home, state, tok, draft):
@@ -249,8 +245,7 @@ def cartographer_spec(home, state, tok, draft):
     return {"do": do, "code": code, "checks": [], "previous": None, "owns": [], "new": [],
             "done_when": "style.md, rules.md and reuse.md in your draft directory pass janus's "
                          "evidence check when you stop",
-            "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"done\", \"note\": \"...\"}, "
-                      "then stop." % draft}
+            "finish": compiler.finish(draft)}
 
 
 def _check_ids(home):

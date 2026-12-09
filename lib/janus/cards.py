@@ -194,7 +194,7 @@ def _spec_detail(environ, home, state):
         text = path.read_text(encoding="utf-8")
     except OSError:
         text = ""
-    reqs = [m.group(1) for m in map(drafts.REQ_LINE.match, text.splitlines()) if m]
+    reqs = drafts.requirement_ids(text)
     head = next((l.lstrip("# ").strip() for l in text.splitlines() if l.startswith("#")), "")
     return {"path": str(path), "title": head, "requirements": len(reqs),
             "lines": len(text.splitlines())}
@@ -311,7 +311,7 @@ def build(rec, state):
         feature = "Planned in slices, with a spec." + (
             " Recommended." if d.get("recommend") == "Feature" else "")
         qs = [render.question("Size", text, opts(labels, {"Small fix": small, "Feature": feature})),
-              render.question("Preset", "How much rigour?", opts(["Standard", "Prototype", "Strict"], {
+              render.question("Preset", "How much rigour?", opts([p.capitalize() for p in machine.presets()], {
                   "Standard": "Recommended.", "Strict": "Adds a judge on small fixes."})),
               render.question("Delegation", "May janus decide reversible things for you?",
                               opts(["Ask me", "Decide reversible things for me"]))]

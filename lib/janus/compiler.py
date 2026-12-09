@@ -82,6 +82,15 @@ def _code(blocks):
     return out
 
 
+DONE_SHAPE = '{"status": "done", "note": "..."}'
+
+
+def finish(draft, shape=DONE_SHAPE):
+    """The last line of every order: where the status goes, and in what shape."""
+    return "FINISH: write %s/status.json with the Write tool (not the shell) as %s, then stop." % (
+        draft, shape)
+
+
 def compile_order(spec):
     """spec keys: role, feature, scope, task, attempt, worktree, draft, do, and
     optionally owns, new, cap_files, cap_lines, previous, rules (knowledge card
@@ -118,8 +127,7 @@ def compile_order(spec):
         tail = ["DONE WHEN: %s" % (spec.get("done_when")
                                    or "the repo's approved checks pass (the hook runs them when "
                                       "you stop)")]
-    tail.append(spec.get("finish") or "FINISH: write %s/status.json with the Write tool as "
-                "{\"status\": \"done\", \"note\": \"...\"}, then stop." % spec["draft"])
+    tail.append(spec.get("finish") or finish(spec["draft"]))
     instruction = "\n".join(head + tail) + "\n"
     budget = int(INSTRUCTION_TOKENS * cpt)
     if len(instruction) > budget:

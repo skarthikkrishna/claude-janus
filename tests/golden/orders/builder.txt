@@ -12,4 +12,4 @@ CONTEXT:
     1  def greet():
     2      return 'hi'
 DONE WHEN: these checks pass (the hook runs them when you stop): unit runs `python3 -m pytest tests/test_budget.py`
-FINISH: write /w/local/drafts/f3.s1.t04.b2/status.json with the Write tool as {"status": "done", "note": "..."}, then stop.
+FINISH: write /w/local/drafts/f3.s1.t04.b2/status.json with the Write tool (not the shell) as {"status": "done", "note": "..."}, then stop.

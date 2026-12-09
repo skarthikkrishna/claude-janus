@@ -23,8 +23,7 @@ from janus.hook.decision import Decision
 
 D13_WORDS = ("push", "commit", "gh", "remote", "fetch", "pull")
 D13 = re.compile(r"(?<![A-Za-z0-9_-])(%s)(?![A-Za-z0-9_-])" % "|".join(D13_WORDS))
-WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
-               "NotebookEdit": "notebook_path"}
+WRITE_TOOLS = session.WRITE_TOOLS
 READ_TOOLS = {"Read": "file_path", "Grep": "path", "Glob": "path", "LS": "path"}
 ALWAYS = {"SubagentHandback"}  # hands back to a workflow; writes nothing [probed]
 

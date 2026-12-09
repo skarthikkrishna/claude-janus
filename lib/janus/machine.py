@@ -781,14 +781,20 @@ def order_done(state, tok, *, status, checks_green=False, reconciled=False, file
 _PRESETS = None
 
 
-def preset(state):
-    """The feature's preset row (data/presets.json); pure data, read once."""
+def presets():
+    """data/presets.json, read once: {name: row}, the default first."""
     global _PRESETS
     if _PRESETS is None:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data",
                                "presets.json")) as f:
             _PRESETS = json.load(f)["presets"]
-    return _PRESETS.get(state.get("preset") or "standard", _PRESETS["standard"])
+    return _PRESETS
+
+
+def preset(state):
+    """The feature's preset row."""
+    rows = presets()
+    return rows.get(state.get("preset") or "", next(iter(rows.values())))
 
 
 def _task_done(state, before, data):

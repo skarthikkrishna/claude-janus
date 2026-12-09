@@ -201,13 +201,13 @@ def run(environ, home, L, tok, payload):
         return finish(lambda s: machine.order_done(s, tok, status="turn_cap"))
 
     # 2. status
-    got = orders.read_status(home, tok)
-    if got is None:
-        return block_or("status", "janus: before you stop, write %s/status.json as "
-                        "{\"status\": \"done\", \"note\": \"...\"} (status one of %s)."
-                        % (orders.draft_dir(home, tok), ", ".join(orders.STATUSES)),
+    draft = orders.draft_dir(home, tok)
+    got, problem = drafts.read_status("builder", draft)
+    if problem:
+        return block_or("status", "janus: before you stop, write %s/status.json as %s."
+                        % (draft, drafts.shape_text("builder", draft)),
                         lambda: finish(lambda s: machine.order_done(s, tok, status="wrong_output")))
-    status, note = got
+    status, note = got["status"], got["note"]
 
     # 3. reconcile
     try:
@@ -450,7 +450,7 @@ def draft_context(home, state, order=None):
     try:  # a design's tasks name requirements the approved spec has
         from janus import drafts
         text = home.feature(state["slug"]).spec.read_text(encoding="utf-8")
-        ctx["requirement_ids"] = [m.group(1) for m in map(drafts.REQ_LINE.match, text.splitlines()) if m]
+        ctx["requirement_ids"] = drafts.requirement_ids(text)
     except (OSError, KeyError, TypeError):
         pass
     krepo = (order or {}).get("repo") or state.get("repo")
@@ -582,11 +582,7 @@ def challenge_card(home, st, decision=None):
         spec = (fdir / "spec.md").read_text(encoding="utf-8")
     except OSError:
         spec = ""  # the small path has no spec
-    texts = {}
-    for line in spec.splitlines():
-        m = drafts.REQ_LINE.match(line)
-        if m:
-            texts[m.group(1)] = line.strip()
+    texts = {r: line for r, line, _ in drafts.requirements(spec)}
     scope = "s0" if st["stage"] in ("spec", "build") else "s%d" % st.get("slice", 1)
     rounds = store.read_json(fdir / "rounds.json", "rounds") or {"rounds": {}}
     previous = None if decision else rounds["rounds"].get(scope)

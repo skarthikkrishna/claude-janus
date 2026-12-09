@@ -147,10 +147,9 @@ def _judge_spec(home, state, tok, task):
     return {"do": do, "code": [block], "checks": [], "previous": None,
             "done_when": "your verdict is in status.json; reject only with a failing approved "
                          "check command or a requirement id and a file:line inside the diff",
-            "finish": "FINISH: write %s/status.json with the Write tool (not the shell) as {\"status\": \"approve\" | \"reject\" | "
-                      "\"concern\", \"evidence\": [{\"command\": \"...\"} or {\"requirement\": "
-                      "\"R1\", \"file\": \"...\", \"line\": n}], \"note\": \"...\"}, then stop."
-                      % draft_dir(home, tok)}
+            "finish": compiler.finish(draft_dir(home, tok), (
+                '{"status": "approve" | "reject" | "concern", "evidence": [{"command": "..."} or '
+                '{"requirement": "R1", "file": "...", "line": n}], "note": "..."}'))}
 
 
 def release_parks(home, state, worktree):
@@ -307,20 +306,6 @@ def request(payload, ctx, args):
             L.transact(lambda s: ledger.event("rollback_point", {
                 "repo": st["repo"], "tree": base["tree"], "why": "release", "token": tok}))
     return Decision(), text
-
-
-STATUSES = ("done", "needs_decision", "needs_context", "test_defect", "env_blocked")
-
-
-def read_status(home, tok):
-    """The agent's status.json (8.3, D6): (status, note) or None if absent or malformed."""
-    try:
-        doc = store.read_json(draft_dir(home, tok) / "status.json")
-    except (store.StoreError, ValueError):
-        return None
-    if not isinstance(doc, dict) or doc.get("status") not in STATUSES:
-        return None
-    return doc["status"], str(doc.get("note", ""))[:2000]
 
 
 def _refuse(L, tok, why):

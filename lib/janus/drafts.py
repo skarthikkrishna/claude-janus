@@ -29,6 +29,20 @@ NOTE_MAX = 2000
 EVIDENCE_MAX = 10
 
 
+def requirements(text):
+    """[(id, the whole line, the text after the id)] for a spec's requirement lines."""
+    out = []
+    for line in (text or "").splitlines():
+        m = REQ_LINE.match(line)
+        if m:
+            out.append((m.group(1), line.strip(), line[m.end():].strip(" :.)*")))
+    return out
+
+
+def requirement_ids(text):
+    return [r for r, _, _ in requirements(text)]
+
+
 def shape_text(role, draft):
     if role == "judge":
         return ('{"status": "approve | reject | concern", "evidence": [{"command": "..."} or '
@@ -94,7 +108,7 @@ def validate_spec(draft, ctx):
     text = _read(draft, "spec.md")
     if text is None or not text.strip():
         return {}, ["spec.md is missing or empty"]
-    ids = [m.group(1) for m in map(REQ_LINE.match, text.splitlines()) if m]
+    ids = requirement_ids(text)
     out = []
     n = len(text.splitlines())
     if n > SPEC_CAPS["lines"]:

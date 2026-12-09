@@ -194,31 +194,18 @@ def on_intake(environ, home, lease, option, answers, sid, rec):
         issue_intake(environ, home, text, sid, repo=repo,
                      note="the branch pattern gives the default branch's name")
         return "refused: the branch would be the default branch"
-    fid = next_feature_id(home)
-    preset = (answers.get("Preset") or "Standard").lower()
-    if preset not in ("standard", "prototype", "strict"):
-        preset = "standard"
-    delegation = answers.get("Delegation") or "Ask me"
     approved = checks.approved(home, repo) if checks.has_approved(home, repo) else None
-    fp = home.feature(slug)
-    L = machine.feature_ledger(home, slug, session=sid)
     here = d.get("in_place_branch") and (answers.get("Where") or "").startswith("Here")
     if here:
         branch_ok, _ = provision.in_place_eligible(home, repo)
         here = branch_ok == d.get("in_place_branch")  # still eligible at the answer
-    mode = "in_place" if here else "worktree"
-    L.transact(lambda s: machine.intake_small(
-        s, feature_id=fid, slug=slug, repo=repo, checks_approved=approved is not None, text=text,
-        preset=preset, delegation=delegation, mode=mode,
-        in_place_branch=d.get("in_place_branch") if here else None,
-        check_ids=[c["id"] for c in (approved or {}).get("checks", []) if c["id"] != "setup"]))
-    store.write_json(fp.dir / "feature.json", "feature", {
-        "id": fid, "slug": slug, "size": "S", "preset": preset, "repos": {},
-        "delegation": {"standing": [] if delegation == "Ask me" else ["reversible"]}})
-    L.transact(lambda s: ledger.event("bound", {"by": "intake"}))
-    _set_lease(environ, sid, lease, feature=slug, intake=None)
-    from janus import fetch
-    fetch.start_all(home, lease.get("workspace"), [repo], environ=environ)
+    def small(s, **common):
+        return machine.intake_small(
+            s, checks_approved=approved is not None, mode="in_place" if here else "worktree",
+            in_place_branch=d.get("in_place_branch") if here else None,
+            check_ids=[c["id"] for c in (approved or {}).get("checks", []) if c["id"] != "setup"],
+            **common)
+    _create(environ, home, lease, answers, sid, slug, repo, "S", small, text)
     return "feature %s created" % slug
 
 
@@ -227,26 +214,31 @@ def _start_feature(environ, home, lease, answers, sid, text, repo):
     authorised. Its repos enter build only after the plan card (17.3), so nothing is
     prepared here; the base is read from the repo's base ref until then."""
     slug = slug_for(home, text)
-    fid = next_feature_id(home)
-    preset = (answers.get("Preset") or "Standard").lower()
-    if preset not in ("standard", "prototype", "strict"):
-        preset = "standard"
-    delegation = answers.get("Delegation") or "Ask me"
-    fp = home.feature(slug)
-    L = machine.feature_ledger(home, slug, session=sid)
     from janus import knowledge
     missing = not knowledge.has_cartographer_cards(home, repo)
-    L.transact(lambda s: machine.intake_feature(s, feature_id=fid, slug=slug, repo=repo,
-                                                text=text, preset=preset, delegation=delegation,
-                                                knowledge_missing=missing))
-    store.write_json(fp.dir / "feature.json", "feature", {
-        "id": fid, "slug": slug, "size": "feature", "preset": preset, "repos": {},
+    _create(environ, home, lease, answers, sid, slug, repo, "feature",
+            lambda s, **common: machine.intake_feature(s, knowledge_missing=missing, **common), text)
+    return "feature %s created; the planner writes the spec" % slug
+
+
+def _create(environ, home, lease, answers, sid, slug, repo, size, intake, text):
+    """What both sizes share: the id, the preset and delegation answered on the intake
+    card, the ledger's first events, feature.json, the lease, the first fetch."""
+    fid = next_feature_id(home)
+    preset = (answers.get("Preset") or "").lower()
+    if preset not in machine.presets():
+        preset = next(iter(machine.presets()))
+    delegation = answers.get("Delegation") or "Ask me"
+    L = machine.feature_ledger(home, slug, session=sid)
+    L.transact(lambda s: intake(s, feature_id=fid, slug=slug, repo=repo, text=text, preset=preset,
+                                delegation=delegation))
+    store.write_json(home.feature(slug).dir / "feature.json", "feature", {
+        "id": fid, "slug": slug, "size": size, "preset": preset, "repos": {},
         "delegation": {"standing": [] if delegation == "Ask me" else ["reversible"]}})
     L.transact(lambda s: ledger.event("bound", {"by": "intake"}))
     _set_lease(environ, sid, lease, feature=slug, intake=None)
     from janus import fetch
     fetch.start_all(home, lease.get("workspace"), [repo], environ=environ)
-    return "feature %s created; the planner writes the spec" % slug
 
 
 def record_repo(home, slug, repo, **fields):
